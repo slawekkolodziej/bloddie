@@ -30,6 +30,10 @@ export const PREPARED = "prepared-by-lottie-web"
 
 export const EXPRESSION = "expression"
 
+/** An expression with random numbers. lottie-web starts from new ones each time it opens a file. */
+export const DICE = "random-numbers"
+const THROWS = /\b(random|gaussRandom|seedRandom|wiggle)\s*\(/
+
 /** A 3D layer or camera that moves along a curve, not along a line that hardly bends. */
 export const PATH_IN_DEPTH = "path-in-depth"
 
@@ -41,7 +45,9 @@ export function features(lottie: Lottie): string[] {
     if (Array.isArray(layers)) for (const layer of layers) layerFeatures(layer, tags, Math.max(lottie.w, lottie.h) / 100)
   }
   if (olderThan(lottie.v, [4, 1, 9])) tags.add(LEGACY_COLORS)
-  if (hasExpression([lottie.layers, lottie.assets])) tags.add(EXPRESSION)
+  const code = expressions([lottie.layers, lottie.assets])
+  if (code.length) tags.add(EXPRESSION)
+  if (code.some((it) => THROWS.test(it))) tags.add(DICE)
   return [...tags].filter((t) => !NOISE.has(t)).sort()
 }
 
@@ -112,13 +118,14 @@ function isZero(property: any): boolean {
   return !property.a && (Array.isArray(property.k) ? property.k.every((v: unknown) => v === 0) : !property.k)
 }
 
-function hasExpression(root: unknown): boolean {
+function expressions(root: unknown): string[] {
+  const found: string[] = []
   const stack = [root]
   while (stack.length) {
     const node = stack.pop() as any
     if (!node || typeof node !== "object") continue
-    if (typeof node.x === "string" && "k" in node) return true
+    if (typeof node.x === "string" && "k" in node) found.push(node.x)
     for (const key in node) stack.push(node[key])
   }
-  return false
+  return found
 }

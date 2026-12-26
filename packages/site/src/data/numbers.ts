@@ -34,13 +34,13 @@ export const cost = measured.cost.pages
 export const player = Math.round(measured.cost.sizes.compiled / 1024)
 // The texts below the bars say so.
 if (cost.light.ms >= cost.raster.ms || Math.abs(cost.light.kb / cost.raster.kb - 1) > 0.1 || cost.live.kb < cost.lottie.kb) throw new Error('src/pages/index.astro says that lottie-web light starts sooner than what is compiled and is as small, and that the engine is the largest')
+if (cost.raster.seen * 1.5 > cost.light.seen) throw new Error('src/pages/index.astro says that the first frame is there long before lottie-web draws it')
 /** Bars with the best first. */
 export const best = <T extends { value: number }>(rows: T[]) => rows.sort((a, b) => a.value - b.value)
 
 /** scripts/measure.ts: renderings at 80 px that match the reference picture of After Effects. */
-const { files, same, wrong, alone } = measured.looks
-// The text next to it speaks of this one.
-if (`${wrong}` !== 'lottiefiles/shape-style/gradient-linear-midpoint.json' || alone.length) throw new Error('src/pages/index.astro says that only a gradient is wrong, and for everybody')
+const { files, same } = measured.looks
+if (same.engine !== files) throw new Error('src/pages/index.astro says that Bloddie draws all of them as After Effects does')
 export const faithful = { files, rows: [
   { name: 'bloddie', value: same.engine, ours: true },
   { name: 'lottie-web, svg', value: same['lottie-svg'] },

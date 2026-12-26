@@ -12,6 +12,7 @@ import rod from '../anim/germ-rod.json?bloddie'
 import twins from '../anim/germ-twins.json?bloddie'
 import virus from '../anim/germ-virus.json?bloddie'
 import hop from '../anim/hop.json?bloddie'
+import drop from '../anim/hop.json?bloddie&still=40'
 import mark from '../anim/mark.json?bloddie'
 import press from '../anim/press.json?bloddie'
 import pulse from '../anim/pulse.json?bloddie'
@@ -46,6 +47,8 @@ const types = [
   { type: 'O', attributes: [], say: 'Plays once when you click.', autoplay: false, loop: false, bounce: false },
 ]
 const made = [['mark', 'logo'], ['cells', 'lens'], ['pulse', 'runner'], ['germ-virus', 'germ'], ['press', 'press'], ['hop', 'drop'], ['bat', 'bat'], ['flood', 'sea']] as const
+/** Moments of a page that loads, in ms. What is there by then has been measured. */
+const film = [200, 400, 600, 800]
 const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
 ---
 <Page title="Bloddie: a Lottie player that stays off the main thread" description="A small, fast Lottie player. One worker draws every animation on the page, a build turns files into CSS or a few KB, and the engine is written in Blood.">
@@ -58,7 +61,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
     </nav>
     <div class="intro">
       <h1>
-        <Bloddie src={mark} data-name="mark" data-inside={`${base}/inside${import.meta.env.DEV ? '' : '.html'}`} autoplay loop role="img" aria-label="bloddie" class="mark" width={700} height={340} />
+        <Bloddie src={mark} data-name="mark" segment="0,540" data-inside={`${base}/inside${import.meta.env.DEV ? '' : '.html'}`} autoplay loop role="img" aria-label="bloddie" class="mark" width={700} height={420} />
       </h1>
       <p class="lead">
         A <em>Lottie player</em> that stays off the <em>main thread</em>.<br />
@@ -113,7 +116,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
               <tr data-group="placebo"><th scope="row">lottie-web</th><td>–</td><td>–</td><td>–</td></tr>
             </tbody>
           </table>
-          <p class="fine">FPS (frames per second), measured live in your browser. Both players get the same germs at the same size. <span class="whole">lottie-web</span> draws SVG on the main thread, so it stops when the thread does. That is how it is built, not a bug. <span class="fox">In Firefox you may see the germs freeze with Bloddie, too: its worker keeps drawing, but Firefox stops showing it.</span></p>
+          <p class="fine">FPS means frames per second, counted live in your browser. Both players draw the same germs at the same size. <span class="whole">lottie-web</span> draws on the main thread, so it stops when the thread does. <span class="fox">In Firefox, the germs may freeze with Bloddie, too: its worker keeps drawing, but Firefox does not show it.</span></p>
         </div>
         <p class="calm">You asked for less motion, so these stand still.</p>
       </div>
@@ -122,7 +125,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
     <section aria-labelledby="vital">
       <div class="about">
         <h2 id="vital">vital signs</h2>
-        <p>A small animation keeps the main thread busy for <em>{cost.raster.busy} ms</em> per second. With <span class="whole">lottie-web</span> it is {cost.lottie.busy} ms.</p>
+        <p>A small animation keeps the main thread busy for <em>{cost.raster.busy || 'less than 1'} ms</em> per second. With <span class="whole">lottie-web</span> it is {cost.lottie.busy} ms.</p>
         <p>If CSS can play it, the page is {times(cost.light.kb, css.kb)}× smaller than with <span class="whole">lottie-web</span> light.</p>
         <p>We also show where we lose.</p>
       </div>
@@ -146,18 +149,18 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             { name: 'lottie-web', value: cost.lottie.kb },
             { name: 'full engine', value: cost.live.kb, ours: true, note: 'any file, all features' },
           ])} />
-          <p class="fine">The same drop, gzip, player and page included. A second animation adds only its own file. The full engine is the largest, so a build uses it only when a file needs it. <span class="whole">lottie-web</span> light is about as small as our default.</p>
+          <p class="fine">What a visitor downloads: the page, the player and one animation, all zipped. Each further animation adds only its own file. The full engine is the largest, so a build uses it only when a file needs it.</p>
         </div>
         <div slot="start">
-          <Bars head="from opening the page until it moves" unit="ms, less is better" rows={best([
-            { name: 'css', value: cost.css.ms, ours: true },
-            { name: 'compiled, 2d canvas', value: cost.canvas.ms, ours: true },
-            { name: 'lottie-web light', value: cost.light.ms },
-            { name: 'compiled', value: cost.raster.ms, ours: true },
-            { name: 'lottie-web', value: cost.lottie.ms },
-            { name: 'full engine', value: cost.live.ms, ours: true },
+          <Bars head="until you see it, then until it moves" unit="ms, less is better" rows={best([
+            { name: 'css', value: cost.css.seen, then: cost.css.ms, ours: true },
+            { name: 'compiled, 2d canvas', value: cost.canvas.seen, then: cost.canvas.ms, ours: true },
+            { name: 'lottie-web light', value: cost.light.seen, then: cost.light.ms },
+            { name: 'compiled', value: cost.raster.seen, then: cost.raster.ms, ours: true },
+            { name: 'lottie-web', value: cost.lottie.seen, then: cost.lottie.ms },
+            { name: 'full engine', value: cost.live.seen, then: cost.live.ms, ours: true, note: 'without a build' },
           ])} />
-          <p class="fine">The same page on a slow device: processor 4× slower, 1.6 Mbit/s, 150 ms, cold cache, median of 7 in Chromium. <span class="whole">lottie-web</span> light starts moving sooner than our default. But our page shows the first frame as a picture long before that.</p>
+          <p class="fine">On a slow device with a slow connection. A build puts the first frame into the page as a picture, so you see it together with the text. Then it starts to move. To be fair, <span class="whole">lottie-web</span> light moves a little sooner than a compiled file. Measured in Chromium, with a processor slowed down 4×, 1.6 Mbit/s and an empty cache.</p>
         </div>
         <div slot="phone">
           <table class="grid">
@@ -171,7 +174,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
               ))}
             </tbody>
           </table>
-          <p class="fine">Frames per second, more is better. Six animations from live websites, 402 px wide, on an iPhone with a 60 Hz display, Safari 27.2, one run of 5 s. Bloddie draws at most 2×2 pixels per point, <span class="whole">lottie-web</span>'s canvas 3×3. Half of them run well in any player. The other half is why Bloddie exists.</p>
+          <p class="fine">Frames per second on an iPhone, 60 at best. Six animations from live websites. Half of them run well in any player. The other half is why Bloddie exists. To be fair, <span class="whole">lottie-web</span>'s canvas draws a sharper picture here: 3×3 pixels per point, Bloddie 2×2.</p>
         </div>
         <div slot="frame">
           <table class="grid">
@@ -185,11 +188,11 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
               ))}
             </tbody>
           </table>
-          <p class="fine">The whole browser, less is better. Geometric mean of 10 files from websites, Chromium on a fast desktop. On large canvases (2 megapixels) we lose: <span class="whole">lottie-web</span>'s SVG needs less CPU for {large.cpu} of {large.all} files. Bloddie needs less GPU for {large.gpu} of them.</p>
+          <p class="fine">How long the processor (cpu) and the graphics chip (gpu) work on one frame. Less is better. Averages of 10 files from websites, in Chromium on a fast desktop. On even larger canvases it is mixed: <span class="whole">lottie-web</span>'s SVG is easier on the processor for {large.cpu} of {large.all} files, Bloddie on the graphics chip for {large.gpu}.</p>
         </div>
         <div slot="looks">
           <Bars head="same picture as after effects" unit={`of ${faithful.files}, more is better`} most={faithful.files} rows={faithful.rows} />
-          <p class="fine">{faithful.files} test files, each with one feature of After Effects. The number says how many of them a player draws like After Effects does. The one Bloddie misses, the others miss too: a gradient with a moved midpoint.</p>
+          <p class="fine">{faithful.files} test files, each with one feature of After Effects. How many of them look the same as there? With Bloddie, all of them.</p>
         </div>
       </Tabs>
     </section>
@@ -199,7 +202,8 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         <h2 id="build">under pressure</h2>
         <p>For each file, the build picks the lightest option that looks the same. It compares the frames to be sure.</p>
         <p><strong>CSS</strong> needs no player at all. A <strong>compiled</strong> file needs a small one, with only the parts your files use. The <strong>full engine</strong> plays the rest, and downloads extra parts when a file needs them.</p>
-        <p>The small player never grows into the full engine. A page gets one of them, not both.</p>
+        <p>A page gets either the small player or the full engine, never both.</p>
+        <p>The build also puts the <strong>first frame</strong> into the page, as a picture. Visitors see it before any player has arrived, and even with scripts turned off.</p>
       </div>
       <div>
         <figure class="press">
@@ -212,8 +216,20 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             {made.map(([id, name]) => <tr><th scope="row">{name}</th><td><data value={`${id}.json`}></data></td><td class="ours"><data value={`${id}.tier`}></data></td><td><data value={`${id}.size`}></data><data value={`${id}.star`}></data></td></tr>)}
           </tbody>
         </table>
-        <p class="fine">* Larger than the Lottie file, but it needs no player: the browser plays it as plain CSS. A page with nothing but such animations saves the whole player, about {player} KB.</p>
-        <p class="fine">All sizes are gzip. Of {websites.all} animations from live websites, {websites.compiled} play without the full engine, and {websites.css} become plain CSS.</p>
+        <p class="fine">* Larger than the Lottie file, but it needs no player. If all animations on a page are like this, that saves about {player} KB. Here it does not, since the others need the player anyway.</p>
+        <p class="fine">All sizes are zipped. We tried {websites.all} animations from live websites: {websites.compiled} play without the full engine, and {websites.css} become plain CSS.</p>
+        <table class="film" style={`--drop:url("${drop.still}")`}>
+          <caption>the same page while it loads, on a slow phone</caption>
+          <thead><tr><td></td>{film.map((ms) => <th scope="col">{(ms / 1000).toFixed(1)} s</th>)}</tr></thead>
+          <tbody>
+            {([['bloddie', cost.raster], ['lottie-web light', cost.light]] as const).map(([name, it]) => (
+              <tr class:list={[name === 'bloddie' && 'ours']}>
+                <th scope="row">{name.split(' ').map((word) => <><span class="whole">{word}</span> </>)}</th>
+                {film.map((ms) => <td><span role="img" aria-label={ms < it.text ? 'nothing yet' : ms < it.seen ? 'text, no animation' : 'text and animation'} class:list={[ms >= it.text && 'text', ms >= it.seen && 'seen']}></span></td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </section>
 
@@ -284,7 +300,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
   <footer>
     <Bloddie src={flood} data-name="flood" autoplay loop fit="cover" align="0.5 1" role="img" aria-label="A drop floats on a red sea in a swim ring. A fin goes by." width={3840} height={340} />
     <div class="sea"><div>
-      <p>Made with Bloddie, <span class="whole"><a class="out" href={blood}>Blood</a>,</span> sweat and tears.</p>
+      <p>Made with Bloddie, <span class="whole"><a class="out" href={blood}>Blood</a></span> and AI.</p>
       <p>No cookies, no tracking. If you prefer less motion, this page holds still. <span class="hint egg">Do not hold the drop in the logo.</span></p>
     </div></div>
   </footer>

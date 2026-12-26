@@ -147,12 +147,12 @@ test "a precomp that contains itself ends, however often" {
     let pre = mk_layer(mut c, .Precomp { comp: 0, width: 100.0, height: 100.0, remap: model.Prop.absent() })
     let _ = mk_list(mut c, [pre, pre, pre, pre, mk_solid(mut c, 10.0, 0)])
     let ev = Evaluator.new()
-    ev.budget = 5000
+    ev.work.room = 5000
     let out = dlist.List.new()
     let scene = Scene { view: geom.IDENTITY, clip: mk_rect(0.0, 0.0, 100.0, 100.0), t: 0.0, depth: 0, visit: 0, camera: .None }
     for _ in 0u32..5 { ev.worlds.push(World { visit: 0, space: FLAT }) }
     composition(mut ev, mut c, 0, 100.0, 100.0, scene, mut out)
-    assert ev.budget == 0 && out.ops.len() > 0
+    assert ev.work.room == 0 && out.ops.len() > 0
 }
 
 priv fn mk_matted(kind: model.MatteKind, matte_at: f32) -> dlist.List {

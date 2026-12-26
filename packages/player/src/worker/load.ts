@@ -1,5 +1,5 @@
 /** Downloads: the engine, the animations and the code only some of them need. */
-import { compile, get } from '../download.ts'
+import { compile, get, insist } from '../download.ts'
 import type { Given } from '../protocol.ts'
 import type { Core, Exports } from './engine.ts'
 import { hints, moduleUrls } from './modules.ts'
@@ -44,24 +44,18 @@ export function take(url: string) {
 const pause = (ms: number) => new Promise<number>((done) => setTimeout(done, ms, ms))
 
 /**
- * The promise kept under `key`, or a new one. A failed one is forgotten, so that the next caller tries again. But first
- * there are two more tries, since downloads break off when a phone sleeps. What a server says is final: only that is a
- * plain Error.
+ * The promise kept under `key`, or a new one. A failed one is forgotten, so that the next caller tries again. `keep` is
+ * for who asks before anybody needs it: for so many milliseconds the answer of a server is remembered, so that an engine
+ * that takes longer to arrive hears it instead of asking again.
  */
-export function once<K, V>(kept: Map<K, Promise<V>>, key: K, make: () => Promise<V>): Promise<V> {
+export function once<K, V>(kept: Map<K, Promise<V>>, key: K, make: () => Promise<V>, keep?: number): Promise<V> {
   let promise = kept.get(key)
-  if (!promise) {
-    const again = (error: Error) => {
-      if (error.constructor === Error) throw error
-      return pause(500).then(make)
-    }
-    kept.set(key, (promise = make().catch(again).catch(again)))
-    promise.catch(() => kept.delete(key))
-  }
+  if (!promise) kept.set(key, (promise = insist(make)))
+  promise.catch((error) => setTimeout(() => kept.get(key) === promise && kept.delete(key), error.constructor === Error ? keep : 0))
   return promise
 }
 
-const load = (url: string) => once(compiled, url, () => compile(url))
+const load = (url: string, keep?: number) => once(compiled, url, () => compile(url), keep)
 
 /** Modules of a `wasmUrl` of its own are next to that. */
 const urlOf = (part: Part, wasmUrl: string | undefined) => (wasmUrl ? new URL(`./${part}.wasm`, wasmUrl) : moduleUrls[part]).href
@@ -71,7 +65,7 @@ const urlOf = (part: Part, wasmUrl: string | undefined) => (wasmUrl ? new URL(`.
  * there itself. On a first visit this saves a round trip; later the modules are there already.
  */
 export function foresee(content: string, wasmUrl: string | undefined) {
-  for (const part of parts) if (hints[part]?.test(content)) load(urlOf(part, wasmUrl)).catch(() => {})
+  for (const part of parts) if (hints[part]?.test(content)) load(urlOf(part, wasmUrl), 3 * MODULE_TIMEOUT_MS)
   // Most text needs both.
   if (hints.text!.test(content)) loadFonts().catch(() => {})
   if (hints.images!.test(content)) loadImages().catch(() => {})

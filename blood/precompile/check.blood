@@ -108,18 +108,21 @@ pub fn Pair.arrivals(mut p: Pair, move times: Vec<f32>, shown: Vec<bool>) -> Vec
 /// can't pass by being right only where it was looked at.
 priv fn differences(mut p: Pair, moments: u64, round: u64) -> Vec<(f32, f32)> {
     let all: Vec<(f32, f32)> = []
+    // Where nothing moves for a while, it is as far off as before.
+    let (a, b, off): (Vec<u8>, Vec<u8>, f32) = ([], [], 0.0)
     for i in 0..moments {
         let (from, to) = (p.comp.in_point, p.comp.out_point - 0.002)
         // Never after the end, where the engine shows nothing and a player never is.
         let t = if i == 0 { from } else if i == 1 { to } else { from + (to - from) * ((i - 2).to_f32() + (0.37 + round.to_f32() * 0.236).fract()) / (moments - 2).to_f32() }
-        let (a, b) = p.show(t)
-        all.push((t, apart(p.w, p.h, move a, move b)))
+        let (x, y) = p.show(t)
+        if x != a || y != b { off = apart(p.w, p.h, x, y); a = move x; b = move y }
+        all.push((t, off))
     }
     all
 }
 
-priv fn apart(w: u32, h: u32, move a: Vec<u8>, move b: Vec<u8>) -> f32 {
-    let (a, b) = (score.Planes.of(image.Image { w, h, pixels: a }), score.Planes.of(image.Image { w, h, pixels: b }))
+priv fn apart(w: u32, h: u32, a: Vec<u8>, b: Vec<u8>) -> f32 {
+    let (a, b) = (score.Planes.of(image.Image { w, h, pixels: a.clone() }), score.Planes.of(image.Image { w, h, pixels: b.clone() }))
     let .Some(e) = score.errors(a, b) else { return 100.0 }
     let d = score.summarize(a, b, e)
     let ink = std.num.max(d.ink, 1).to_f32()

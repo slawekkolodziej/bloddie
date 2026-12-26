@@ -1,6 +1,9 @@
 /** What the page does itself: tabs, and the things that visitors can poke. All of it waits for them. */
 import type { Player } from 'bloddie'
+import { HELD } from '../../animations/mark-times.ts'
+import { name } from './mark.ts'
 import type { Placebo } from './placebo.ts'
+import { voice } from './voice.ts'
 
 type Element = HTMLElement & { player?: Player; play(): void }
 const by = <T extends HTMLElement = Element>(id: string) => document.getElementById(id) as T
@@ -193,28 +196,60 @@ rhesus.onclick = () => {
   }
 }
 
-// What is in the drop of the name? Nothing of it is loaded until somebody holds it, or the key B.
+// The drop in the name can be pushed, and the key B does the same. What is in it is only loaded once somebody keeps holding it.
 if (!still.matches) {
-  const mark = document.querySelector<Element>('.mark')!, WAIT = 280
-  let waiting = 0, egg: typeof import('./egg.ts') | undefined, from = [0, 0]
-  const press = () => { waiting ||= setTimeout(async () => { egg ??= await import('./egg.ts'); if (waiting) egg.hold(mark, mark.dataset.inside!) }, WAIT) as unknown as number }
-  const release = () => {
+  const mark = document.querySelector<Element>('.mark')!, WAIT = 280, drop = name(mark, voice)
+  /** `long` is more than a tap. */
+  let waiting = 0, long = false, egg: typeof import('./egg.ts') | undefined, from: [number, number] | undefined
+  const press = () => {
+    if (waiting) return
+    drop.press()
+    long = false
+    waiting = setTimeout(async () => {
+      const mine = waiting
+      long = true
+      // A phone allows no sound before the first tap. Until then the drop gets away when it cannot hold it any more.
+      const away = setTimeout(() => { if (waiting === mine) release('release') }, (HELD * 1000) / 60 - WAIT)
+      await voice.ready
+      clearTimeout(away)
+      if (waiting !== mine) return
+      egg ??= await import('./egg.ts')
+      if (waiting !== mine) return
+      // Who holds B may be looking at something else.
+      const { top, height } = mark.getBoundingClientRect()
+      if (top + height * 0.5 < 0 || top + height * 0.95 > innerHeight) mark.scrollIntoView({ block: 'center', behavior: 'instant' })
+      egg.hold(mark, drop, voice, mark.dataset.inside!)
+    }, WAIT) as unknown as number
+  }
+  const release = (how: 'release' | 'undo') => {
     if (!waiting) return
     clearTimeout(waiting)
     waiting = 0
+    if (how === 'release' && !long) voice.tapped()
+    drop[how]()
     egg?.release()
   }
+  const at = ({ clientX, clientY }: MouseEvent) => {
+    const { left, top, width } = mark.getBoundingClientRect(), one = width / 700
+    return Math.hypot(((clientX - left) / one - 239) / 62, ((clientY - top) / one - 315) / 84) < 1
+  }
   mark.addEventListener('pointerdown', (event) => {
-    const { left, top, width } = mark.getBoundingClientRect(), one = width / 700, x = (event.clientX - left) / one - 239, y = (event.clientY - top) / one - 235
-    if (event.button || Math.hypot(x / 62, y / 84) > 1) return
+    if (event.button || !at(event)) return
     from = [event.clientX, event.clientY]
     mark.setPointerCapture(event.pointerId)
+    voice.wake(event.pointerType === 'mouse', event.pointerType === 'touch')
     press()
   })
   mark.addEventListener('contextmenu', (event) => { if (waiting) event.preventDefault() })
-  addEventListener('pointermove', (event) => { if (waiting && Math.hypot(event.clientX - from[0]!, event.clientY - from[1]!) > 40 && event.pointerType) release() })
-  for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, release)
-  addEventListener('keydown', (event) => { if (event.key === 'b' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) { from = [NaN, 0]; press() } })
-  addEventListener('keyup', ({ key }) => { if (key === 'b') release() })
+  addEventListener('pointermove', (event) => { if (from && Math.hypot(event.clientX - from[0], event.clientY - from[1]) > 40) release('release') })
+  // What was pushed before does not count for somewhere else.
+  addEventListener('pointerdown', () => (from = undefined), { capture: true })
+  // It has been let go already when the inside opens, as that has the focus then. But only now does a phone allow sound.
+  for (const type of ['pointerup', 'touchend']) addEventListener(type, () => { if (from) voice.wake(true) }, { capture: true })
+  for (const type of ['pointerup', 'blur']) addEventListener(type, () => release('release'))
+  // A finger that scrolls.
+  addEventListener('pointercancel', () => release('undo'))
+  addEventListener('keydown', (event) => { if (event.key === 'b' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) { from = undefined; voice.wake(true); press() } })
+  addEventListener('keyup', ({ key }) => { if (key === 'b') release('release') })
   console.log('%cdo not hold the drop in the name. if you have no mouse, do not hold b.', 'color:#ea2a44')
 }

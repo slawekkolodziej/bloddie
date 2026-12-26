@@ -204,20 +204,24 @@ const LONGEST = 20_000
 
 /** Notes when the animation is on the screen, by what each player does to the page. */
 function watch() {
-  const t: any = ((window as any).times = { shift: 0, lcp: 0, fcp: 0, runs: 0, what: '' })
+  const t: any = ((window as any).times = { shift: 0, lcp: 0, fcp: 0, seen: 0, runs: 0, what: '' })
   const on = (type: string, each: (entry: any) => void) => new PerformanceObserver((list) => list.getEntries().forEach(each)).observe({ type, buffered: true })
   on('layout-shift', (entry) => (t.shift += entry.value))
   on('largest-contentful-paint', (entry) => Object.assign(t, { lcp: entry.startTime, what: entry.element?.tagName }))
   on('paint', (entry) => entry.name === 'first-contentful-paint' && (t.fcp = entry.startTime))
   t.tbt = 0
   on('longtask', (entry) => (t.tbt += entry.duration - 50))
+  let asked = false
   const look = () => {
     const box = document.querySelector('.box')
     const player: any = box?.querySelector('bloddie-player')
     const still = player?.querySelector('img')
     const runs = player ? 'css' in player.dataset || (still ? still.style.visibility === 'hidden' : player.player?.info) : box?.querySelector('svg g')
-    // Its frame is on the screen in the frame after the next.
-    if (runs) requestAnimationFrame(() => requestAnimationFrame(() => (t.runs = performance.now())))
+    // What is there now is on the screen in the frame after the next. The largest contentful paint does not tell when
+    // an animation is seen, since it leaves out SVG that is part of the page, which is what lottie-web draws.
+    const shown = (what: 'seen' | 'runs') => requestAnimationFrame(() => requestAnimationFrame(() => (t[what] ||= performance.now())))
+    if (!asked && (runs || (still?.complete && still.naturalWidth))) shown('seen'), (asked = true)
+    if (runs) shown('runs')
     else setTimeout(look, 10)
   }
   look()

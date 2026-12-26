@@ -70,3 +70,24 @@ test "where an image is missing, the reason says which one, and what helps if it
         with_job(h) { mut j => { assert std.text.from_utf8_lossy(j.out) == reason; 0 } }
     }
 }
+
+/// A file of so many frames with a text and a layer that has so many shapes, which `more` says something about.
+priv fn score(frames: u64, count: u64, more: str) -> str {
+    let shapes = std.text.join([square(50, "[1,0,0]") for _ in 0..count], ",")
+    "{\"w\":100,\"h\":100,\"fr\":30,\"ip\":0,\"op\":$frames,\"fonts\":{\"list\":[{\"fName\":\"A\",\"fFamily\":\"A\",\"fStyle\":\"Regular\"}]},\"layers\":[{\"ty\":5,\"ip\":0,\"op\":$frames,\"st\":0,\"td\":1,\"ks\":{},\"t\":{\"d\":{\"k\":[{\"t\":0,\"s\":{\"s\":9,\"f\":\"A\",\"t\":\"Piano\",\"j\":0,\"fc\":[0,0,0]}}]}}},{\"ty\":4,\"ip\":0,\"op\":$frames,\"st\":0,\"ks\":{}$more,\"shapes\":[$shapes]}]}"
+}
+
+test "text is found without drawing the shapes, but also where it is the matte of some" {
+    let comp = parse.load(std.bytes.of_str(score(10, 3, "")))?.comp
+    leave_shapes(mut comp)
+    assert comp.layers[1].kind is .Null
+    let comp = parse.load(std.bytes.of_str(score(10, 3, ",\"tt\":1")))?.comp
+    leave_shapes(mut comp)
+    assert comp.layers[1].kind is .Shape { .. }
+}
+
+test "a file with far too much in too many frames is refused before all of them are drawn, and a long one is not" {
+    assert is_endless(parse.load(std.bytes.of_str(score(500000, 4000, "")))?.comp)
+    assert !is_endless(parse.load(std.bytes.of_str(score(500000, 1, "")))?.comp)
+    assert !is_endless(parse.load(std.bytes.of_str(score(300, 4000, "")))?.comp)
+}

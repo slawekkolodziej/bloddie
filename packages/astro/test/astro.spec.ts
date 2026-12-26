@@ -85,7 +85,8 @@ test('CSS without autoplay is a picture that needs no script', async ({ page: ta
   const { wrong, asked } = watch(tab)
   await tab.goto(host.url)
   expect(await kinds(tab)).toEqual([['orbit', 'css']])
-  expect(await tab.evaluate(() => [...new Set(document.getAnimations().filter((it) => (it as CSSAnimation).animationName !== 'bloddie-seen').map((it) => it.playState))])).toEqual(['paused'])
+  // There are none before the first frames: until then the browser does not know that it is in view.
+  await expect.poll(() => tab.evaluate(() => [...new Set(document.getAnimations().filter((it) => (it as CSSAnimation).animationName !== 'bloddie-seen').map((it) => it.playState))])).toEqual(['paused'])
   expect(asked.filter((url) => /\.(js|wasm)$/.test(url))).toEqual([])
   expect(wrong).toEqual([])
   host.close()

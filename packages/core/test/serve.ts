@@ -13,7 +13,8 @@ export async function serve(folder: string, slowly?: (file: string, response: Se
     if (!existsSync(file) || !statSync(file).isFile()) return void response.writeHead(404).end()
     // As a host should do it for names with a hash in them.
     const fixed = !/\.html$/.test(file)
-    response.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream', ...(fixed && { 'cache-control': 'max-age=31536000' }) })
+    response.setHeader('content-type', types[extname(file)] ?? 'application/octet-stream')
+    if (fixed) response.setHeader('cache-control', 'max-age=31536000')
     if (slowly?.(file, response)) return
     createReadStream(file).pipe(response)
   })

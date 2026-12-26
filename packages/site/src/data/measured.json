@@ -1,63 +1,75 @@
 {
   "cost": {
     "date": "2026-12-26",
-    "commit": "855db44",
+    "commit": "12ac069",
     "sizes": {
-      "canvas": 17060,
-      "compiled": 39142,
-      "engine": 89295
+      "canvas": 16098,
+      "compiled": 37692,
+      "engine": 89820
     },
     "pages": {
       "none": {
         "kb": 0.6,
+        "text": 340,
+        "seen": 0,
         "ms": 0,
-        "busy": 6
-      },
-      "css": {
-        "kb": 6.4,
-        "ms": 424,
         "busy": 1
       },
+      "css": {
+        "kb": 6.9,
+        "text": 384,
+        "seen": 404,
+        "ms": 404,
+        "busy": 0
+      },
       "canvas": {
-        "kb": 24.7,
-        "ms": 769,
+        "kb": 23.8,
+        "text": 352,
+        "seen": 353,
+        "ms": 733,
         "busy": 1
       },
       "raster": {
-        "kb": 46.4,
-        "ms": 897,
+        "kb": 45.1,
+        "text": 356,
+        "seen": 357,
+        "ms": 812,
         "busy": 1
       },
       "light": {
         "kb": 47.8,
-        "ms": 801,
-        "busy": 83
+        "text": 356,
+        "seen": 742,
+        "ms": 742,
+        "busy": 45
       },
       "lottie": {
         "kb": 77,
-        "ms": 964,
-        "busy": 88
+        "text": 364,
+        "seen": 867,
+        "ms": 867,
+        "busy": 29
       },
       "live": {
-        "kb": 91.2,
-        "ms": 1011,
+        "kb": 91.7,
+        "text": 344,
+        "seen": 953,
+        "ms": 953,
         "busy": 1
       }
     }
   },
   "looks": {
     "date": "2026-12-26",
-    "commit": "251cf5d",
+    "commit": "f32bee3",
     "files": 80,
     "same": {
-      "engine": 79,
+      "engine": 80,
       "lottie-svg": 78,
       "lottie-canvas": 76,
       "skottie": 72
     },
-    "wrong": [
-      "lottiefiles/shape-style/gradient-linear-midpoint.json"
-    ],
+    "wrong": [],
     "alone": []
   }
 }

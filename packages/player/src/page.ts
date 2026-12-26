@@ -1,5 +1,5 @@
 /** Everything players share on the main thread: the worker, the observers and the page listeners. */
-import { compile, content, get } from './download.ts'
+import { compile, content, get, insist } from './download.ts'
 import { Op, type FromWorker, type Given, type Helper, type ToWorker } from './protocol.ts'
 import type { Stats } from './types.ts'
 
@@ -27,7 +27,10 @@ export interface Config {
 }
 
 let config: Config = {}
+/** The one that runs. */
 let worker: Worker | undefined
+/** Settles when there is one, or there will never be. */
+let starting: Promise<void> | undefined
 let urgent = false
 /** The script of the worker on its way into the HTTP cache, where Safari finds only complete files. */
 let cached: Promise<unknown> | undefined
@@ -124,33 +127,36 @@ export function prepare(url: string | undefined, priority?: 'high' | 'low') {
   if (url && !coming.includes(url)) bring(url, get(url, early[url], priority).then(content))
 }
 
-function fail(reason: string) {
-  failure = new Error(`${reason} Check the Content-Security-Policy, or set its URL with configure().`)
+function fail(cause: unknown) {
+  failure = new Error('The worker could not be loaded. Check the connection and the Content-Security-Policy, or set its URL with configure().', { cause })
   for (const client of [...clients.values()]) client.receive('error', failure)
 }
 
-/** Creates the worker as soon as its script is there. Does nothing if it exists. */
+/** Creates the worker as soon as its script is there. Does nothing the second time. */
 export const start = () => void (cached ? cached.then(create, create) : create())
 
-function create() {
-  if (worker || failure) return
-  try {
-    worker = spawn()
-  } catch (error) {
-    return fail(`The worker could not start: ${error}.`)
-  }
-  worker.onerror = () => fail('The worker could not be loaded.')
-  worker.onmessage = ({ data }: MessageEvent<FromWorker[]>) => {
-    for (const [id, type, detail] of data) {
-      if (type === 'stats') statsWaiters.splice(0).forEach((resolve) => resolve(detail))
-      else if (type === 'calls') note(detail)
-      else if (ENGINE && type === 'helper') helpers[detail[0]]().then(({ serve }) => serve(detail[1], clients.get(id)?.canvas), (error) => detail[1].postMessage(error))
-      else clients.get(id)?.receive(type, detail)
+/** What a worker gets that never runs is lost, canvases for good. So nothing is sent before one has said something. */
+const attempt = () =>
+  new Promise<void>((done, lost) => {
+    const it = spawn()
+    it.onerror = (event) => (worker ? fail(event) : lost(event))
+    it.onmessage = ({ data }: MessageEvent<FromWorker[]>) => {
+      worker = it
+      done()
+      for (const [id, type, detail] of data) {
+        if (type === 'stats') statsWaiters.splice(0).forEach((resolve) => resolve(detail))
+        else if (type === 'calls') note(detail)
+        else if (ENGINE && type === 'helper') helpers[detail[0]]().then(({ serve }) => serve(detail[1], clients.get(id)?.canvas), (error) => detail[1].postMessage(error))
+        else clients.get(id)?.receive(type, detail)
+      }
     }
-  }
-  queue.unshift([Op.Init, absolute(config.wasmUrl), coming])
-  flush()
-}
+  })
+
+const create = () =>
+  (starting ??= insist(attempt).then(() => {
+    queue.unshift([Op.Init, absolute(config.wasmUrl), coming])
+    flush()
+  }, fail))
 
 /** Tells the worker when the page is called for a refresh, which its own browser may not. */
 function note(count: number) {
@@ -164,8 +170,7 @@ function note(count: number) {
 }
 
 function flush() {
-  if (!worker || !queue.length) return
-  worker.postMessage(queue, transfers)
+  worker!.postMessage(queue, transfers)
   queue = []
   transfers = []
 }
@@ -258,7 +263,7 @@ export const workerFailure = () => failure
 /** Counters of the shared worker, or `undefined` while no animation has needed it. */
 export function stats(): Promise<Stats | undefined> {
   return new Promise((resolve) => {
-    if (!worker) return resolve(undefined)
+    if (!starting) return resolve(undefined)
     statsWaiters.push(resolve)
     send([Op.Stats])
   })

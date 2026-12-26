@@ -126,12 +126,15 @@ as a multiple of its limit: up to 1 is a match.
 | `pass` | matches at least one judge |
 | `fail` | matches none, or the engine drew nothing |
 | `disputed` | matches none, but in every frame it gets wrong, lottie-web and Skottie don't match each other either |
-| `unjudged` | no oracle is usable |
+| `unjudged` | no oracle is usable, or it matches none and throws dice |
 
 An oracle doesn't judge a file if it threw while drawing, showed nothing where another one shows something,
 missed the After Effects reference where there is one, or is known not to support it: Skottie with the
 0..255 colors of Bodymovin before 4.1.9, with expressions, and with files saved after lottie-web prepared them
 (`"completed": true`).
+
+Files whose expressions use `random`, `gaussRandom`, `seedRandom` or `wiggle` can pass, but not fail: lottie-web starts
+from new random numbers each time it opens one, so another copy of its pictures gives another score. About one file in 200.
 
 **A pass is not proof.** lottie-web ignores many effects, and an engine that ignores them too matches it.
 Passes where the oracles disagree are marked `contested` and counted under the tables.
@@ -278,6 +281,19 @@ and 60 Hz: frames per second, and in brackets how many of them stood longer or s
 
 With a canvas of 8.3 megapixels, against the old limit of 2, these machines get 86 to 98% of the frames per second. Those that need
 no more than a fifth of a refresh at 2 megapixels have all pixels after 0.5 to 0.7 seconds.
+
+Several at once in Chrome, each on a canvas of 4K, against `6ce8a4c` with its limit of 2 megapixels. Averages of 4 runs of each on a
+shared machine, whose load made single runs differ by a half and more, so only large differences mean something:
+
+| Scene | Frames per second, before | now | Uneven, before | now | Engine memory, before | now |
+|---|---|---|---|---|---|---|
+| 2 | 50 | 56 | 18% | 3% | 32 MB | 58 MB |
+| 4 | 38 | 40 | 33% | 27% | 158 MB | 153 MB |
+| 8 | 11 | 19 | 76% | 72% | 269 MB | 302 MB |
+| 1 next to 30 small ones (that one) | 47 | 55 | 9% | 7% | 27 MB | 27 MB |
+| 1, processor 5 times slower | 25 | 25 | 40% | 27% | 18 MB | 43 MB |
+| 2, 5 times slower | 22 | 24 | 57% | 48% | 33 MB | 80 MB |
+| 4, 5 times slower | 2.1 | 2.7 | 82% | 85% | 122 MB | 357 MB |
 
 Drawing time at 0.85, 0.7 and 0.5 of each side, 14 files with dear frames: 74%, 54% and 30%. At 0.7 fine text and hard edges
 are a little softer, at 0.5 everything is.

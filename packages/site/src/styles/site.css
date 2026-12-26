@@ -38,7 +38,8 @@ html:not(.js) :is(.trial, .tablist, #rhesus) { display: none }
 .hero { max-width: 1360px; margin: auto; padding: 0 48px; display: grid; grid-template-columns: minmax(0, 660px) minmax(0, 1fr); column-gap: 24px; position: relative; overflow-x: clip }
 nav { grid-column: 1 / -1; display: flex; gap: 28px; justify-content: flex-end; padding: 22px 0; z-index: 2 }
 nav a { text-decoration: none }
-.mark { margin: -34px 0 0 -29px; width: min(700px, 100% + 58px) }
+/* It has 80 of its 700 above the letters, for jumps. */
+.mark { --wide: min(700px, 100% + 58px); margin: calc(-34px - 80 / 700 * var(--wide)) 0 0 -29px; width: var(--wide) }
 .lead { margin-top: 26px; line-height: 28px; font-size: 16px }
 .early { margin: 26px 0 0; color: var(--grey) }
 .whole { white-space: nowrap }
@@ -136,12 +137,15 @@ thead th { color: var(--grey); font-size: 13px; padding-bottom: 12px }
 .bars thead th:last-child { text-align: right }
 .bars td { display: flex; align-items: center; gap: 20px; padding: 9px 0; min-height: 60px }
 .bars td b { width: 56px; text-align: right; font-weight: 400 }
+.bars td .both { width: 92px; white-space: nowrap }
 .ours b { color: var(--red); font-weight: 600 }
 .grid td, .grid tbody th { padding: 9px 24px 9px 0 }
 .grid td { font-variant-numeric: tabular-nums }
 .grid td b { font-weight: 400; display: block }
 .grid td.ours b { font-weight: 600 }
-.grid tbody th { width: 200px }
+/* As wide as each other, since the bars are compared across them. */
+.grid { table-layout: fixed }
+.grid th:first-child { width: 200px }
 .grid .bar { height: 11px }
 
 .press { margin: -30px 0 30px }
@@ -185,7 +189,7 @@ footer bloddie-player { height: max(340px, 8.86vw); width: 100% }
 @media (max-width: 860px) {
   .hero, section, .run figcaption { padding-left: 20px; padding-right: 20px }
   nav { gap: 22px; padding: 14px 0 }
-  .mark { margin: -10px -14px 0; width: calc(100% + 28px) }
+  .mark { --wide: calc(100% + 28px); margin: calc(-10px - 80 / 700 * var(--wide)) -14px 0 }
   .lead { margin-top: 18px; font-size: 15px }
   .wide { display: none }
   .eyepiece { margin-top: 44px }
@@ -199,7 +203,7 @@ footer bloddie-player { height: max(340px, 8.86vw); width: 100% }
   .bars tbody th { padding: 6px 0 2px }
   .bars small { display: inline; margin-left: 10px }
   .grid td, .grid tbody th { padding-right: 12px }
-  .grid tbody th { width: auto }
+  .grid th:first-child { width: 28% }
   .plays { grid-template-columns: 1fr }
   .bat { margin-inline: auto }
   .types { gap: 34px 16px }
@@ -220,11 +224,9 @@ footer bloddie-player { height: max(340px, 8.86vw); width: 100% }
 .mark { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y }
 html::after { content: ""; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at var(--x, 50%) var(--y, 50%), transparent 40px, #0b0a0ad0 45vmax); opacity: 0; transition: opacity .5s }
 .holding::after { opacity: 1; transition-duration: 1.2s }
-.visit { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 10; opacity: 0; transition: opacity .15s; color-scheme: dark; pointer-events: none }
+.visit { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 10; opacity: 0; color-scheme: dark; pointer-events: none }
 .visit.open { opacity: 1 }
-/* The name without its o, as soon as the drop in the frame covers it. */
-.mark.away { clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, 26.1% 0, 26.1% 100%, 42% 100%, 42% 0, 26.1% 0); transition: clip-path 0s .15s }
-.visit.taken { pointer-events: auto }
+.visit.open:not(.done) { pointer-events: auto }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } .js .egg, .js .trial, .js .about .hint { display: none } .calm { display: block } }
 
 /* The other page */
@@ -245,3 +247,12 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .pick:focus-within { outline: 2px solid var(--bone); outline-offset: 4px }
 .ward [role=status] { color: var(--red); min-height: 50px; overflow-wrap: anywhere }
 @media (max-width: 860px) { .ward { grid-template-columns: minmax(0, 1fr); padding: 0 20px; margin-top: 0; gap: 24px } .bed { height: 60vh } }
+
+/* A page that loads: its text as lines, and the drop as soon as it is seen. */
+.film { table-layout: fixed; margin-top: 40px }
+.film caption { text-align: left; padding-bottom: 12px }
+.film th:first-child, .film td:first-child { width: 30% }
+.film th, .film td { padding: 6px 12px 6px 0; text-align: left }
+.film td span { display: block; aspect-ratio: 1; max-width: 110px; border: 1px solid #3a3330; background: no-repeat }
+.film .text { background-image: linear-gradient(#8b827c, #8b827c), linear-gradient(#57504c, #57504c), linear-gradient(#57504c, #57504c); background-size: 46% 5%, 78% 3%, 64% 3%; background-position: 20% 10%, 50% 22%, 31% 30% }
+.film .seen { background-image: linear-gradient(#8b827c, #8b827c), linear-gradient(#57504c, #57504c), linear-gradient(#57504c, #57504c), var(--drop); background-size: 46% 5%, 78% 3%, 64% 3%, auto 62%; background-position: 20% 10%, 50% 22%, 31% 30%, 50% 92% }

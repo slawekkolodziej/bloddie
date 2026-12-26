@@ -67,6 +67,11 @@ function apart(draw: Draw, m: Matrix) {
   return own.canvas
 }
 
+/** Fails for a file that is broken. A count that is wrong would have it go on for good else, or take all memory. */
+const hold = (yes: boolean) => {
+  if (!yes) throw new Error('This compiled file is broken')
+}
+
 /** What is written there, unpacked. */
 function unpack(bytes: Uint8Array, at: number[], end: number) {
   const tape: number[] = []
@@ -77,6 +82,7 @@ function unpack(bytes: Uint8Array, at: number[], end: number) {
     let k = 1
     let b
     do {
+      hold(at[stream]! < bytes.length)
       b = bytes[at[stream]!++]!
       x += (b & 127) * k
       k *= 128
@@ -88,7 +94,7 @@ function unpack(bytes: Uint8Array, at: number[], end: number) {
     const x = code >> 2
     if ((code & 3) == 1) {
       const back = next(0)
-      for (let n = x >> 2; n--; ) {
+      for (let n = x >> 2; n-- > 0; ) {
         const v = next(x & 3)
         tape.push((v & 1 ? -(v + 1) / 2 : v / 2) + (back ? tape.at(-back)! : 0))
       }
@@ -108,9 +114,13 @@ export function read(bytes: Uint8Array<ArrayBuffer>, pictures: Pictures = []): S
   const { width, height, streams } = headOf(bytes)
   const tape = unpack(bytes, streams, streams[1]!)
   let at = 6
-  const what = () => tape[at++]!
+  const what = () => {
+    hold(at in tape)
+    return tape[at++]!
+  }
   const time = () => tape[6 + what()]! / 64
   const eases: ((x: number) => number)[] = [() => 0, (x) => x]
+  hold(tape[2]! > 0 && tape[3]! <= tape.length)
   for (let i = tape[2]!; i < tape[3]!; i += 4) {
     const along = (k: number, s: number) => ((1 - s) * ((tape[i + k]! / 1e3) * (1 - s) + (tape[i + k + 2]! / 1e3) * s) * 3 + s * s) * s
     eases.push((x) => {
@@ -199,10 +209,12 @@ export function read(bytes: Uint8Array<ArrayBuffer>, pictures: Pictures = []): S
   }
 
   const paths: (() => Path2D)[] = []
+  /** How many verbs all paths can have at most, since nearly every one has points. */
+  let left = tape.length
   const path = () => {
     const grid = step()
     const verbs: number[] = []
-    for (let run; (run = what()); ) for (let i = run >> 2; i--; ) verbs.push(run & 3)
+    for (let run; (run = what()); ) for (let i = run >> 2; i-- > 0; verbs.push(run & 3)) hold(left-- > 0)
     const same = tape[at + 1]! < 2
     const points = track(grid)
     let then = NaN

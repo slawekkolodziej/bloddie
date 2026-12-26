@@ -3,6 +3,7 @@ import vue from '@vitejs/plugin-vue'
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { build, createLogger, createServer, preview, type InlineConfig } from 'vite'
 import { convert } from '../../core/src/apart.ts'
+import { busy } from '../../core/src/busy.ts'
 import { asksTooMuch, colorsOf, compile, opens, plan, scriptNeeds, stiffness, type Compiled } from '../../core/src/compiled.ts'
 import type {} from '../../core/src/element.ts'
 import type { Attributes } from '../../core/src/elements.ts'
@@ -16,7 +17,7 @@ import { serve } from '../../core/test/serve.ts'
 import { apart } from './pixels.ts'
 import { PLAYERS } from './players.ts'
 
-const url = (player: string, page: string) => `http://localhost:${process.env.PORT ?? 4318}/site/${player}/${page}.html`
+const url = (player: string, page: string) => `http://localhost:${process.env.SERVER_PORT}/site/${player}/${page}.html`
 const ready = (page: Page) => page.waitForFunction(() => [...document.querySelectorAll('bloddie-player')].every((each) => each.player?.info))
 
 test('a large canvas gets as many pixels as its player can do with, unless the page says how many', async ({ page }) => {
@@ -41,6 +42,36 @@ test('a large canvas gets as many pixels as its player can do with, unless the p
     await expect.poll(async () => Math.abs((await pixels()) / most - 1), player).toBeLessThan(0.01)
   }
 })
+
+for (const player of PLAYERS) {
+  test(`${player}: what breaks off or is refused is tried again, and the first picture stays if that does not help`, async ({ browser }) => {
+    let [bad, fault, times, asked] = [/^/, '', 0, 0]
+    const host = await serve(new URL('.site/dist', import.meta.url).pathname, (file, response) => {
+      if (!bad.test(file) || ++asked > times) return false
+      const data = readFileSync(file)
+      if (fault === 'refused') response.writeHead(503, { 'cache-control': 'no-store' }).end()
+      else response.write(data.subarray(0, data.length >> 1), () => setTimeout(() => response.destroy(), 20))
+      return true
+    })
+    for (const file of [/\/(worker|raster|canvas)-(?!images)[^/]*\.js$/, /\.wasm$/, /\/marked-[^/]*$/]) {
+      for (const [how, often, end, picture] of [['cut', 1, 'ready', 'hidden'], ['cut', 99, 'error', 'visible'], ['refused', 1, 'ready', 'hidden'], ['refused', 99, 'error', 'visible']] as const) {
+        const says = `${file} ${how} ${often} times`
+        ;[bad, fault, times, asked] = [file, how, often, 0]
+        // With a cache of its own.
+        const page = await browser.newPage()
+        await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+          for (const type of ['ready', 'error']) document.querySelector('bloddie-player')!.addEventListener(type, () => (document.title = type))
+        }))
+        await page.goto(`${host.url}${player}/api.html`)
+        await expect(page, says).toHaveTitle(end)
+        await expect(page.locator('bloddie-player img[data-still]'), says).toHaveCSS('visibility', picture)
+        expect(asked, says).toBeGreaterThan(1)
+        await page.close()
+      }
+    }
+    host.close()
+  })
+}
 
 test('scripts find the same in every player', async ({ page }) => {
   test.setTimeout(60_000)
@@ -480,8 +511,10 @@ Object.assign(HARD, {
 
 test('what is hard to compile looks as in the engine', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'no browser takes part')
-  for (const [name, it] of Object.entries(HARD)) {
-    const made = await convert(Buffer.from(JSON.stringify({ w: 100, h: 100, fr: 30, ip: 0, op: 10, ...it })), { film: true })
+  // Each draws a hundred moments twice, which takes about a second.
+  test.slow()
+  const all = await Promise.all(Object.entries(HARD).map(async ([name, it]) => ({ name, made: await convert(Buffer.from(JSON.stringify({ w: 100, h: 100, fr: 30, ip: 0, op: 10, ...it })), { film: true }) })))
+  for (const { name, made } of all) {
     expect.soft(made.filmProblem, name).toBeUndefined()
     expect.soft(made.film?.facts.off, name).toBeLessThanOrEqual(1)
   }
@@ -504,6 +537,33 @@ test('no file holds up a build: what takes too long is given up, and others go o
   clearInterval(beat)
   expect(all.map((it) => (it.status === 'rejected' ? it.reason.message : !!it.value.film))).toEqual(['it takes more than 0.001 s to compile', ...Array(6).fill(true), 'it is not a Lottie file', true])
   expect(turns, 'the process does other things meanwhile').toBeGreaterThan(5)
+})
+
+test('a script that writes a text for a while does not stop who looks at the file again', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'no browser takes part')
+  const words = { ty: 5, ind: 1, ip: 0, op: 5, st: 0, ks: { p: { a: 0, k: [10, 50] } }, t: { d: { k: [{ t: 0, s: { s: 20, f: 'A', t: 'ab', j: 0, lh: 24, fc: [0, 0, 0] } }], x: 'var $bm_rt; $bm_rt = text.sourceText.slice(0, 1);' }, p: {}, m: { g: 1, a: { a: 0, k: [0, 0] } }, a: [] } }
+  const line = shape({}, [{ ty: 'gr', it: [square(50, [1, 0, 0]).it[0], { ty: 'st', lc: 1, lj: 1, w: { a: 1, k: [{ t: 0, s: [1], i: { x: [0.7], y: [1] }, o: { x: [0.3], y: [0] } }, { t: 9, s: [9] }] }, c: { a: 0, k: [1, 0, 0] }, o: { a: 0, k: 100 } }, { ty: 'tr' }] }])
+  const file = { w: 100, h: 100, fr: 30, ip: 0, op: 10, fonts: { list: [{ fName: 'A', fFamily: 'A', fStyle: 'Regular' }] }, chars: ['a', 'b'].map((ch) => ({ ch, fFamily: 'A', style: 'Regular', size: 50, w: 60, data: { shapes: [square(20, [0, 0, 0])] } })), layers: [words, line] }
+  const made = await convert(Buffer.from(JSON.stringify(file)), { still: { frame: 'first' }, elements: [] })
+  expect(made.still?.svg).toBeTruthy()
+  expect(made.elementsProblem).toBe('a line changes')
+})
+
+test('what takes long says what it is doing, less and less often, and what is quick says nothing', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'no browser takes part')
+  const said: string[] = []
+  const during = busy((text) => said.push(text), 40)
+  const work = (name: string, ms: number) => during(name, new Promise((done) => setTimeout(done, ms)))
+  await work('compiling quick.json', 1)
+  await work('compiling quick.json', 1)
+  expect(said).toEqual([])
+  await Promise.all(['a', 'b', 'c', 'd', 'e'].map((name) => work(`compiling ${name}.json`, 400)))
+  expect(said[0]).toBe('Still compiling a.json, compiling b.json, compiling c.json, and 2 more')
+  // At 40, 120 and 280 ms.
+  expect(said.length).toBeLessThanOrEqual(3)
+  const count = said.length
+  await new Promise((done) => setTimeout(done, 400))
+  expect(said).toHaveLength(count)
 })
 
 test('development shows what a build will, and a build says what became of each', async ({ page }, info) => {

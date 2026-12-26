@@ -66,7 +66,7 @@ priv fn blur_within(mut c: Chain, q: [geom.Vec2; 4], s: geom.Vec2, mut out: dlis
     let from = mark(out)
     add_quad(q, mut out)
     let path = since(out, from)
-    let paint = out.add_paint(solid(rgb(0), 1.0))
+    let paint = out.add_paint(solid(rgb(255), 1.0))
     out.ops.push(.Push { bounds: r })
     out.ops.push(.Fill { path, rule: .NonZero, paint, blend: .Normal, bounds: r })
     out.ops.push(.Pop { alpha: 1.0, blend: .Unfade, fx, bounds: r })
@@ -77,7 +77,7 @@ priv fn blur_within(mut c: Chain, q: [geom.Vec2; 4], s: geom.Vec2, mut out: dlis
 /// Moves the picture's edge inward, or outward if `by` is negative.
 priv fn choke(mut c: Chain, by: f32, m: geom.Mat, mut out: dlist.List) {
     let size = by * m.mean_scale()
-    if size != 0.0 { c.add(.Shadow { kind: .Choke, color: rgb(0), size }, mut out) }
+    if size != 0.0 { c.add(.Shadow { kind: .Choke, color: rgb(255), size }, mut out) }
 }
 
 /// A shadow or glow of the picture, `by` away and `size` soft, both in the space `m` maps from.
