@@ -16,7 +16,7 @@ process.env.ASTRO_TELEMETRY_DISABLED = '1'
 test.describe.configure({ mode: 'default', timeout: 60_000 })
 
 const page = (front: string, body: string, head = '') => `---
-import Bloddie from '@bloddie/astro/Bloddie.astro'
+import Bloddie from 'bloddie/astro/Bloddie.astro'
 ${front}
 ---
 <html><head><meta charset="utf-8"><title>test</title>${head}</head><body>
@@ -32,7 +32,7 @@ async function make(name: string, pages: Record<string, string>, more: AstroInli
   write('public/pub.json', readFileSync(join(root, 'src/anim/line.json'), 'utf8'))
   for (const [page, text] of Object.entries(pages)) write(`src/pages/${page}.astro`, text)
   for (const [file, text] of Object.entries(files)) write(file, text)
-  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  const { default: bloddie } = await import('bloddie/astro')
   return { root, config: { root, configFile: false, build: { format: 'file' }, integrations: [bloddie(), react()], devToolbar: { enabled: false }, ...more } as AstroInlineConfig }
 }
 
@@ -207,7 +207,7 @@ test('islands of React play compiled files, with the same player as components',
 })
 
 test('a component gets all it needs from the player that a script brings', async ({ page: tab }) => {
-  const script = `import { markup } from '@bloddie/astro/markup'\nimport line from '../anim/line.json?bloddie&render=raster'\ndocument.querySelector('#here').innerHTML = markup(line, { id: 'line', autoplay: true, loop: true })`
+  const script = `import { markup } from 'bloddie/markup'\nimport line from '../anim/line.json?bloddie&render=raster'\ndocument.querySelector('#here').innerHTML = markup(line, { id: 'line', autoplay: true, loop: true })`
   const { root } = await built('script', { index: page(`import blur from '../anim/blur.json?bloddie'`, `<Bloddie id="blur" src={blur} render="raster" ${play} /><div id="here" style="width:200px"></div><script>${script}</script>`) })
   const host = await serve(`${root}dist`)
   const { wrong, wasm } = watch(tab)
@@ -259,7 +259,7 @@ test('a page made on demand has the player, or CSS if the import asks for it', a
     both: page(`import orbit from '../anim/orbit.json?bloddie&render=raster'\nimport line from '../anim/line.json?bloddie'\nexport const prerender = false`, `<Bloddie id="orbit" src={orbit} ${play} /><Bloddie id="line" src={line} ${play} />`),
     still: page(`import orbit from '../anim/orbit.json?bloddie'`, `<Bloddie id="orbit" src={orbit} ${play} />`),
   }, { output: 'server', adapter: node({ mode: 'standalone' }) }, { 'src/Later.astro': `---
-import Bloddie from '@bloddie/astro/Bloddie.astro'
+import Bloddie from 'bloddie/astro/Bloddie.astro'
 import line from './anim/line.json?bloddie'
 ---
 <Bloddie id="later" src={line} ${play} />` })

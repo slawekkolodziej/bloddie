@@ -30,12 +30,12 @@ export function weigh(): AstroIntegration {
             const file = src && join(folder, src.slice(base.replace(/\/$/, '').length))
             const json = readFileSync(new URL(`../src/anim/${id}.json`, import.meta.url))
             if (!css && !(file && existsSync(file))) throw new Error(`${name}: nobody knows how large ${id} is`)
-            found.set(id, { tier: css ? 'css' : file!.endsWith('.bin') ? 'compiled' : 'full engine', json: kb(size(json)), size: kb(css ? size(inside) : size(readFileSync(file!))) })
+            found.set(id, { tier: css ? 'css' : file!.endsWith('.bin') ? 'compiled' : 'full engine', json: kb(size(json)), size: kb(css ? size(inside) : size(readFileSync(file!))), star: css && size(inside) > size(json) ? '*' : '' })
           }
           const filled = html.replace(/<data value="([\w-]+)\.(\w+)"([^>]*)><\/data>/g, (_, id: string, what: string, more: string) => {
             const text = found.get(id)?.[what]
-            if (!text) throw new Error(`${name}: ${id}.${what} is not known`)
-            return `<data value="${text}"${more}>${text}</data>`
+            if (text === undefined) throw new Error(`${name}: ${id}.${what} is not known`)
+            return text && `<data value="${text}"${more}>${text}</data>`
           })
           writeFileSync(join(folder, name), filled)
           logger.info(`${name}: ${kb(size(filled))} of HTML; ${[...found].map(([id, it]) => `${id} ${it.tier} ${it.size}`).join(', ')}`)

@@ -1,5 +1,5 @@
 import { rspack } from '@rspack/core'
-import { BloddiePlugin } from '../dist/index.js'
+import { BloddiePlugin } from 'bloddie/rspack'
 
 export default {
   context: import.meta.dirname,

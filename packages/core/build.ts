@@ -9,9 +9,9 @@ import { css } from './src/styles.ts'
 const dist = join(import.meta.dirname, 'dist')
 await build({
   absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', target: 'es2022', logLevel: 'warning', minify: true, entryPoints: ['src/element.ts'], outdir: 'dist',
-  // The class of the player without its definition: ours has to be the only one.
+  // The class of the player without its definition: ours has to be the only one. It ends up in a folder of its own next to the player.
   define: { 'globalThis.customElements': 'undefined' },
-  plugins: [{ name: 'player', setup: ({ onResolve }) => void onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: 'bloddie', external: true })) }],
+  plugins: [{ name: 'player', setup: ({ onResolve }) => void onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: '../index.js', external: true })) }],
 })
 writeFileSync(join(dist, 'still.css'), css)
 await build({ absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', target: 'es2022', platform: 'node', logLevel: 'warning', entryPoints: ['src/worker.ts'], outdir: 'dist' })

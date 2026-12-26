@@ -1,6 +1,6 @@
 /** The control group: the same files in lottie-web, as its documentation says one uses it. Loaded only for who asks. */
 import type { AnimationItem, LottiePlayer } from 'lottie-web'
-// As a file and not as a module: it says `.src =`, and @bloddie/astro would think that a script here changes our animations.
+// As a file and not as a module: it says `.src =`, and bloddie/astro would think that a script here changes our animations.
 import player from 'lottie-web/build/player/lottie.min.js?url'
 
 const files = import.meta.glob<string>('../anim/germ-*.json', { query: '?url', import: 'default', eager: true })

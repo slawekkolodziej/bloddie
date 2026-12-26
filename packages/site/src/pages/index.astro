@@ -1,7 +1,7 @@
 ---
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import Bloddie from '@bloddie/astro/Bloddie.astro'
+import Bloddie from 'bloddie/astro/Bloddie.astro'
 import bat from '../anim/bat.json?bloddie'
 import cells from '../anim/cells.json?bloddie'
 import flood from '../anim/flood.json?bloddie'
@@ -20,7 +20,7 @@ import Code from '../components/Code.astro'
 import Page from '../components/Page.astro'
 import Tabs from '../components/Tabs.astro'
 import { blood, repository } from '../data/links.ts'
-import { best, cost, faithful, frame, large, over, phone, websites } from '../data/numbers.ts'
+import { best, cost, faithful, frame, large, over, phone, player, websites } from '../data/numbers.ts'
 import { how } from '../data/snippets.ts'
 
 // Its package.json has the version, and nothing else of it is on the page before somebody asks for the comparison.
@@ -67,7 +67,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       <p class="early"><strong>Pre-alpha.</strong> Things still change every week. Do not run a hospital on it. MIT license.</p>
       <Tabs id="get" label="How to get it" tabs={{ npm: 'npm', blood: 'what is it made of' }}>
         <div slot="npm"><pre tabindex="0"><code>npm install bloddie</code></pre></div>
-        <div slot="blood"><p class="box">Blood. The whole engine is written in <a class="out" href={blood}>Blood</a>, a very young programming language, and compiled to WebAssembly. No Rust was harmed.</p></div>
+        <div slot="blood"><p class="box">Blood. The whole engine is written in <a class="out" href={blood}>Blood</a> and compiled to WebAssembly.</p></div>
       </Tabs>
     </div>
     <figure class="eyepiece">
@@ -186,7 +186,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         </div>
         <div slot="looks">
           <Bars head="same picture as after effects" unit={`of ${faithful.files}, more is better`} most={faithful.files} rows={faithful.rows} />
-          <p class="fine">{faithful.files} files with one feature each, compared with After Effects at 80 px. The one Bloddie misses, the others miss too: a gradient with a moved midpoint.</p>
+          <p class="fine">{faithful.files} test files, each with one feature of After Effects. The number says how many of them a player draws like After Effects does. The one Bloddie misses, the others miss too: a gradient with a moved midpoint.</p>
         </div>
       </Tabs>
     </section>
@@ -194,8 +194,9 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
     <section aria-labelledby="build">
       <div class="about">
         <h2 id="build">under pressure</h2>
-        <p>For each file, the build picks the smallest version that looks the same: <strong>CSS</strong>, a <strong>compiled</strong> file with a small player, or the original with the <strong>full engine</strong>.</p>
-        <p>It compares the frames to be sure.</p>
+        <p>For each file, the build picks the lightest option that looks the same. It compares the frames to be sure.</p>
+        <p><strong>CSS</strong> needs no player at all. A <strong>compiled</strong> file needs a small one, with only the parts your files use. The <strong>full engine</strong> plays the rest, and downloads extra parts when a file needs them.</p>
+        <p>The small player never grows into the full engine. A page gets one of them, not both.</p>
       </div>
       <div>
         <figure class="press">
@@ -205,10 +206,11 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
           <caption>what the build made of the animations on this page</caption>
           <thead><tr><th scope="col">file</th><th scope="col">lottie</th><th scope="col">became</th><th scope="col">size</th></tr></thead>
           <tbody>
-            {made.map(([id, name]) => <tr><th scope="row">{name}</th><td><data value={`${id}.json`}></data></td><td class="ours"><data value={`${id}.tier`}></data></td><td><data value={`${id}.size`}></data></td></tr>)}
+            {made.map(([id, name]) => <tr><th scope="row">{name}</th><td><data value={`${id}.json`}></data></td><td class="ours"><data value={`${id}.tier`}></data></td><td><data value={`${id}.size`}></data><data value={`${id}.star`}></data></td></tr>)}
           </tbody>
         </table>
-        <p class="fine">Sizes are gzip. CSS is part of the HTML. It can be larger than the Lottie file and still win, because it needs no player. Of {websites.all} animations from live websites, {websites.css} become CSS, {websites.compiled} can be compiled, and the full engine plays the rest.</p>
+        <p class="fine">* Larger than the Lottie file, but it needs no player: the browser plays it as plain CSS. A page with nothing but such animations saves the whole player, about {player} KB.</p>
+        <p class="fine">All sizes are gzip. Of {websites.all} animations from live websites, {websites.compiled} play without the full engine, and {websites.css} become plain CSS.</p>
       </div>
     </section>
 
@@ -216,7 +218,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       <div class="about">
         <h2 id="use">how to use</h2>
         <p>One element. Size it with CSS, like an image.</p>
-        <p>With a build, each page gets the smallest player its files need. Never two.</p>
+        <p>With a build, each page gets the smallest player its files need.</p>
       </div>
       <Tabs id="how" label="How to use it" tabs={Object.fromEntries(Object.entries(how).map(([key, { name }]) => [key, name]))}>
         {Object.entries(how).map(([key, { say, code }]) => <div slot={key}><p>{say}</p><Code code={code} /></div>)}
@@ -236,7 +238,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             <h3>{type}<sup>+</sup></h3>
             <button type="button" aria-label={`play type ${type}`}><Bloddie src={hop} data-name={type === 'A' ? 'hop' : undefined} class="type" autoplay={autoplay} loop={loop} bounce={bounce} still={56} aria-hidden="true" width={320} height={200} /></button>
             <p>{say}</p>
-            <p class="attributes"><code>{attributes.join(' ') || 'no attributes'}</code></p>
+            <p class="attributes" data-negative={[...attributes, 'direction="-1"'].join(' ')}><code>{attributes.join(' ') || 'no attributes'}</code></p>
           </li>
         ))}
       </ul>

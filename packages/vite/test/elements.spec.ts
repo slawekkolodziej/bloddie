@@ -179,7 +179,7 @@ test('development shows what a build makes of an animation', async ({ page }, in
   const inputs = new URL('.site/css/', import.meta.url)
   for (const name of ['crossing.json', 'css.js', 'script.html']) put(name, readFileSync(new URL(name, inputs), 'utf8'))
   put('tags.html', '<bloddie-player id="asked" src="crossing.json" autoplay loop render="css"></bloddie-player><bloddie-player id="other" src="crossing.json" autoplay loop></bloddie-player>')
-  const { default: bloddie } = (await import('../dist/index.js' as string)) as typeof import('../src/index.ts')
+  const { default: bloddie } = await import('bloddie/vite')
   // Playwright's Firefox does not survive the WebSocket for hot reloads.
   const server = await createServer({ root, configFile: false, logLevel: 'error', cacheDir: root + 'cache', server: { host: '127.0.0.1', port: 0, watch: null, ws: false, hmr: false }, plugins: [bloddie()] })
   try {

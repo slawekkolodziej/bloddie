@@ -26,8 +26,6 @@ export interface Adapter {
 const packages = new URL('../../', import.meta.url)
 const from = (name: string) => createRequire(new URL(`${name}/package.json`, packages))
 const load = async (name: string, module: string) => import(from(name).resolve(module))
-/** Not every module says which of them it is. */
-const own = (name: string, file = 'index') => import(new URL(`${name}/dist/${file}.js`, packages).href)
 
 const example = (name: string) => JSON.parse(readFileSync(new URL(`vite/example/${name}.json`, packages), 'utf8'))
 const hero = example('hero')
@@ -87,7 +85,7 @@ export function site(name: string, folder: string, inside = '', pages = cases) {
   write(`${inside}img/photo.png`, photo)
   write(`${inside}img/chirp.wav`, chirp(1))
   for (const [page, { script = '', modules }] of Object.entries(pages)) {
-    for (const [file, text] of Object.entries({ ...modules, [page]: script })) write(`${inside}${file}.js`, text.replace('MARKUP', `@bloddie/${name}/markup`))
+    for (const [file, text] of Object.entries({ ...modules, [page]: script })) write(`${inside}${file}.js`, text.replace('MARKUP', 'bloddie/markup'))
   }
   return { root: fileURLToPath(root), write }
 }
@@ -111,7 +109,7 @@ type Pages = Record<string, Case>
 function vite(pages: Pages = cases, folder = 'vite'): Adapter {
   const { root, write } = site('vite', folder, '', pages)
   for (const [page, it] of Object.entries(pages)) write(`${page}.html`, html(it, it.script && `<script type="module" src="./${page}.js"></script>`))
-  const start = async () => ({ ...(await load('vite', 'vite')), config: { root, base: './', configFile: false, plugins: [(await own('vite')).default()] } })
+  const start = async () => ({ ...(await load('vite', 'vite')), config: { root, base: './', configFile: false, plugins: [(await import('bloddie/vite')).default()] } })
   return {
     name: 'vite', files: root, path: (page) => `${page}.html`,
     async build() {
@@ -140,7 +138,7 @@ function pack(name: 'rspack' | 'webpack' | 'webpack-html', pages: Pages = cases,
     const found = await load('rspack', name === 'rspack' ? '@rspack/core' : 'webpack')
     const make = found.rspack ?? found.default
     const Html = name === 'rspack' ? found.HtmlRspackPlugin : (await load('rspack', 'html-webpack-plugin')).default
-    const { BloddiePlugin } = await own('rspack')
+    const { BloddiePlugin } = await import('bloddie/rspack')
     return make({
       mode, context: root, performance: { hints: false },
       entry: plain ? Object.fromEntries(Object.keys(pages).map((page) => [page, `${root}${page}.html`])) : entries(root, pages),
@@ -177,14 +175,15 @@ function rsbuild(pages: Pages = cases, folder = 'rsbuild'): Adapter {
   for (const [page, it] of Object.entries(pages)) write(`${page}.html`, html(it))
   const start = async (hot?: boolean): Promise<any> => {
     const { createRsbuild } = await load('rspack', '@rsbuild/core')
-    const { BloddiePlugin } = await own('rspack')
+    const { pluginBloddie } = await import('bloddie/rsbuild')
     return createRsbuild({
       cwd: root,
       rsbuildConfig: {
+        plugins: [pluginBloddie()],
         source: { entry: entries(root, pages) },
         html: { template: ({ entryName }: { entryName: string }) => `./${entryName}.html` },
         output: { dataUriLimit: INLINE }, server: { host: '127.0.0.1', port: 4300 + (process.pid % 90) }, dev: { hmr: !!hot, liveReload: !!hot, watchFiles: [] },
-        tools: { rspack: { plugins: [new BloddiePlugin()], watchOptions: hot ? { poll: 100 } : { ignored: /./ } } },
+        tools: { rspack: { watchOptions: hot ? { poll: 100 } : { ignored: /./ } } },
       },
     })
   }
@@ -205,7 +204,7 @@ function rsbuild(pages: Pages = cases, folder = 'rsbuild'): Adapter {
 export function astroPage(page: string, { items, body = '', script }: Case) {
   const queries = items.map(({ attributes: { render, segment } }) => (render === 'css' ? '&render=css' : '') + (segment ? `&segment=${segment}` : ''))
   return `---
-import Bloddie from '@bloddie/astro/Bloddie.astro'
+import Bloddie from 'bloddie/astro/Bloddie.astro'
 ${items.map(({ file }, i) => `import it${i} from './_parts/${file}.json?bloddie${queries[i]}'`).join('\n')}
 ---
 <html><head><meta charset="utf-8"><title>test</title></head><body>
@@ -216,7 +215,7 @@ ${body}${script ? `<script>import './_parts/${page}.js'</script>` : ''}</body></
 function astro(pages: Pages = cases, folder = 'shared'): Adapter {
   const { root, write } = site('astro', folder, 'src/pages/_parts/', pages)
   for (const [page, it] of Object.entries(pages)) write(`src/pages/${page}.astro`, astroPage(page, it))
-  const config = async () => ({ root, configFile: false as const, build: { format: 'file' }, integrations: [(await own('astro')).default()], vite: { build: { assetsInlineLimit: INLINE } }, devToolbar: { enabled: false } })
+  const config = async () => ({ root, configFile: false as const, build: { format: 'file' }, integrations: [(await import('bloddie/astro')).default()], vite: { build: { assetsInlineLimit: INLINE } }, devToolbar: { enabled: false } })
   return {
     name: 'astro', files: `${root}src/pages/_parts/`, path: (page) => page,
     async build() {

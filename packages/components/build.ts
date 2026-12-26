@@ -18,7 +18,7 @@ copyFileSync(new URL('src/Bloddie.svelte', import.meta.url), `${dist}Bloddie.sve
 // Frameworks with server components run it in browsers, too.
 writeFileSync(`${dist}react.js`, `'use client'\n${readFileSync(`${dist}react.js`, 'utf8')}`)
 // Not the tests: they need the plugins, which are built later.
-declare(root, dist, ['react', 'vue', 'svelte'], 'tsconfig.build.json')
+declare(root, dist, Object.fromEntries(['react', 'vue', 'svelte'].map((name) => [name, `components/src/${name}`])), 'tsconfig.build.json')
 
 const size = (...files: string[]) => gzipSync(Buffer.concat(files.map((file) => readFileSync(dist + file))), { level: 9 }).length
 for (const [name, files, limit] of [['react', ['react.js'], 700], ['vue', ['vue.js'], 600], ['svelte', ['Bloddie.svelte'], 600], ['all of them', ['component.js'], 1850]] as const) {

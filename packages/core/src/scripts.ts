@@ -19,6 +19,9 @@ export interface Said {
   compiled: { path: string; backend: Backend; colors: Colors; who: string }[]
 }
 
+/** Windows writes paths with the others, and bundlers there sometimes. */
+export const slashes = (path: string) => path.replaceAll('\\', '/')
+
 interface Modules<T> {
   /** The path and query of a module. */
   at(it: T): string
@@ -60,8 +63,8 @@ export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name }:
       return
     }
     // In whatever copy, also without the element: `Player` alone is the engine, too.
-    const [, part] = /\/dist\/(element|index)\.js$/.exec(path) ?? []
-    if (part && (isOurs(id) || path.includes('/bloddie/'))) {
+    const [, part] = /\/dist\/(?:plugins\/)?(element|index)\.js$/.exec(slashes(path)) ?? []
+    if (part && (isOurs(id) || slashes(path).includes('/bloddie/'))) {
       all.element ||= part === 'element'
       return void all.engine.push(`${from} imports the player`)
     }

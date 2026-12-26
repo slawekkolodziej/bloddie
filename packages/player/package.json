@@ -1,12 +1,33 @@
 {
   "name": "bloddie",
   "version": "0.0.0",
+  "private": true,
   "license": "MIT",
-  "description": "A Lottie player that stays off the main thread: one worker, one small WebAssembly engine",
+  "description": "A Lottie player that stays off the main thread, and plugins that turn animations into CSS or small compiled files: for Vite, Rspack, webpack, Rsbuild and Astro",
+  "keywords": [
+    "lottie",
+    "dotlottie",
+    "animation",
+    "player",
+    "webassembly",
+    "vite-plugin",
+    "rspack-plugin",
+    "webpack-plugin",
+    "rsbuild-plugin",
+    "astro-integration",
+    "withastro",
+    "react",
+    "vue",
+    "svelte"
+  ],
   "type": "module",
   "sideEffects": [
     "./dist/element.js",
-    "./dist/engine.js"
+    "./dist/engine.js",
+    "./dist/plugins/element.js",
+    "./dist/plugins/still.css",
+    "./dist/plugins/compiled/page.js",
+    "./dist/plugins/Bloddie.astro"
   ],
   "exports": {
     ".": {
@@ -30,6 +51,30 @@
       "types": "./dist/svelte.d.ts",
       "svelte": "./dist/svelte.js"
     },
+    "./vite": {
+      "types": "./dist/plugins/vite.d.ts",
+      "default": "./dist/plugins/vite.js"
+    },
+    "./rspack": {
+      "types": "./dist/plugins/rspack.d.ts",
+      "default": "./dist/plugins/rspack.js"
+    },
+    "./rsbuild": {
+      "types": "./dist/plugins/rsbuild.d.ts",
+      "default": "./dist/plugins/rsbuild.js"
+    },
+    "./astro": {
+      "types": "./dist/plugins/astro.d.ts",
+      "default": "./dist/plugins/astro.js"
+    },
+    "./astro/Bloddie.astro": "./dist/plugins/Bloddie.astro",
+    "./markup": {
+      "types": "./dist/plugins/markup.d.ts",
+      "default": "./dist/plugins/markup.js"
+    },
+    "./types": {
+      "types": "./dist/plugins/types.d.ts"
+    },
     "./worker.js": "./dist/worker.js",
     "./fonts.js": "./dist/fonts.js",
     "./images.js": "./dist/images.js",
@@ -37,20 +82,34 @@
     "./*.wasm": "./dist/*.wasm"
   },
   "files": [
-    "dist/*.js",
-    "dist/*.d.ts",
-    "dist/*.wasm",
-    "dist/*.svelte",
+    "dist",
     "!dist/engine.whole.wasm"
   ],
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
   "peerDependencies": {
-    "@types/react": ">=18",
-    "react": ">=18",
-    "svelte": ">=5",
-    "vue": ">=3.5"
+    "@rsbuild/core": "^1.4.0 || ^2.0.0",
+    "@rspack/core": "^1.4.0 || ^2.0.0",
+    "@types/react": "^18.0.0 || ^19.0.0",
+    "astro": "^7.0.0",
+    "react": "^18.0.0 || ^19.0.0",
+    "svelte": "^5.0.0",
+    "vite": "^6.0.0 || ^7.0.0 || ^8.0.0",
+    "vue": "^3.5.0",
+    "webpack": "^5.61.0"
   },
   "peerDependenciesMeta": {
+    "@rsbuild/core": {
+      "optional": true
+    },
+    "@rspack/core": {
+      "optional": true
+    },
     "@types/react": {
+      "optional": true
+    },
+    "astro": {
       "optional": true
     },
     "react": {
@@ -59,7 +118,13 @@
     "svelte": {
       "optional": true
     },
+    "vite": {
+      "optional": true
+    },
     "vue": {
+      "optional": true
+    },
+    "webpack": {
       "optional": true
     }
   },

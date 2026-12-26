@@ -1,6 +1,6 @@
 # @bloddie/core
 
-What the adapters for all build tools share. It is bundled into each of them and not published. `test/` holds all of them to the same:
+What the adapters for all build tools share. It is not published by itself: [packages/release](../release) bundles all of them into `bloddie`. `test/` holds all of them to the same:
 `pnpm test` builds the pages of `test/cases.ts` with Vite, Rspack, webpack (with html-webpack-plugin and with HTML entries), Rsbuild and Astro, and
 looks at them, built and in development, in three browsers. `ONLY=vite,astro` leaves out the others. A new feature gets a page there first.
 
@@ -19,9 +19,9 @@ looks at them, built and in development, in three browsers. `ONLY=vite,astro` le
 | `src/styles.ts` | the styles that are the same for all animations |
 | `src/early.ts` | the head start of `priority` |
 | `src/element.ts` | `<bloddie-player>` with a picture in it, in browsers |
-| `src/vite.ts` | imports in Vite, for `@bloddie/vite` and Astro |
+| `src/vite.ts` | imports in Vite, for Vite and Astro |
 
-`build.ts` makes `dist/`, next to `precompile.wasm` and the players of [packages/tiny](../tiny); `adapter.ts` bundles an adapter with it.
+`build.ts` makes `dist/`, next to `precompile.wasm` and the players of [packages/tiny](../tiny). `packages/release/build.ts` puts that into the package once, for all adapters; `adapter.ts` writes their types.
 
 What an adapter adds is a `Page`: how to find a file, how to add one to the output, the code of a page's scripts, and which URLs the files of
 the player have got. It also has to bring `bloddie/element` into pages where `needsElement` says so. A compiled animation brings its player by itself. For compiled imports it calls `choices.settle()` when all modules are known, and only then says where

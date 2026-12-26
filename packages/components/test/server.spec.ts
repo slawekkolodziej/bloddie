@@ -45,7 +45,7 @@ test.beforeAll(async ({ browserName }) => {
   test.setTimeout(60_000)
   const root = fileURLToPath(new URL(`.site/rsc-${browserName}/`, import.meta.url))
   write(root, files)
-  const [{ default: rsc }, { default: bloddie }] = await Promise.all([import('@vitejs/plugin-rsc'), import('../../vite/dist/index.js' as string)])
+  const [{ default: rsc }, { default: bloddie }] = await Promise.all([import('@vitejs/plugin-rsc'), import('bloddie/vite')])
   const entry = (name: string) => ({ build: { minify: false, outDir: `dist/${name}`, rollupOptions: { input: { index: `${root}entry.${name === 'client' ? 'browser' : name}.jsx` } } } })
   const before = process.env.NODE_ENV
   // Only then React says what it finds.
