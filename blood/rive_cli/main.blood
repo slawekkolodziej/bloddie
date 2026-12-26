@@ -3,7 +3,7 @@ namespace rive_cli
 priv const USAGE: str = """
     usage: rive_cli info FILE...                        a line of JSON for each
            rive_cli sheet FILE BOARD CLIP OUT.png SIDE  16 moments
-           rive_cli frames FILE BOARD CLIP COUNT OUT.rgba WIDTH HEIGHT
+           rive_cli frames FILE BOARD CLIP COUNT OUT WIDTH HEIGHT
            rive_cli list FILE BOARD CLIP                the program
     """
 
@@ -97,12 +97,19 @@ priv fn draw(mut s: Screen, p: prog.Program, frame: f32, w: u32, h: u32) -> Vec<
 
 priv fn screen(p: prog.Program) -> Screen { Screen { r: prog.Runner.new(p), list: dlist.List.new(), renderer: raster.Renderer.new(), surface: raster.Surface.new() } }
 
+/// `OUT-0.png` and so on, evenly over the clip.
 priv fn frames(p: prog.Program, count: u32, out: str, w: u32, h: u32) needs { std.sys.Fs } fails { Failure } {
     let s = screen(p)
-    let all: Vec<u8> = []
     let c = p.clips[0]
-    for i in 0..count { all.append_copy(draw(mut s, p, c.start + (c.end - c.start) * i.to_f32() / count.to_f32(), w, h)) }
-    try { std.sys.Fs.write(out, all)? } catch { std.sys.IoError { .. } => fail Failure { message: "$out: cannot write" } }
+    for i in 0..count {
+        let px = draw(mut s, p, c.start + (c.end - c.start) * i.to_f32() / count.to_f32(), w, h)
+        save("$out-$i.png", w, h, px)?
+    }
+}
+
+priv fn save(out: str, w: u32, h: u32, move pixels: Vec<u8>) needs { std.sys.Fs } fails { Failure } {
+    let png = image.png_encode(image.Image { w, h, pixels }) catch { e => fail Failure { message: "cannot encode ($e)" } }
+    try { std.sys.Fs.write(out, png)? } catch { std.sys.IoError { .. } => fail Failure { message: "$out: cannot write" } }
 }
 
 priv fn sheet(p: prog.Program, out: str, side: u32) needs { std.sys.Fs } fails { Failure } {
@@ -124,6 +131,5 @@ priv fn sheet(p: prog.Program, out: str, side: u32) needs { std.sys.Fs } fails {
             }
         }
     }
-    let png = image.png_encode(image.Image { w: all_w, h: all_h, pixels: move all }) catch { e => fail Failure { message: "cannot encode ($e)" } }
-    try { std.sys.Fs.write(out, png)? } catch { std.sys.IoError { .. } => fail Failure { message: "$out: cannot write" } }
+    save(out, all_w, all_h, all)?
 }
