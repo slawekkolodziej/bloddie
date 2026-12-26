@@ -448,6 +448,15 @@ priv fn pen_of(s: Stage, part: [u32], hints: [tween.Hint], room: f32) -> Pen {
         for i in 0..all.t.len() { more.put(all.t[i], [all.v[i * 2], all.v[i * 2 + 1], near]) }
         all = more
     }
+    // A dot that ends where its path does is made longer at its start: rounded, that could be the end of the path, which is
+    // the start of it for players.
+    let least = off * 3.0
+    let dots = true
+    for n in len.v { dots = dots && n > 0.0 && n < least }
+    for i in 0..from.v.len() {
+        let (_, left) = ends_at(from.v[i], len.v[i], all.v[i * all.d], all.v[i * all.d + 1])
+        if dots && left >= 0.0 && left < least { from.v[i] -= least - left }
+    }
     let trim: Option<Trim> = if from.t.is_empty() { .None } else { .Some(Trim { from: tracks(from, hints), len: tracks(dotted(len, off), hints), all: tracks(all, hints) }) }
     let none = Tracks { all: [] }
     Pen { width: tracks(width, hints), cap, join, miter, offset: tracks(offset, hints), dashes: if dashes.d == 0 { none } else { tracks(dashes, hints) }, trim: move trim }
