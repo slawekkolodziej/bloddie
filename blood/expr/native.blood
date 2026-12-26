@@ -15,8 +15,7 @@ priv fn has_arg(s: Script, at: u64, i: u64) -> bool { arg(s, at, i).kind() != K_
 @inline(never)
 priv fn invoke(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64, n: u32) -> Value {
     match of.kind() {
-        K_MATH => return maths(mut s, comp, name, at, n)
-        K_UNDEFINED | K_NULL => return if name >= N_ABS && name <= N_TRUNC { maths(mut s, comp, name, at, n) } else { free(mut s, comp, name, at) }
+        K_UNDEFINED | K_NULL => if name < N_ABS || name > N_TRUNC { return free(mut s, comp, name, at) }
         K_STYLE => return style_method(mut s, comp, of, name, at)
         K_LIST => return list_method(mut s, comp, of, name, at, n)
         K_TEXT => return text_method(mut s, comp, of, name, at)
@@ -49,6 +48,7 @@ priv fn invoke(mut s: Script, comp: model.Comp, of: Value, name: u32, at: u64, n
         }
         _ => {}
     }
+    if of.kind() == K_MATH || of.kind() == K_UNDEFINED || of.kind() == K_NULL { return maths(mut s, comp, name, at, n) }
     if name == N_PROPERTY_GROUP {
         let up = num_arg(mut s, comp, at, 0)
         let to = of

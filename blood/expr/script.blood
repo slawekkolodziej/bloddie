@@ -60,7 +60,8 @@ pub struct Script {
     priv lists: Vec<List>
     priv bytes: Vec<u8>
     priv scopes: Vec<Scope>
-    priv owns: Vec<Own>
+    /// The list of the functions that have members and those, or `NONE`.
+    priv owns: u32
     priv frames: Vec<Frame>
     priv handlers: Vec<Handler>
     /// The first `kept_refs` are the properties with expressions, in the order of `Comp.exprs`.
@@ -120,7 +121,7 @@ pub struct Script {
 pub fn Script.new() -> Script {
     Script {
         code: [], consts: [], funcs: [], entry: [], names: [], table: [], kept_bytes: 0
-        stack: [], cells: [], lists: [], bytes: [], scopes: [], owns: [], frames: [], handlers: [], refs: [], kept_refs: 0
+        stack: [], cells: [], lists: [], bytes: [], scopes: [], owns: model.NONE, frames: [], handlers: [], refs: [], kept_refs: 0
         thrown: number(0.0), fault: .None, fuel: 0, depth: 0
         comp_of: [], home: [], above: [], layer_with: [], owner: [], wanted: [], sites: [], lists_of: []
         outs: [], inks: [], spots: [], kept_names: 0, held: []
@@ -240,12 +241,13 @@ priv fn evaluate(mut s: Script, comp: model.Comp, e: u32) {
 
     s.outs[e] = Out { busy: true, ..NO_OUT }
     let (site, layer, time, was, seed, seeded) = (s.site, s.layer, s.time, s.now, s.seed, s.seeded)
-    let (cells, lists, bytes, scopes, refs, owns) = (s.cells.len(), s.lists.len(), s.bytes.len(), s.scopes.len(), s.refs.len(), s.owns.len())
+    let (cells, lists, bytes, scopes, refs, owns) = (s.cells.len(), s.lists.len(), s.bytes.len(), s.scopes.len(), s.refs.len(), s.owns)
     s.site = e
     s.layer = r.layer
     s.now = now
     s.time = now / comp.fps.to_f64()
     s.seeded = false
+    s.owns = model.NONE
     s.moves = false
     s.depth += 1
 
@@ -270,7 +272,7 @@ priv fn evaluate(mut s: Script, comp: model.Comp, e: u32) {
     s.lists.truncate(lists)
     s.bytes.truncate(bytes)
     s.scopes.truncate(scopes)
-    s.owns.truncate(owns)
+    s.owns = owns
     s.refs.truncate(refs)
     s.moves = moves || !s.outs[e].still
 }

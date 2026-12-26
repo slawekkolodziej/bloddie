@@ -1,10 +1,6 @@
 /// What scripts make: records with what they inherit, functions with members, and going through all of these.
 namespace expr
 
-/// The members that function `f` got.
-@derive(Copy)
-priv struct Own { f: Value, list: u32 }
-
 @inline(never)
 priv fn record_at(list: u32) -> Value { val(K_RECORD, list, 1) }
 
@@ -19,12 +15,33 @@ priv fn new_record(mut s: Script) -> Value {
 @inline(never)
 priv fn members_of(mut s: Script, of: Value, make: bool) -> Value {
     if of.kind() != K_FUNCTION { return of }
-    spend(mut s, s.owns.len() / 8)
-    for o in s.owns { if o.f == of { return record_at(o.list) } }
+    let all = val(K_LIST, s.owns, 0)
+    if s.owns != model.NONE {
+        let n = len_of(s, all)
+        spend(mut s, n.to_u64() / 8)
+        let i: u32 = 0
+        while i < n {
+            if item(s, all, i) == of { return item(s, all, i + 1) }
+            i += 2
+        }
+    }
     if !make { return UNDEFINED }
     let r = new_record(mut s)
-    if r.kind() == K_RECORD { put(mut s.owns, Own { f: of, list: r.a() }) }
+    own(mut s, of, r)
     r
+}
+
+/// Makes `r` the members of function `f`.
+@inline(never)
+priv fn own(mut s: Script, f: Value, r: Value) {
+    if s.owns == model.NONE {
+        let all = new_list(mut s, 8)
+        if all.kind() == K_LIST { s.owns = all.a() }
+    }
+    if s.fault != .None { return }
+    let all = val(K_LIST, s.owns, 0)
+    append(mut s, all, f)
+    append(mut s, all, r)
 }
 
 /// The member `key` of a record or of what it inherits from, as it is.
@@ -195,7 +212,7 @@ priv fn make(mut s: Script, comp: model.Comp, op: u32, x: u32) {
             let f = pop(mut s)
             let r = pop(mut s)
             if r.kind() != K_RECORD || s.fault != .None { return }
-            put(mut s.owns, Own { f, list: r.a() })
+            own(mut s, f, r)
             let p = prototype(mut s, f)
             put_name(mut s, p, N_CONSTRUCTOR, f)
             if v.kind() == K_FUNCTION {

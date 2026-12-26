@@ -110,7 +110,7 @@ priv fn endure(x: str) fails { parse.Error } {
     for t in [0.0f32, 3.5, 3.5, -1e9, 1e30] {
         settle(mut s, mut c, 0, t)
         assert s.fuel <= FUEL && s.depth == 0
-        assert s.cells.len() == 0 && s.lists.len() == 0 && s.scopes.len() == 0 && s.owns.len() == 0 && s.stack.len() == 0 && s.frames.len() == 0 && s.handlers.len() == 0
+        assert s.cells.len() == 0 && s.lists.len() == 0 && s.scopes.len() == 0 && s.owns == model.NONE && s.stack.len() == 0 && s.frames.len() == 0 && s.handlers.len() == 0
         assert s.bytes.len() == bytes && s.refs.len() == s.kept_refs
         assert s.cells.cap() <= MAX_CELLS * 2 && s.bytes.cap() <= MAX_BYTES * 2 + bytes
     }
