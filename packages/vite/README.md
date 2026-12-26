@@ -18,7 +18,7 @@ export default { plugins: [bloddie()] }
 <bloddie-player src="./hero.json" autoplay loop fit="cover"></bloddie-player>
 ```
 
-That is all: the page needs no script. For Vite 6 and later; there is the same for [Rspack, webpack and Rsbuild](../rspack) and for
+That is all: the page needs no script. For Vite 6 and later, with Node 20.19 or 22.12 and later; there is the same for [Rspack, webpack and Rsbuild](../rspack) and for
 [Astro](../astro). Development shows what a build will, also after an edit, and both say what became of each:
 
 ```

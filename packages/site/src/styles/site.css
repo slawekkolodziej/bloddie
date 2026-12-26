@@ -43,6 +43,8 @@ nav a { text-decoration: none }
 .lead { margin-top: 26px; line-height: 28px; font-size: 16px }
 .early { margin: 26px 0 0; color: var(--grey) }
 .whole { white-space: nowrap }
+/* On a line of its own if there is room for all of it. */
+.phrase { display: inline-block }
 .early + .early { margin: 12px 0 30px }
 .early strong { color: var(--red) }
 .eyepiece { align-self: center; justify-self: end; width: min(580px, 100%) }
