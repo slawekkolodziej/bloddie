@@ -74,7 +74,8 @@ for (const name of names) {
 
       test('an import gives scripts the same', async ({ page }) => {
         // This one has compiled files, but the next brings the engine itself.
-        if (mode === 'dev') await open(page, 'late')
+        // What that one still loads is no concern of the next: WebKit complains about each request that a new page ends.
+        if (mode === 'dev') await open(page, 'late').then(() => page.waitForLoadState('networkidle'))
         const { wrong } = watch(page)
         await open(page, 'imports')
         await expect.poll(() => kinds(page)).toEqual([['line', 'engine'], ['orbit', 'css']])
