@@ -96,10 +96,11 @@ pub fn Live.new(t: Table, p: prog.Program, mut r: prog.Runner) -> Live {
     let l = Live {
         room: ROOM, marks: [], mark: 0
         values: [], used: Vec.filled<bool>((t.count(LAYERS) * t.count(INPUTS)).to_u64(), false), lanes: [], runs: [], ears: [], news: [], who: 0, owners: Vec.filled<u32>(t.count(LISTENERS).to_u64(), 0), passed: [], said: [], awake: true
-        touches: prog.find(p, prog.TOUCH), grips: prog.find(p, prog.GRIP), feeds: [], gives: prog.find(p, prog.GIVE), slides: [], luck: 0x9E37_79B9
+        touches: prog.find(p, prog.TOUCH), grips: if prog.EXTRA { prog.find(p, prog.GRIP) } else { [] }, feeds: [], gives: if prog.EXTRA { prog.find(p, prog.GIVE) } else { [] }, slides: [], luck: 0x9E37_79B9
     }
     r.led = true
-    for at in prog.find(p, prog.SLIDE) { l.slides.push((at, NONE)) }
+    // Programs for the small reader have none of these: see `prog.EXTRA`.
+    if prog.EXTRA { for at in prog.find(p, prog.SLIDE) { l.slides.push((at, NONE)) } }
     for i in 0..t.count(INPUTS) { let x = t.input(i); l.values.push(if x.kind is .Trigger | .Cue || !x.value.is_finite() && x.kind != .Color { 0.0 } else { x.value }) }
     for _ in 0..t.count(LISTENERS) { l.ears.push(Ear { over: false, was: false, phase: 0, last: geom.ORIGIN, done: false }) }
     for i in 0..t.count(LAYERS) {
@@ -107,8 +108,10 @@ pub fn Live.new(t: Table, p: prog.Program, mut r: prog.Runner) -> Live {
         l.lanes.push(Lane { now: i.to_u64() * 2, link: NONE, mix: 1.0, mix_from: 1.0, there: false, still: false, waits: false, held: .None, saved: [], gate: NONE, fresh: false })
     }
     for g in 0..t.count(GROUPS) { let s = t.group(g).listeners; for i in s.at..s.at + s.len { l.owners[i] = g } }
-    for at in prog.find(p, prog.WHILE) { let i = p.code[at + 1]; if i < l.lanes.len() { l.lanes[i].gate = at; l.lanes[i].fresh = p.code[at + 2] != 0 } }
-    for at in prog.find(p, prog.FEED) { l.feeds.push((at, r.regs[p.code[at + 2]])) }
+    if prog.EXTRA {
+        for at in prog.find(p, prog.WHILE) { let i = p.code[at + 1]; if i < l.lanes.len() { l.lanes[i].gate = at; l.lanes[i].fresh = p.code[at + 2] != 0 } }
+        for at in prog.find(p, prog.FEED) { l.feeds.push((at, r.regs[p.code[at + 2]])) }
+    }
     for i in 0..t.count(LAYERS) { let first = t.layer(i).entry; if first != NONE { l.enter(t, p, mut r, i, first) } }
     l.give(p, mut r)
     l
@@ -118,8 +121,10 @@ pub fn Live.new(t: Table, p: prog.Program, mut r: prog.Runner) -> Live {
 pub fn moves(t: Table, p: prog.Program) -> Vec<u32> {
     let there = Vec.filled<bool>(p.regs.len(), false)
     for i in 0..t.count(PARTS) { let c = p.clips[t.part(i).clip].channels; for k in c.at..c.at + c.len { if p.channels[k].mix < 3 { there[p.channels[k].reg] = true } } }
-    for at in prog.find(p, prog.GRIP) { there[p.code[at + 1]] = true; there[p.code[at + 2]] = true }
-    for at in prog.find(p, prog.GIVE) { there[p.code[at + 2]] = true }
+    if prog.EXTRA {
+        for at in prog.find(p, prog.GRIP) { there[p.code[at + 1]] = true; there[p.code[at + 2]] = true }
+        for at in prog.find(p, prog.GIVE) { there[p.code[at + 2]] = true }
+    }
     let out: Vec<u32> = []
     for i in 0..there.len() { if there[i] { out.push(i.to_u32()) } }
     out
@@ -190,7 +195,7 @@ pub fn Live.step(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, dt:
 
 /// Shows a clip at the part of it that a register says. `again`: only if that has changed since. Answers whether it did.
 priv fn Live.slide(mut l: Live, p: prog.Program, mut r: prog.Runner, which: u32, again: bool) -> bool {
-    if which == 0 || (which - 1) / 2 >= l.slides.len() { return false }
+    if !prog.EXTRA || which == 0 || (which - 1) / 2 >= l.slides.len() { return false }
     let k = (which - 1) / 2
     let (at, was) = l.slides[k]
     let now = r.regs[p.code[at + 1]]
@@ -229,22 +234,23 @@ priv fn Live.advance(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner,
 }
 
 /// Hands inputs on to the program.
-priv fn Live.give(l: Live, p: prog.Program, mut r: prog.Runner) { for at in l.gives { if p.code[at + 1] < l.values.len() { r.regs[p.code[at + 2]] = l.values[p.code[at + 1]].to_bits() } } }
+priv fn Live.give(l: Live, p: prog.Program, mut r: prog.Runner) { if !prog.EXTRA { return }; for at in l.gives { if p.code[at + 1] < l.values.len() { r.regs[p.code[at + 2]] = l.values[p.code[at + 1]].to_bits() } } }
 
 /// Whether something else keeps a layer from going on.
 priv fn Live.stands(l: Live, p: prog.Program, r: prog.Runner, i: u32) -> bool {
     let (at, fresh) = (l.lanes[i].gate, l.lanes[i].fresh)
-    if at == NONE || fresh { return false }
+    if !prog.EXTRA || at == NONE || fresh { return false }
     r.differs(p, at + if p.code[at + 2] != 0 { 7 } else { 5 }, at + 1 + (p.code[at] >> 8))
 }
 /// How fast a layer goes on. One that only plays an animation says first of all whether it does.
 priv fn Live.pace(l: Live, p: prog.Program, r: prog.Runner, i: u32) -> f32 {
     let at = l.lanes[i].gate
-    if at == NONE { 1.0 } else if p.code[at + 2] != 0 && r.differs(p, at + 5, std.num.min(at + 7, at + 1 + (p.code[at] >> 8))) { 0.0 } else { r.f(p.code[at + 3]) }
+    if !prog.EXTRA || at == NONE { 1.0 } else if p.code[at + 2] != 0 && r.differs(p, at + 5, std.num.min(at + 7, at + 1 + (p.code[at] >> 8))) { 0.0 } else { r.f(p.code[at + 3]) }
 }
 
 /// Hands what clips have written on to the inputs that are for it.
 priv fn Live.feed(mut l: Live, t: Table, p: prog.Program, r: prog.Runner) {
+    if !prog.EXTRA { return }
     for i in 0..l.feeds.len() {
         let (at, last) = l.feeds[i]
         let (input, now) = (p.code[at + 1], r.regs[p.code[at + 2]])
@@ -352,7 +358,7 @@ priv fn Live.apply(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i
     let (link, mix, mix_from, now) = (l.lanes[i].link, l.lanes[i].mix, l.lanes[i].mix_from, l.lanes[i].now)
     for (reg, x) in l.lanes[i].saved { r.regs[reg] = x }
     l.lanes[i].fresh = false
-    let much = if l.lanes[i].gate == NONE { 1.0 } else { r.f(p.code[l.lanes[i].gate + 4]) }
+    let much = if !prog.EXTRA || l.lanes[i].gate == NONE { 1.0 } else { r.f(p.code[l.lanes[i].gate + 4]) }
     if much == 0.0 { return }
     if l.lanes[i].held is .Some((clip, time)) { r.pose(p, clip, time * p.clips[clip].fps, mix_from) }
     l.lanes[i].held = .None

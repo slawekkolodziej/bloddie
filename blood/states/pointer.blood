@@ -72,7 +72,7 @@ pub fn Live.act(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, acts
             .Flip => if a.what < l.values.len() { l.set(t, a.what, 1.0 - l.values[a.what]) }
             .Copy => { let from = geom.clamp(a.value, 0.0, 1.0e6).to_u32(); if from < l.values.len() { l.set(t, a.what, l.values[from]) } }
             .Tell => l.tell(a.what)
-            _ => if a.what < l.grips.len() { r.pull(p, l.grips[a.what], now, if a.does == .Drag { .Some(last) } else { .None }) }
+            _ => if prog.EXTRA && a.what < l.grips.len() { r.pull(p, l.grips[a.what], now, if a.does == .Drag { .Some(last) } else { .None }) }
         }
     }
 }

@@ -9,5 +9,5 @@ export const SHEET = 'sheet'
 /** Gzip budgets for the core reader, without the extra operations of prog.
  * The two columns are for loops and state machines. */
 export const CORE: Record<string, [number, number]> = {
-  shapes: [31.5, 47], lines: [35.5, 51], drawings: [42.5, 58], pictures: [50, 65.5],
+  shapes: [31.5, 44.5], lines: [35.5, 48.5], drawings: [42.5, 55.5], pictures: [50, 63],
 }

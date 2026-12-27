@@ -35,14 +35,14 @@ pub struct Acting {
 }
 
 /// One, or none for a file without a machine.
-pub fn acting(move t: Option<states.Table>, p: prog.Program, mut r: prog.Runner) -> Vec<Acting> {
-    if !states.BUILT { return [] }
-    let .Some(table) = move t else { return [] }
+pub fn acting(move t: Option<states.Table>, p: prog.Program, mut r: prog.Runner) -> Option<Acting> {
+    if !states.BUILT { return .None }
+    let .Some(table) = move t else { return .None }
     let live = states.Live.new(table, p, mut r)
     // So that the first picture is what it begins with.
     live.step(table, p, mut r, 0.0)
     let moves = states.moves(table, p)
-    [Acting { table: move table, live: move live, on: true, calm: false, held: false, speed: 1.0, last: 0.0, moves: move moves, drawn: [] }]
+    .Some(Acting { table: move table, live: move live, on: true, calm: false, held: false, speed: 1.0, last: 0.0, moves: move moves, drawn: [] })
 }
 
 pub fn Acting.start(mut a: Acting, calm: bool, p: prog.Program, mut r: prog.Runner) -> i32 {
