@@ -7,7 +7,7 @@
 /// their bytes, points, single bytes, and what players want to know that is not about pictures.
 namespace prog
 
-priv const HEAD: u64 = 40
+pub const HEAD: u64 = 40
 /// What a file may make of a few bytes.
 priv const MOST_WORDS: u64 = 1 << 22
 

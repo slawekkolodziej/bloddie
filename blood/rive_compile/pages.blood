@@ -9,12 +9,13 @@ priv fn view_of(p: prog.Program, side: f32) -> (geom.Mat, u32, u32) {
     (geom.Mat.scaling(w / p.width, h / p.height), w.to_u32(), h.to_u32())
 }
 
-pub fn still_of(p: prog.Program, frame: f32) -> str fails { Unfit } {
+pub fn still_of(p: prog.Program, album: Vec<flat.Picture>, frame: f32) -> str fails { Unfit } {
     let (view, w, h) = view_of(p, still.SIDE)
-    let (r, l) = (prog.Runner.new(p), dlist.List.new())
+    let (r, l) = (runner_of(p, album), dlist.List.new())
     r.pose(p, 0, frame, 1.0)
     r.run(p, view, w, h, mut l)
-    try { still.svg(l, [], p.width, p.height)? } catch { still.Unfit { reason } => fail Unfit { reason: reason } }
+    show_whole(mut l, album)
+    try { still.svg(l, texts_of(album), p.width, p.height)? } catch { still.Unfit { reason } => fail Unfit { reason: reason } }
 }
 
 /// Of frames, so that no file can take forever.
@@ -23,14 +24,14 @@ priv const TOO_LARGE: str = "it is too large to compare all frames"
 
 /// Where to stand still for somebody who wants less motion: the first of `parts` of the way where there is something to see.
 priv fn rest(shots: Vec<sheets.Shot>, parts: [f32]) -> f32 {
-    for p in parts { for op in shots[(p * (shots.len() - 1).to_f32()).to_u64()].list.ops { if op is .Fill { .. } { return p } } }
+    for p in parts { for op in shots[(p * (shots.len() - 1).to_f32()).to_u64()].list.ops { if op is .Fill { .. } || op is .Image { .. } { return p } } }
     parts[0]
 }
 
 /// Two moments of each frame, as blood/precompile takes them.
-pub fn css_of(p: prog.Program, name: str, first: f32, last: f32) -> str fails { Unfit } {
+pub fn css_of(p: prog.Program, album: Vec<flat.Picture>, name: str, first: f32, last: f32) -> str fails { Unfit } {
     let (view, w, h) = view_of(p, still.SIDE)
-    let (r, l) = (prog.Runner.new(p), dlist.List.new())
+    let (r, l) = (runner_of(p, album), dlist.List.new())
     if !(last - first <= LONGEST) { fail Unfit { reason: TOO_LARGE } }
     let shots: Vec<sheets.Shot> = []
     let points: u64 = 0
@@ -42,6 +43,7 @@ pub fn css_of(p: prog.Program, name: str, first: f32, last: f32) -> str fails { 
             if at <= frame && part > 0.0 { break }
             r.pose(p, 0, at, 1.0)
             r.run(p, view, w, h, mut l)
+            show_whole(mut l, album)
             points += l.path.pts.len() + l.ops.len() + p.code.len() / 8
             if points > 100_000_000 { fail Unfit { reason: TOO_LARGE } }
             shots.push(sheets.Shot { at, list: l.clone() })
@@ -49,13 +51,53 @@ pub fn css_of(p: prog.Program, name: str, first: f32, last: f32) -> str fails { 
     }
     if shots.len() < 4 { fail Unfit { reason: "it does not move" } }
     let rests = "${rest(shots, [0.5, 0.25, 0.75, 0.0])} ${rest(shots, [1.0, 0.5, 0.75, 0.0])}"
-    let page = try { sheets.page(move shots, last, name, [])? } catch { sheets.Unfit { reason } => fail Unfit { reason: reason } }
+    let page = try { sheets.page(move shots, last, name, texts_of(album))? } catch { sheets.Unfit { reason } => fail Unfit { reason: reason } }
     "${page.elements} ${page.area} $rests\n${page.html}\n${page.css}"
+}
+
+/// The images that a program shows, at their numbers in the file. Those that it does not are empty.
+pub fn album_of(p: prog.Program, f: rive.File, data: [u8]) -> Vec<flat.Picture> {
+    let all: Vec<flat.Picture> = []
+    for i in prog.images_of(p) {
+        if i.to_u64() >= f.assets.len() { break }
+        let a = f.assets[i]
+        while all.len() < i.to_u64() { all.push(flat.Picture { width: 0.0, height: 0.0, data: [] }) }
+        all.push(flat.Picture { width: a.width.to_f32(), height: a.height.to_f32(), data: data[a.at.to_u64()..a.at.to_u64() + a.len.to_u64()].to_vec() })
+    }
+    all
+}
+
+/// What draws a program, with all its images there.
+priv fn runner_of(p: prog.Program, album: Vec<flat.Picture>) -> prog.Runner {
+    let r = prog.Runner.new(p)
+    for i in 0..album.len() { if album[i].width > 0.0 { r.show_image(i.to_u32(), album[i].width.to_u32(), album[i].height.to_u32()) } }
+    r
+}
+
+priv fn kind_of(d: Vec<u8>) -> str { match d[0] { 0x89 => "image/png", 0xFF => "image/jpeg", 0x52 => "image/webp", _ => "image/avif" } }
+
+/// The attributes of an `<image>` for each, as blood/precompile writes them.
+priv fn texts_of(album: Vec<flat.Picture>) -> Vec<str> {
+    let all: Vec<str> = []
+    for a in album { all.push(if a.data.is_empty() { "" } else { " href=\"data:${kind_of(a.data)};base64,${std.enc.base64_str(a.data, .Standard)}\" width=\"${a.width}\" height=\"${a.height}\" preserveAspectRatio=\"xMidYMid slice\"" }) }
+    all
+}
+
+/// Gives images the bounds of all of them, instead of what is in the picture.
+priv fn show_whole(mut l: dlist.List, album: Vec<flat.Picture>) {
+    for i in 0..l.ops.len() {
+        if l.ops[i] is .Image { image, mat, alpha, blend, .. } && image.to_u64() < album.len() {
+            let (w, h) = (album[image].width, album[image].height)
+            let all = geom.NOWHERE
+            for q in [geom.ORIGIN, geom.vec2(w, 0.0), geom.vec2(w, h), geom.vec2(0.0, h)] { all = all.include(mat.apply(q)) }
+            l.ops[i] = .Image { image, mat, alpha, blend, bounds: all }
+        }
+    }
 }
 
 /// The parts of the rasterizer that a program takes, as scripts/build-reel-wasm.sh calls them.
 pub fn parts_of(p: prog.Program) -> str {
-    let (lines, ramps, blends) = (false, false, false)
+    let (lines, ramps, blends, images, meshes) = (false, false, false, false, false)
     let i: u64 = 0
     while i < p.code.len() {
         let len = (p.code[i] >> 8).to_u64()
@@ -65,6 +107,8 @@ pub fn parts_of(p: prog.Program) -> str {
             // What measures paths is in the same part.
             prog.ALONG | prog.TRIM | prog.DASH => lines = true
             prog.LINEAR | prog.RADIAL => ramps = true
+            prog.IMAGE => { images = true; blends = blends || p.code[i + len] != 0 }
+            prog.MESH => { images = true; meshes = true; blends = blends || p.code[i + 8] != 0 }
             _ => {}
         }
         i += len + 1
@@ -72,6 +116,8 @@ pub fn parts_of(p: prog.Program) -> str {
     let s = "PIXELS"
     if lines { s.push(" LINES") }
     if ramps { s.push(" RAMPS") }
+    if images { s.push(" IMAGES") }
+    if meshes { s.push(" MESH") }
     // Blend modes are in the same part as effects, and those need layers.
     if blends { s.push(" LAYERS FX") }
     s
@@ -103,5 +149,6 @@ pub fn facts_of(all: prog.Program, at: prog.Program) -> str {
         area = geom.max(area, paint / (w * h).to_f32())
     }
     let (stroke, linear, blend) = (if parts.contains("LINES") { 1u32 } else { 0u32 }, if parts.contains("RAMPS") { 1u32 } else { 0u32 }, if parts.contains("FX") { 1u32 } else { 0u32 })
-    "stroke=$stroke linear=$linear blend=$blend clip=$clip draw=$draw area=$area"
+    let (image, mesh) = (if parts.contains("IMAGES") { 1u32 } else { 0u32 }, if parts.contains("MESH") { 1u32 } else { 0u32 })
+    "stroke=$stroke linear=$linear blend=$blend image=$image mesh=$mesh clip=$clip draw=$draw area=$area"
 }

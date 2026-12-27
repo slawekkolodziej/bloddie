@@ -58,6 +58,11 @@ priv fn replay(
         match list.ops[i] {
             .Fill { path, rule, paint, blend, bounds } => {
                 let part = clip_to(clip, area_around(bounds))
+                if dlist.built(dlist.MESH) && list.paints[paint.to_u64()] is .Mesh { image, nums, per, alpha } {
+                    fill_mesh(mut s, images, list, path, image, nums, per, alpha, usable(s, blend), part, mut dst, home, mut touched)
+                    i += 1
+                    continue
+                }
                 if !area_is_empty(part.area) || blend is .DstIn {
                     let shade = load_paint(mut s.ramp, list, images, list.paints[paint.to_u64()], bounds)
                     fill(mut s, images, list.path, path, rule is .EvenOdd, shade, 255, usable(s, blend), part, clip, mut dst, home, mut touched)

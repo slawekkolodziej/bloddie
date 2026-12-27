@@ -1,7 +1,7 @@
 /** Which parts of the rasterizer the builds of blood/tiny have; see `dlist.BUILT`. */
 import type { Film } from '../core/src/convert.ts'
 
-export type Part = 'PIXELS' | 'LINES' | 'RAMPS' | 'LAYERS' | 'IMAGES' | 'FX' | 'BACKDROP' | 'SLOTS'
+export type Part = 'PIXELS' | 'LINES' | 'RAMPS' | 'LAYERS' | 'IMAGES' | 'FX' | 'BACKDROP' | 'SLOTS' | 'MESH'
 
 /** How many of the files that are like the corpus pay for the picture of what lies still: 20 in 200 of the larger builds, 1 in 110 of the others. */
 const rich: Part[] = ['PIXELS', 'LINES', 'RAMPS', 'LAYERS', 'BACKDROP']
@@ -31,7 +31,7 @@ export const workerOf = (build: string) => `${/^clock/.test(build) ? 'canvas' : 
 /** What it takes to draw a file. Blend modes are in the same part as effects, and those need layers. */
 export function partsOf(n: Film['facts']): Part[] {
   const fx = n.blur || n.shadow || n['shadow-alone'] || n.blend
-  const parts: Partial<Record<Part, unknown>> = { PIXELS: true, LINES: n.stroke, RAMPS: n.linear || n.radial, LAYERS: fx || n.whole || n.matte || n.cut, IMAGES: n.image, FX: fx, SLOTS: n.slots }
+  const parts: Partial<Record<Part, unknown>> = { PIXELS: true, LINES: n.stroke, RAMPS: n.linear || n.radial, LAYERS: fx || n.whole || n.matte || n.cut, IMAGES: n.image || n.mesh, MESH: n.mesh, FX: fx, SLOTS: n.slots }
   return (Object.keys(parts) as Part[]).filter((part) => parts[part])
 }
 

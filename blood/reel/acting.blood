@@ -44,7 +44,7 @@ pub fn acting(move t: Option<states.Table>, p: prog.Program, mut r: prog.Runner)
 }
 
 pub fn Acting.start(mut a: Acting, calm: bool, p: prog.Program, mut r: prog.Runner) -> i32 {
-    r = prog.Runner.new(p)
+    r.again(p)
     a.live = states.Live.new(a.table, p, mut r)
     a.live.step(a.table, p, mut r, 0.0)
     a.live.awake = true

@@ -11,8 +11,14 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/bloddie.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$out"
 
-BLOOD_CC="$PWD/scripts/cc-wasm.sh" blood build engine --release --opt z --symbols \
-  --target wasm32-unknown-unknown --emit cdylib -o "$tmp/raw.wasm" > "$tmp/log" || { cat "$tmp/log"; exit 1; }
+# In a workspace of its own, without what only .riv files have.
+cp workspace.blood package.lock "$tmp"
+cp -r blood "$tmp/blood"
+sed -i.old 's/^pub const BUILT: u32 = .*/pub const BUILT: u32 = 0xFFFF_FFFF ^ MESH/' "$tmp/blood/dlist/dlist.blood"
+grep -qxF 'pub const BUILT: u32 = 0xFFFF_FFFF ^ MESH' "$tmp/blood/dlist/dlist.blood"
+here=$PWD
+(cd "$tmp" && BLOOD_CC="$here/scripts/cc-wasm.sh" blood build engine --release --opt z --symbols \
+  --target wasm32-unknown-unknown --emit cdylib -o "$tmp/raw.wasm") > "$tmp/log" || { cat "$tmp/log"; exit 1; }
 
 # MVP first: wasm-opt would otherwise use proposals that browsers do not have.
 features="--mvp-features --enable-simd --enable-bulk-memory --enable-bulk-memory-opt \

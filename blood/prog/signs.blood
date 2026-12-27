@@ -35,6 +35,8 @@ priv fn signs(op: u32) -> str {
         WHILE => "nnrr(cc)"
         FEED => "nc"
         SLIDE => "rrn(cc)"
+        IMAGE => "nnnmrn"
+        MESH => "ppmnnnrn(n)"
         _ => "drr"
     }
 }

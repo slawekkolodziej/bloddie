@@ -139,7 +139,7 @@ pub fn Reel.paint(mut r: Reel, l: dlist.List, p: dlist.Paint) -> u32 {
         .Solid { color: c } => (p, hash_all(4, [c.r, c.g, c.b, c.a]))
         .Linear { inv, stops, alpha } => { let s = r.ramp(l, stops); (dlist.Paint.Linear { inv, stops: s, alpha }, hash_span(hash_mat(5, inv, alpha), s)) }
         .Radial { inv, stops, alpha, focal } => { let s = r.ramp(l, stops); (dlist.Paint.Radial { inv, stops: s, alpha, focal }, hash_span(hash_all(hash_mat(6, inv, alpha), [focal]), s)) }
-        .Stencil { .. } => (p, 7u64)
+        .Stencil { .. } | .Mesh { .. } => (p, 7u64)
     }
     stored(mut r.known, mut r.paints, [own], h).at
 }
@@ -171,7 +171,7 @@ priv fn key_of(r: Reel, what: What, inside: [u32]) -> u64 {
     match what {
         .Fill { path, even_odd, paint, blend } => {
             let h = mixed(mixed(12, blend.to_u64()), if even_odd { 1 } else { 0 })
-            h = mixed(h, match r.paint_at(paint) { .Solid { .. } => 1, .Linear { stops, .. } => stops.len.to_u64() * 4 + 2, .Radial { stops, .. } => stops.len.to_u64() * 4 + 3, .Stencil { .. } => 4 })
+            h = mixed(h, match r.paint_at(paint) { .Solid { .. } => 1, .Linear { stops, .. } => stops.len.to_u64() * 4 + 2, .Radial { stops, .. } => stops.len.to_u64() * 4 + 3, .Stencil { .. } | .Mesh { .. } => 4 })
             hash_verbs(h, r, path)
         }
         .Image { image, blend, .. } => mixed(mixed(13, image.to_u64()), blend.to_u64())

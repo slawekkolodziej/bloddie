@@ -44,7 +44,7 @@ pub fn tn_unload(h: u64) {
 @export("tn_image")
 pub fn tn_image(h: u64, index: u32, width: u32, height: u32, rgba: [u8]) -> i32 {
     with_stage(h) { mut s =>
-        if dlist.built(dlist.PIXELS) { s.surface.set_image(index, width, height, rgba) }
+        if dlist.built(dlist.IMAGES) { s.show_image(index, width, height, rgba) }
         0
     }
 }

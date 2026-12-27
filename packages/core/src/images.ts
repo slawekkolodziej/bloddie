@@ -1,6 +1,7 @@
 /** Makes the images in an animation smaller, once and for all that can become of it. Knows nothing about bundlers. */
 import { createHash } from 'node:crypto'
 import { crc32, deflateRawSync, inflateRawSync, inflateSync } from 'node:zlib'
+import { isRiv } from './attributes.ts'
 import type { Images } from './choice.ts'
 import type { Job } from './codecs.ts'
 import type { Step } from './convert.ts'
@@ -200,10 +201,27 @@ export function shrinker(usual: Images, { encode: run, kept, lossy }: Tools) {
     return at ? Buffer.from(parts.join('') + text.slice(at), 'latin1') : source
   }
 
-  /** A Lottie file with smaller images. It stays what it is, JSON or an archive, and the same if there is nothing to gain. */
+  /** Those in a .riv file: what comes in it after the number of its property for bytes and their length, and begins as an image does. Their size says how large they are drawn, so it stays. */
+  async function inRiv(source: Buffer, sizes: Sizes): Promise<Buffer> {
+    const parts: Buffer[] = []
+    let at = 0
+    for (let next = 0; (next = source.indexOf(BYTES, next)) >= 0; ) {
+      const [length, start] = wholeAt(source, (next += BYTES.length))
+      const data = source.subarray(start, start + length)
+      if (data.length < length || !(isPng(data) || isJpeg(data))) continue
+      const made = (millionsOf(data) ?? 0) > LARGE ? data : await shrink(data, sizes)
+      if (made !== data) parts.push(source.subarray(at, next), whole(made.length), made)
+      next = start + length
+      if (made !== data) at = next
+    }
+    return at ? Buffer.concat([...parts, source.subarray(at)]) : source
+  }
+
+  /** A Lottie or .riv file with smaller images. It stays what it is, JSON or an archive, and the same if there is nothing to gain. */
   async function slim(source: Buffer): Promise<{ source: Buffer; sizes: Sizes }> {
     const sizes = { before: 0, after: 0 }
     if (usual === false) return { source, sizes }
+    if (isRiv(source)) return { source: await inRiv(source, sizes), sizes }
     if (source.readUInt32BE(0) !== 0x504b0304) return { source: await inJson(source, sizes), sizes }
     // The player says what is wrong with an archive.
     let left = MAX_SIZE
@@ -218,6 +236,23 @@ export function shrinker(usual: Images, { encode: run, kept, lossy }: Tools) {
   }
 
   return { shrink, slim, paint, rough }
+}
+
+/** The number of the property of .riv files that holds the bytes of an image, 212, as they write whole numbers: seven bits in each byte, the lowest first. */
+const BYTES = Buffer.from([0xd4, 0x01])
+function wholeAt(data: Buffer, at: number): [value: number, next: number] {
+  let value = 0
+  for (let i = 0; i < 5; i++) {
+    const byte = data[at++] ?? 0
+    value += (byte & 127) * 128 ** i
+    if (byte < 128) break
+  }
+  return [value, at]
+}
+function whole(value: number) {
+  const all: number[] = []
+  for (; value > 127; value = Math.floor(value / 128)) all.push((value % 128) | 128)
+  return Buffer.from([...all, value])
 }
 
 interface Entry {

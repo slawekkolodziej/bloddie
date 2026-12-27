@@ -112,28 +112,31 @@ priv fn points(mut w: Work, f: File, i: u32) -> u32 {
             bound.push(set_in(w, f, c, WEIGHTS + k * 2))
         }
     }
-    if skin != NONE {
-        let bind = w.b.matrix(bind_of(w, f, skin))
-        let mats: Vec<u32> = [w.identity]
-        let t = f.nodes[skin].first
-        while t != NONE {
-            if f.nodes[t].class == .Tendon {
-                let bone = set_in(w, f, t, BONE)
-                // From where the bone was when the skin was bound to where it is now.
-                let was = w.b.matrix(bind_of(w, f, t).invert() ?? geom.IDENTITY)
-                mats.push(if bone.to_u64() < w.mats.len() && is_placed(f.nodes[w.first + bone].class) { w.b.times(w.mats[bone], was) } else { was })
-            }
-            t = f.nodes[t].next
-        }
-        let from: Vec<u32> = []
-        for k in 0..seats.len() {
-            let (x, y) = w.b.send(bind, all[seats[k]], all[seats[k] + 1])
-            for q in [x, y, bound[k * 2], bound[k * 2 + 1]] { from.push(q) }
-        }
-        let to = w.b.weigh(mats, from)
-        for k in 0..seats.len() { all[seats[k]] = to + k.to_u32() * 2; all[seats[k] + 1] = to + k.to_u32() * 2 + 1 }
-    }
+    if skin != NONE { deformed(mut w, f, skin, mut all, seats, bound) }
     w.b.outline(set_in(w, f, i, CLOSED) != 0, all)
+}
+
+/// Has the points at `seats` in `all` go with their bones. `bound`: for each, which four bones and how much.
+priv fn deformed(mut w: Work, f: File, skin: u32, mut all: Vec<u32>, seats: Vec<u64>, bound: Vec<u32>) {
+    let bind = w.b.matrix(bind_of(w, f, skin))
+    let mats: Vec<u32> = [w.identity]
+    let t = f.nodes[skin].first
+    while t != NONE {
+        if f.nodes[t].class == .Tendon {
+            let bone = set_in(w, f, t, BONE)
+            // From where the bone was when the skin was bound to where it is now.
+            let was = w.b.matrix(bind_of(w, f, t).invert() ?? geom.IDENTITY)
+            mats.push(if bone.to_u64() < w.mats.len() && is_placed(f.nodes[w.first + bone].class) { w.b.times(w.mats[bone], was) } else { was })
+        }
+        t = f.nodes[t].next
+    }
+    let from: Vec<u32> = []
+    for k in 0..seats.len() {
+        let (x, y) = w.b.send(bind, all[seats[k]], all[seats[k] + 1])
+        for q in [x, y, bound[k * 2], bound[k * 2 + 1]] { from.push(q) }
+    }
+    let to = w.b.weigh(mats, from)
+    for k in 0..seats.len() { all[seats[k]] = to + k.to_u32() * 2; all[seats[k] + 1] = to + k.to_u32() * 2 + 1 }
 }
 
 priv fn bind_of(w: Work, f: File, node: u32) -> geom.Mat {

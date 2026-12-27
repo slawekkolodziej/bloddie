@@ -218,12 +218,17 @@ async function finished({ x, bytes, text }: ReturnType<typeof start>, h: bigint,
     images[Number(number)] = made
   }
   if (again > MOST_AGAIN) return 'it has a large image in several colors'
+  const main = Buffer.from(film.subarray(0, end))
+  return closed(firsts.length ? main.fill(0, 40, words) : main, more, images, firsts)
+}
+
+/** Puts `more` and the images behind the streams of a film or a program, and says in its first free word how long `more` is. */
+export function closed(streams: Buffer, more: object, images: Uint8Array[], firsts: [index: number, first: number][]) {
   const order = firsts.sort(([, a], [, b]) => a - b).map(([index, first]) => [index, Math.floor(first * 100) / 100, images[index]!.length] as const)
   const all = { ...more, ...(order.length && { images: order }) }
   const tail = Buffer.from(Object.keys(all).length ? JSON.stringify(all) : '')
-  const main = Buffer.from(film.subarray(0, end))
-  if (order.length) main.fill(0, 40, words).writeUInt32LE(tail.length, 40)
-  return Buffer.concat([main, tail, ...order.map(([index]) => images[index]!)])
+  if (order.length) streams.writeUInt32LE(tail.length, 40)
+  return Buffer.concat([streams, tail, ...order.map(([index]) => images[index]!)])
 }
 
 /**

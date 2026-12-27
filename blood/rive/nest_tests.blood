@@ -12,7 +12,7 @@ priv fn Maker.slider(mut m: Maker) {
     m.moves(1, 20.0, 60.0)
 }
 /// Keys of an animation for where a node is.
-priv fn Maker.moves(mut m: Maker, node: u32, from: f32, to: f32) {
+pub fn Maker.moves(mut m: Maker, node: u32, from: f32, to: f32) {
     m.add(25, [(51, node)], [], [])
     m.add(26, [(53, 13)], [], [])
     m.add(30, [(67, 0), (68, 1)], [(70, from)], [])
@@ -21,8 +21,8 @@ priv fn Maker.moves(mut m: Maker, node: u32, from: f32, to: f32) {
 priv fn started() -> Maker { let m = Maker.new(); m.add(23, [], [], []); m.board(); m }
 
 /// Its machine and it, as somebody would play them.
-priv struct Played { p: prog.Program, t: states.Table, r: prog.Runner, l: states.Live, list: dlist.List }
-priv fn show(m: Maker) -> Played {
+pub struct Played { p: prog.Program, t: states.Table, r: prog.Runner, l: states.Live, list: dlist.List }
+pub fn show(m: Maker) -> Played {
     let (p, t) = match move program(m.out) { .Some((p, .Some(t))) => (move p, move t), _ => (prog.Program.new(), states.Table.new()) }
     let r = prog.Runner.new(p)
     let l = states.Live.new(t, p, mut r)
@@ -30,7 +30,7 @@ priv fn show(m: Maker) -> Played {
     s.go(0.0)
     s
 }
-priv fn Played.go(mut s: Played, dt: f32) { s.l.step(s.t, s.p, mut s.r, dt); s.r.run(s.p, geom.IDENTITY, 100, 50, mut s.list) }
+pub fn Played.go(mut s: Played, dt: f32) { s.l.step(s.t, s.p, mut s.r, dt); s.r.run(s.p, geom.IDENTITY, 100, 50, mut s.list) }
 /// The middles of all that is painted.
 priv fn Played.at(s: Played) -> Vec<f32> {
     let out: Vec<f32> = []

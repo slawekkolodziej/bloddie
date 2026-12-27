@@ -1,7 +1,7 @@
 /** The engine for compiled .riv files with a state machine: that of the others, which can also be asked for its machine. */
 import { check } from '../../player/src/worker/engine.ts'
+// build.ts puts raster-images.ts in its place for files with images.
 import { Engine as Compiled, type Exports as Common, type Film } from '../../tiny/src/engine.ts'
-import { headOf, moreOf } from '../../tiny/src/head.ts'
 
 export * from '../../tiny/src/engine.ts'
 
@@ -67,11 +67,8 @@ export class Engine extends Compiled<Acting> {
   }
 
   protected override async read(stream: ReadableStream): Promise<any> {
-    const data = new Uint8Array(await new Response(stream).arrayBuffer())
-    let at = headOf(data).streams[4]!
-    // A table comes before what is for here, which begins with a brace.
-    if (data[at] === 0) at += 5 + new DataView(data.buffer).getUint32(at + 1, true)
-    const { machine, ...more } = moreOf(data.subarray(at))
-    return { data, names: machine, more: { ...more, settings: { ...more.settings, stateMachine: !!machine } } }
+    const { more, ...film } = await super.read(stream)
+    const { machine, ...rest } = more as typeof more & { machine?: Names }
+    return { ...film, names: machine, more: { ...rest, settings: { ...rest.settings, stateMachine: !!machine } } }
   }
 }

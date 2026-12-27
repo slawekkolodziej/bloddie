@@ -97,6 +97,11 @@ pub const SLIDE: u32 = 52
 /// n, r: an input of a machine that gets what is in a register whenever that changes.
 pub const FEED: u32 = 53
 
+/// n which image, n, n its size, m from its pixels, r opacity, n blend mode.
+pub const IMAGE: u32 = 54
+/// p corners, p where each of them is in the image, m for the first, then the same as for `IMAGE` but the matrix, then three n for each triangle: its corners.
+pub const MESH: u32 = 55
+
 /// A value on its way. How two become one is `mix`: 0 as numbers, 1 as colors, 2 not at all.
 @derive(Copy, Eq, Show)
 pub struct Channel { pub reg: u32, pub mix: u32, pub keys: Span }

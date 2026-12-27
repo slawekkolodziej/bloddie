@@ -24,6 +24,7 @@ pub struct Part {
 
 priv struct Job {
     file: rive.File
+    data: Vec<u8>
     problem: i32
     part: Option<Part>
     /// The answer of the last call that has one.
@@ -51,7 +52,7 @@ pub fn open(data: [u8]) -> u64 {
         .Err(e) => (rive.File.empty(), match e { .NotRive => NOT_RIVE, .Newer => NEWER, .Damaged => DAMAGED, .Limits => TOO_BIG })
     }
     if !file.boards.is_empty() { file.unfold(0) }
-    match move std.hot.try_box_new_shared_with_key<Job>(Job { file, problem, part: .None, out: [] }, JOB) { .Ok(h) => h, .Err(_) => 0 }
+    match move std.hot.try_box_new_shared_with_key<Job>(Job { file, data: data.to_vec(), problem, part: .None, out: [] }, JOB) { .Ok(h) => h, .Err(_) => 0 }
 }
 
 /// 0, or why the file could not be read.
@@ -155,7 +156,7 @@ pub fn picture(h: u64, frame: f32) -> i32 { with_job(h) { mut j => let made = mo
 priv fn drawn(j: Job, frame: f32) -> Vec<u8> fails { Unfit } {
     let p = begun(part(j)?)
     let c = p.clips[0]
-    bytes(still_of(p, if frame.is_finite() { geom.clamp(frame, geom.min(c.start, c.end), geom.max(c.start, c.end)) } else { c.start })?)
+    bytes(still_of(p, album_of(p, j.file, j.data), if frame.is_finite() { geom.clamp(frame, geom.min(c.start, c.end), geom.max(c.start, c.end)) } else { c.start })?)
 }
 
 /// The frames of a loop from `from` to `to`, or all if those are the same, as elements and their CSS, all of whose names start with `name`. The first line has how many elements there are, how many times the picture they cover, and
@@ -169,7 +170,7 @@ priv fn sheet_of(j: Job, name: str, from: f32, to: f32) -> Vec<u8> fails { Unfit
     if part.anim is .None { fail Unfit { reason: ACTS } }
     let c = part.program.clips[0]
     let (first, last) = if to > from { (geom.max(from, c.start), geom.min(to, c.end)) } else { (c.start, c.end) }
-    bytes(css_of(part.program, name, first, last)?)
+    bytes(css_of(part.program, album_of(part.program, j.file, j.data), name, first, last)?)
 }
 
 /// A loop as the file that packages/tiny plays, behind a line that says what is in it.
@@ -178,14 +179,18 @@ pub fn film(h: u64) -> i32 {
 }
 priv fn filmed_of(j: Job) -> Vec<u8> fails { Unfit } {
     let .Some(anim) = part(j)?.anim else { fail Unfit { reason: ACTS } }
-    film_of(translated(j.file, anim, true)?)?
+    let p = translated(j.file, anim, true)?
+    film_of(p, album_of(p, j.file, j.data))?
 }
 
-/// The program, with its machine if it has one, behind a line that says what it takes. It is the file for packages/rive but for the settings at its end.
+/// The program, with its machine if it has one, behind a line that says what it takes, and with `@` where in the .riv file each image is. It is the file for packages/rive but for the settings at its end.
 pub fn program(h: u64) -> i32 { with_job(h) { mut j => let made = move try programmed(j); told(mut j, move made) } }
 priv fn programmed(j: Job) -> Vec<u8> fails { Unfit } {
     let part = part(j)?
-    let out = bytes("${facts_of(part.program, begun(part))}\n")
+    let facts = facts_of(part.program, begun(part))
+    // Where in the file its images are.
+    for i in prog.images_of(part.program) { let a = j.file.assets[i]; facts.push(" @$i=${a.at}+${a.len}") }
+    let out = bytes("$facts\n")
     out.append_copy(packed(part)?)
     out
 }
@@ -198,13 +203,29 @@ pub fn packed(part: Part) -> Vec<u8> fails { Unfit } {
     if part.anim is .None {
         let table = states.write(part.table)
         if !(states.load(table, q) is .Some(_)) { fail Unfit { reason: "its state machine does not match its artboard" } }
-        // For blood/reel: a 0, how long the table is, and the table. What is for JavaScript begins with a brace.
-        out.push(0)
-        for i in 0..4u32 { out.push(((table.len().to_u32() >> (i * 8)) & 255).to_u8()) }
-        out.append_copy(table)
-        out.append_copy(b"{\"machine\":")
-        out.append_copy(part.table.names)
-        out.push('}')
+        // Between the head and the streams, for blood/reel: a 0, how long the table is, and the table.
+        let size = table.len().to_u32()
+        while table.len() % 4 != 0 { table.push(0) }
+        let more: Vec<u8> = []
+        for x in [0u32, size] { for i in 0..4u32 { more.push(((x >> (i * 8)) & 255).to_u8()) } }
+        more.append_copy(table)
+        let words = more.len().to_u32() / 4
+        for i in 0..4u32 { out[i] = ((words >> (i * 8)) & 255).to_u8() }
+        let all = out[0..prog.HEAD].to_vec()
+        all.append_copy(more)
+        all.append_copy(out[prog.HEAD..out.len()].to_vec())
+        // What is for JavaScript.
+        all.append_copy(b"{\"machine\":")
+        all.append_copy(part.table.names)
+        all.push('}')
+        out = move all
+    } else if !prog.images_of(part.program).is_empty() {
+        // Whoever puts them behind it says in here where they begin.
+        let all = out[0..prog.HEAD].to_vec()
+        all[0] = 1
+        for _ in 0..4u32 { all.push(0) }
+        all.append_copy(out[prog.HEAD..out.len()].to_vec())
+        out = move all
     }
     out
 }

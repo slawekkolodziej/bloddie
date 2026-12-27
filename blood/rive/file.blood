@@ -27,6 +27,8 @@ pub enum Class {
     Shift, Turn, Size, Same, Far, Follow, Reach
     // What shows another artboard, and what goes on in that: an animation, one whose time something else decides, a machine, and inputs of that.
     Inner, InnerClip, InnerSlide, InnerMachine, InnerInput
+    // An image, the triangles that it can be on, and the corners of those.
+    Picture, Net, Knot
 }
 
 /// `type` is the number in the file. `first` and `next` are its first child and the next one of its parent, in the order of the file.
@@ -108,6 +110,10 @@ pub struct Crew { pub layers: Span, pub inputs: Span, pub listeners: Span, pub s
 @derive(Copy, Eq, Show)
 pub struct Tag { pub node: u32, pub name: Span, pub value: u32, pub text: Span }
 
+/// Something that comes along in the file: where its bytes are in that, and how large it is if it is an image that browsers know.
+@derive(Copy, Eq, Show)
+pub struct Asset { pub at: u32, pub len: u32, pub width: u32, pub height: u32 }
+
 pub struct File {
     pub boards: Vec<Board>
     pub nodes: Vec<Node>
@@ -130,6 +136,11 @@ pub struct File {
     pub crews: Vec<Crew>
     pub tags: Vec<Tag>
     pub names: Vec<u8>
+    pub assets: Vec<Asset>
+    /// The corners of triangles, three for each.
+    pub nets: Vec<u32>
+    /// Images can be touched. Only newer files mean that.
+    pub feels: bool
     /// What the evaluator would leave out: an artboard, and the number of a type, or that of a property above `PROPERTY`.
     pub lacks: Vec<(u32, u32)>
     // Of the artboard that `unfold` was last asked for.
@@ -147,7 +158,7 @@ pub struct File {
 pub const PROPERTY: u32 = 100_000
 
 pub fn File.empty() -> File {
-    File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], parts: [], links: [], asks: [], acts: [], inputs: [], listeners: [], crews: [], tags: [], names: [], lacks: [], whole: NONE, levels: [], players: [], slides: [], feeds: [], marked: false }
+    File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], parts: [], links: [], asks: [], acts: [], inputs: [], listeners: [], crews: [], tags: [], names: [], assets: [], nets: [], feels: false, lacks: [], whole: NONE, levels: [], players: [], slides: [], feeds: [], marked: false }
 }
 
 /// What of a machine is from the outermost artboard.

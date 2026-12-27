@@ -1,0 +1,97 @@
+/// Images, as they are or on the triangles of a net.
+namespace rive
+
+/// The image of a node: its number and its size, or why there is none.
+priv fn asset_of(w: Work, f: File, s: u32) -> (u32, Asset) fails { Unfit } {
+    let i = set_in(w, f, s, ASSET)
+    if fixed(w, f, s, ASSET) is .None { fail Unfit { reason: "an animation changes which image it shows, which Bloddie can't play yet" } }
+    if i.to_u64() >= f.assets.len() || f.assets[i].len == 0 { fail Unfit { reason: "it has an image that is not in the file, which Bloddie can't play yet" } }
+    if f.assets[i].width == 0 { fail Unfit { reason: "it has an image that is no PNG, JPEG, WebP or AVIF" } }
+    (i, f.assets[i])
+}
+
+priv fn picture(mut w: Work, f: File, s: u32) fails { Unfit } {
+    let there = w.there[s - w.first]
+    // Without a number it is one that somebody has taken out.
+    if w.b.is_never(there) || set_in(w, f, s, ASSET) == NONE { return }
+    let (i, a) = asset_of(w, f, s)?
+    let fade = w.fades[s - w.first]
+    let blend = mode_of(set_in(w, f, s, BLEND))
+    let net = child(f, s, .Net)
+    let on = w.b.only_if(there)
+    if net == NONE {
+        let m = corner_of(mut w, f, s, a)
+        w.b.draw(prog.IMAGE, [i, a.width, a.height, m, fade, blend])
+    } else { on_net(mut w, f, s, net, a, i, fade, blend)? }
+    w.b.until(on)
+}
+
+/// The way from the pixels of an image, whose origin is a part of its size away from its corner.
+priv fn corner_of(mut w: Work, f: File, s: u32, a: Asset) -> u32 {
+    let (ox, oy) = (reg(mut w, f, s, ORIGIN_X), reg(mut w, f, s, ORIGIN_Y))
+    let (wide, high) = (w.b.number(-a.width.to_f32()), w.b.number(-a.height.to_f32()))
+    let (x, y) = (w.b.math(prog.MUL, ox, wide), w.b.math(prog.MUL, oy, high))
+    let m = whole(mut w, s)
+    w.b.place(m, x, y, w.zero, w.one, w.one)
+}
+
+/// What of it can be touched, as words of `TOUCH`: the rectangle, or every triangle of its net.
+priv fn within_image(mut w: Work, f: File, s: u32, mut words: Vec<u32>) fails { Unfit } {
+    let (_, a) = asset_of(w, f, s)?
+    let there = w.there[s - w.first]
+    let net = child(f, s, .Net)
+    if net == NONE {
+        let (x, y) = (w.b.number(a.width.to_f32()), w.b.number(a.height.to_f32()))
+        words[0] = 1
+        for x in [box(mut w, w.zero, w.zero, x, y, [w.zero, w.zero, w.zero, w.zero]), corner_of(mut w, f, s, a), there] { words.push(x) }
+        return
+    }
+    let n = net_of(mut w, f, s, net)?
+    let corners = f.nets.view_of()[n.at.to_u64()..n.at.to_u64() + n.len.to_u64()]
+    for i in 0..corners.len / 3 {
+        let all: Vec<u32> = []
+        for c in corners[i * 3..i * 3 + 3] { for k in 0..4u64 { all.push(n.all[c.to_u64() * 4 + k]) } }
+        for x in [w.b.outline(true, all), n.space, there] { words.push(x) }
+    }
+}
+
+/// The corners of a net, in words of `OUTLINE`, where each is in the image, both from 0 to 1, and in which space they are. `at` and `len`: its triangles in `File.nets`.
+priv struct Woven { all: Vec<u32>, from: Vec<geom.Vec2>, space: u32, at: u32, len: u32 }
+
+priv fn net_of(mut w: Work, f: File, s: u32, net: u32) -> Woven fails { Unfit } {
+    w.spend(w.under[net - w.first].to_u64())?
+    let n = Woven { all: [], from: [], space: w.identity, at: set_in(w, f, net, NET_AT), len: set_in(w, f, net, NET_LEN) }
+    let (seats, bound): (Vec<u64>, Vec<u32>) = ([], [])
+    let skin = child(f, net, .Skin)
+    let v = f.nodes[net].first
+    while v != NONE {
+        let me = v
+        v = f.nodes[v].next
+        if f.nodes[me].class != .Knot { continue }
+        for slot in [VU, VV] { if fixed(w, f, me, slot) is .None { fail Unfit { reason: "an animation moves an image within its mesh, which Bloddie can't play yet" } } }
+        n.from.push(geom.vec2(f32.from_bits(set_in(w, f, me, VU)), f32.from_bits(set_in(w, f, me, VV))))
+        let at = n.all.len()
+        n.all.push(0)
+        for x in [reg(mut w, f, me, VX), reg(mut w, f, me, VY), w.zero] { n.all.push(x) }
+        let c = child(f, me, .Weight)
+        if skin == NONE || c == NONE { continue }
+        seats.push(at + 1)
+        bound.push(set_in(w, f, c, BONES))
+        bound.push(set_in(w, f, c, WEIGHTS))
+    }
+    w.spend(n.len.to_u64())?
+    if n.len == 0 || n.len % 3 != 0 { fail Unfit { reason: BROKEN } }
+    for i in n.at..n.at + n.len { if f.nets[i].to_u64() >= n.from.len() { fail Unfit { reason: BROKEN } } }
+    if skin != NONE { deformed(mut w, f, skin, mut n.all, seats, bound); n.space = seat_of(w, s) } else { n.space = whole(mut w, s) }
+    n
+}
+priv const BROKEN: str = "it has a broken mesh"
+
+priv fn on_net(mut w: Work, f: File, s: u32, net: u32, a: Asset, i: u32, fade: u32, blend: u32) fails { Unfit } {
+    let n = net_of(mut w, f, s, net)?
+    let from = geom.Path.new()
+    for q in n.from { let p = geom.vec2(q.x * a.width.to_f32(), q.y * a.height.to_f32()); if from.pts.is_empty() { from.move_to(p) } else { from.line_to(p) } }
+    let words: Vec<u32> = [w.b.outline(false, n.all), w.b.shape(from), n.space, i, a.width, a.height, fade, blend]
+    for k in n.at..n.at + n.len { words.push(f.nets[k]) }
+    w.b.draw(prog.MESH, words)
+}

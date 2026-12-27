@@ -81,7 +81,7 @@ Set the size with CSS, as for an image.
 
 Most of what After Effects can export to Lottie, with expressions, effects, text and sound. In `.lottie` files, themes and state machines work, too. 3D with cameras is not reliable yet.
 
-Bloddie also plays some [Rive files](packages/rive) (`.riv`). About one in three works today. The build tells you if yours does.
+Bloddie also plays some [Rive files](packages/rive) (`.riv`). About two in five work today. The build tells you if yours does.
 
 It needs Chrome 103, Firefox 114 or Safari 16.4.
 

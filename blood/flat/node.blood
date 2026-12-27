@@ -389,7 +389,7 @@ priv fn draw(s: Stage, mut out: Out, part: [u32], here: Here) -> Vec<Node> fails
     for i in 0..part.len() { if !gone(part[i]) { room = geom.max(room, size_of(maps[i])) } }
 
     let alpha = tween.Values.new(1, BYTES)
-    let stops: u64 = match s.reel.paint_at(paint) { .Solid { .. } => 0, .Linear { stops, .. } | .Radial { stops, .. } => stops.len.to_u64(), .Stencil { .. } => fail Unfit { reason: "it has text in a font" } }
+    let stops: u64 = match s.reel.paint_at(paint) { .Solid { .. } => 0, .Linear { stops, .. } | .Radial { stops, .. } => stops.len.to_u64(), .Stencil { .. } => fail Unfit { reason: "it has text in a font" }, .Mesh { .. } => fail Unfit { reason: "it has an image that bends" } }
     let colors = tween.Values.new(if stops == 0 { 3 } else { stops * 5 }, BYTES)
     let ends = tween.Values.new(4, s.tol * 2.0 / room)
     let focal = tween.Values.new(1, 0.005)

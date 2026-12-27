@@ -1,9 +1,9 @@
 /** `bloddie/riv`: files that no build has seen, alone and next to the players for Lottie files. */
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { build } from 'vite'
-import { door, GREEN, gate, inside, RED, slide, words } from '../../rive/test/make.ts'
+import { bent, curtain, door, GREEN, gate, inside, photo, RED, slide, words } from '../../rive/test/make.ts'
 import { middle, watch } from './page.ts'
 import { serve } from './serve.ts'
 
@@ -17,6 +17,9 @@ const pages: Record<string, [script: string, body: string]> = {
   inside: [`import 'bloddie/riv'\nwindow.heard = []\nfor (const name of ['CustomEvent', 'Transition', 'StateEntered', 'Error']) document.addEventListener('stateMachine' + name, ({ detail }) => heard.push(name), true)`, tag('inside', './files/inside.riv')],
   late: [`import 'bloddie/element'\nsetTimeout(() => import('bloddie/riv'), 700)`, tag('door', './files/door.riv') + tag('line', './files/line.json')],
   lottie: [`import 'bloddie/riv'\nsetTimeout(() => import('bloddie/element'), 700)`, tag('door', './files/door.riv') + tag('line', './files/line.json')],
+  images: [`import 'bloddie/riv'`, tag('photo', './files/photo.riv') + tag('bent', './files/bent.riv') + tag('curtain', './files/curtain.riv')],
+  photo: ['', tag('photo', './photo.riv')],
+  pictures: ['', tag('photo', './photo.riv', 'render="raster"') + tag('bent', './bent.riv') + tag('curtain', './curtain.riv')],
   // The page of a build, with a file that it could not know.
   compiled: [`import 'bloddie/riv'`, tag('door', './door.riv') + tag('other', './files/door.riv') + tag('inside', './inside.riv')],
   odd: [`import 'bloddie/riv'`, tag('words', './files/words.riv') + tag('damaged', './files/damaged.riv') + tag('json', './files/line.json')],
@@ -31,22 +34,24 @@ document.body.append(window.other.canvas)`,
   ],
 }
 
+const BUILT = ['compiled', 'photo', 'pictures']
+
 let host: Awaited<ReturnType<typeof serve>>
 test.describe.configure({ mode: 'serial' })
 test.beforeAll(async ({ browserName }) => {
   const at = `${root}${browserName}/`
   rmSync(at, { recursive: true, force: true })
   mkdirSync(`${at}public/files`, { recursive: true })
-  for (const [name, data] of Object.entries({ door: door(), gate: gate(), inside: inside(), slide: slide(), words: words(), damaged: door().subarray(0, 90) })) writeFileSync(`${at}public/files/${name}.riv`, data)
+  for (const [name, data] of Object.entries({ photo: photo(), bent: bent(), curtain: curtain(), door: door(), gate: gate(), inside: inside(), slide: slide(), words: words(), damaged: door().subarray(0, 90) })) writeFileSync(`${at}public/files/${name}.riv`, data)
   writeFileSync(`${at}door.riv`, door())
-  writeFileSync(`${at}inside.riv`, inside())
+  for (const [name, data] of Object.entries({ inside: inside(), photo: photo(), bent: bent(), curtain: curtain() })) writeFileSync(`${at}${name}.riv`, data)
   cpSync(new URL('../../vite/example/check.json', import.meta.url), `${at}public/files/line.json`)
   for (const [name, [script, body]] of Object.entries(pages)) {
     writeFileSync(`${at}${name}.js`, script)
     writeFileSync(`${at}${name}.html`, `<!doctype html><html><head><meta charset="utf-8"><title>test</title></head><body>${body}<script type="module" src="./${name}.js"></script></body></html>`)
   }
   const { default: bloddie } = await import('bloddie/vite')
-  for (const [plugins, names, outDir] of [[[], Object.keys(pages).filter((name) => name !== 'compiled'), 'dist'], [[bloddie()], ['compiled'], 'dist/built']] as const)
+  for (const [plugins, names, outDir] of [[[], Object.keys(pages).filter((name) => !BUILT.includes(name)), 'dist'], [[bloddie()], BUILT, 'dist/built']] as const)
     await build({ root: at, base: './', configFile: false, logLevel: 'error', plugins: [...plugins], build: { target: 'es2022', outDir, emptyOutDir: false, rollupOptions: { input: names.map((name) => `${at}${name}.html`) } } })
   host = await serve(`${at}dist`)
 })
@@ -79,6 +84,27 @@ test('a click reaches an artboard inside, of which nobody hears', async ({ page 
   await is(page, '#inside', GREEN)
   expect(await page.evaluate(() => (window as any).heard)).toEqual([])
   expect(wrong).toEqual([])
+})
+
+for (const name of ['images', 'built/pictures', 'built/photo']) test(`${name}: images are there, also on triangles, and a click takes one away`, async ({ page }) => {
+  const { wrong, wasm } = watch(page)
+  await page.goto(`${host.url}${name}.html`)
+  for (const id of name === 'built/photo' ? ['#photo'] : ['#photo', '#bent', '#curtain']) await is(page, id, RED)
+  if (name !== 'built/photo') {
+    await page.locator('#curtain').click()
+    await is(page, '#curtain', GREEN)
+    expect(wasm()).toHaveLength(1)
+  }
+  expect(wrong).toEqual([])
+})
+
+test('a build makes the images in a file smaller, for CSS too', async ({ browserName }) => {
+  const assets = `${root}${browserName}/dist/built/assets/`
+  const made = readdirSync(assets).filter((name) => /^(photo|bent|curtain)-.*\.(rivb|png|webp|avif)$/.test(name))
+  expect(made.map((name) => name.split('-')[0]).sort()).toEqual(['bent', 'curtain', 'photo'])
+  expect(made.filter((name) => statSync(assets + name).size > 3000)).toEqual([])
+  // For CSS it is so small that it is in the page.
+  expect(statSync(`${root}${browserName}/dist/built/photo.html`).size).toBeLessThan(8000)
 })
 
 test('bytes, and a canvas of your own', async ({ page }) => {

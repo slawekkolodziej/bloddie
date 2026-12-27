@@ -6,7 +6,7 @@ priv fn name_of(op: u32) -> str {
         ADD => "add", SUB => "sub", MUL => "mul", DIV => "div", MIN => "min", MAX => "max", ATAN2 => "atan2", LESS => "less", SAME => "same", FADE => "fade", REST => "rest"
         SIN => "sin", COS => "cos", SQRT => "sqrt", ACOS => "acos", FLOOR => "floor", PICK => "pick", PLACE => "place", TIMES => "times", BACK => "back", SPLIT => "split", JOIN => "join"
         SEND => "send", WEIGH => "weigh", OUTLINE => "outline", TAKE => "take", TRIM => "trim", DASH => "dash", ALONG => "along", SOLID => "solid", LINEAR => "linear", RADIAL => "radial"
-        FILL => "fill", STROKE => "stroke", CLIP => "clip", UNCLIP => "unclip", FRAME => "frame", SKIP => "skip", _ => "?"
+        FILL => "fill", STROKE => "stroke", CLIP => "clip", UNCLIP => "unclip", FRAME => "frame", SKIP => "skip", IMAGE => "image", MESH => "mesh", _ => "?"
     }
 }
 

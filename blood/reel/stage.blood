@@ -37,11 +37,9 @@ pub struct Stage {
 priv fn opened(data: [u8]) -> Option<(prog.Program, Option<states.Table>)> {
     let .Some(p) = move prog.load(data) else { return .None }
     if !states.BUILT { return .Some((move p, .None)) }
-    // Behind the four streams of the program: 0, how long the table is, and the table. What is for JavaScript begins with a brace.
-    let at: u64 = 40
-    for i in 1..5u64 { at += std.bytes.load_u32_le(data, i * 4).to_u64() }
-    if at + 5 > data.len || data[at] != 0 { return .Some((move p, .None)) }
-    at += 5
+    // Between the head and the streams: a word for JavaScript, how long the table is, and the table.
+    if std.bytes.load_u32_le(data, 0) < 2 { return .Some((move p, .None)) }
+    let at = prog.HEAD + 8
     let len = std.bytes.load_u32_le(data, at - 4).to_u64()
     if at + len > data.len { return .None }
     let .Some(t) = move states.load(data[at..at + len], p) else { return .None }
@@ -127,6 +125,13 @@ pub fn Stage.render(mut s: Stage, fresh: bool, mut px: [u8], mut rect: [i32]) ->
     if d.is_empty() { 0 } else { 1 }
 }
 
+/// Image `i` is there.
+pub fn Stage.show_image(mut s: Stage, i: u32, w: u32, h: u32, rgba: [u8]) {
+    s.surface.set_image(i, w, h, rgba)
+    s.runner.show_image(i, w, h)
+    s.dirty = true
+}
+
 /// What there is to draw, if there is room, and how many words that takes.
 pub fn Stage.sheet(mut s: Stage, mut out: [u32]) -> i32 {
     if !prog.SHEET { return BAD_ARGUMENT }
@@ -150,7 +155,7 @@ pub fn Stage.machine(mut s: Stage, op: u32, a: f32, b: f32, mut out: [u32]) -> i
     }
     s.dirty = true
     if op == START { return s.acting[0].start(a != 0.0, s.program, mut s.runner) }
-    if op == STOP { s.acting[0].on = false; s.runner = prog.Runner.new(s.program); return 0 }
+    if op == STOP { s.acting[0].on = false; s.runner.again(s.program); return 0 }
     s.dirty = false
     if op == SET || op == KIND {
         if !(a >= 0.0 && a < t.count(states.INPUTS).to_f32()) { return BAD_ARGUMENT }

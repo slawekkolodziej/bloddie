@@ -1,0 +1,156 @@
+/// Images of .riv files: where they are, on triangles too, and what is wrong with some.
+namespace rive
+
+/// As much of a PNG of 40 by 20 as it takes to know its size.
+priv const SMALL: [u8; 33] = [0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0, 40, 0, 0, 0, 20, 8, 6, 0, 0, 0, 0, 0, 0, 0]
+
+/// An object with some bytes, inside of `up`.
+pub fn Maker.bytes(mut m: Maker, type: u32, up: u32, key: u32, data: [u8]) {
+    m.num(type)
+    m.num(5)
+    m.num(up)
+    m.num(key)
+    m.num(data.len.to_u32())
+    for x in data { m.out.push(x) }
+    m.num(0)
+}
+
+/// A board of 100 by 50 that shows an image in its middle, twice as large as it is. It is object 1.
+priv fn hung(data: [u8]) -> Maker {
+    let m = Maker.new()
+    m.add(23, [], [], [])
+    m.add(105, [], [], [])
+    m.bytes(106, 0, 212, data)
+    m.board()
+    m.add(100, [(5, 0), (206, 0)], [(13, 50.0), (14, 25.0), (16, 2.0), (17, 2.0)], [])
+    m
+}
+
+/// The image as it is, but on triangles between its corners, whose order is that of a Z. The last one is 20 further to the left.
+priv fn bent(triangles: [u8]) -> Maker {
+    let m = hung(SMALL)
+    m.bytes(109, 1, 223, triangles)
+    for (x, y, u, v) in [(-20.0f32, -10.0f32, 0.0f32, 0.0f32), (20.0, -10.0, 1.0, 0.0), (-20.0, 10.0, 0.0, 1.0), (0.0, 10.0, 1.0, 1.0)] { m.add(108, [(5, 2)], [(24, x), (25, y), (215, u), (216, v)], []) }
+    m
+}
+
+priv fn drawn(m: Maker, w: u32, h: u32) -> dlist.List {
+    let f = read(m.out) catch { _ => return dlist.List.new() }
+    let (p, l) = (translate(f, 0, [], false) catch { _ => prog.Program.new() }, dlist.List.new())
+    let r = prog.Runner.new(p)
+    if w > 0 { r.show_image(0, w, h) }
+    r.run(p, geom.IDENTITY, 100, 50, mut l)
+    l
+}
+
+test "an image is around the place of its node, as large as its file says, whatever size it comes in" {
+    for (w, h) in [(40u32, 20u32), (10, 10)] {
+        let l = drawn(hung(SMALL), w, h)
+        assert l.ops.len() == 1
+        let .Image { image, mat, alpha, bounds, .. } = l.ops[0] else { assert false; return }
+        assert image == 0 && alpha == 1.0
+        assert mat.apply(geom.ORIGIN) == geom.vec2(10.0, 5.0)
+        assert mat.apply(geom.vec2(w.to_f32(), h.to_f32())) == geom.vec2(90.0, 45.0)
+        assert bounds == geom.Rect { x0: 10.0, y0: 5.0, x1: 90.0, y1: 45.0 }
+    }
+}
+
+test "nothing is drawn of an image before it is there" {
+    assert drawn(hung(SMALL), 0, 0).ops.is_empty()
+}
+
+test "a file whose image nobody can read says so" {
+    for (data, reason) in [(SMALL[0..0], "it has an image that is not in the file, which Bloddie can't play yet"), (b"GIF89a, which moves, and nobody has asked for that", "it has an image that is no PNG, JPEG, WebP or AVIF")] {
+        assert refused(hung(data).out) == reason
+    }
+}
+
+test "each triangle of a mesh says where its places are in the image" {
+    let l = drawn(bent([0, 1, 2, 2, 1, 3]), 40, 20)
+    assert l.ops.len() == 1 && l.paints.len() == 1
+    let .Mesh { image, nums, alpha, .. } = l.paints[0] else { assert false; return }
+    assert image == 0 && alpha == 1.0 && nums.len == 24
+    // Its middle is on the edge that both share.
+    for (k, x, y, u, v) in [(0u64, 10.0f32, 5.0f32, 0.0f32, 0.0f32), (0, 50.0, 25.0, 0.5, 0.5), (1, 50.0, 25.0, 0.5, 0.5), (1, 50.0, 45.0, 1.0, 1.0)] {
+        let n = l.nums.view_of()[k * 12..k * 12 + 12]
+        assert (n[6] * x + n[8] * y + n[10] - u).abs() < 1e-5 && (n[7] * x + n[9] * y + n[11] - v).abs() < 1e-5
+    }
+}
+
+test "a mesh whose triangles have corners that are not there is refused" {
+    let all: [u8; 3] = [0, 1, 4]
+    for n in 0..4u64 { assert refused(bent(all[0..n]).out) == "it has a broken mesh" }
+}
+
+/// Whether a click there moves the image to the left edge.
+priv fn hears(move m: Maker, x: f32, y: f32) -> bool {
+    // Files of version 7.5 and later mean it when they listen to an image.
+    m.out[5] = 5
+    m.add(31, [], [], [])
+    m.moves(1, 50.0, 50.0)
+    m.add(31, [], [], [])
+    m.moves(1, 0.0, 0.0)
+    m.add(53, [], [], [])
+    m.add(59, [], [], [])
+    m.add(57, [], [], [])
+    m.add(63, [], [], [])
+    m.add(65, [(151, 3)], [], [])
+    m.add(62, [], [], [])
+    m.add(64, [], [], [])
+    m.add(61, [(149, 0)], [], [])
+    m.add(65, [(151, 4)], [], [])
+    m.add(71, [(155, 0), (156, 0)], [], [])
+    m.add(61, [(149, 1)], [], [])
+    m.add(114, [(224, 1), (225, 2)], [], [])
+    m.add(117, [(227, 0), (228, 2)], [], [])
+    let s = show(m)
+    s.r.show_image(0, 40, 20)
+    s.go(0.02)
+    for kind in [states.DOWN, states.UP] { s.l.point(s.t, s.p, mut s.r, kind, geom.vec2(x, y)) }
+    s.go(0.02)
+    if s.list.ops.is_empty() { return false }
+    match s.list.ops[0] { .Image { bounds, .. } => bounds.x0 == 0.0, .Fill { bounds, .. } => bounds.x0 == 0.0, _ => false }
+}
+
+test "a click on an image is heard, and where its mesh leaves something out it is not" {
+    assert hears(hung(SMALL), 85.0, 40.0)
+    assert !hears(hung(SMALL), 95.0, 40.0)
+    assert hears(bent([0, 1, 2, 2, 1, 3]), 45.0, 40.0)
+    assert !hears(bent([0, 1, 2, 2, 1, 3]), 85.0, 40.0)
+}
+
+test "the size of an image is read from its first bytes, in every format that browsers know" {
+    let png = SMALL.to_vec()
+    assert size_of(png) == .Some((40, 20))
+    // Too large for a browser.
+    png[17] = 1
+    assert size_of(png) == .None
+    let jpeg: Vec<u8> = [0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, 0xFF, 0xC2, 0, 17, 8, 0, 20, 0, 40, 3]
+    while jpeg.len() < 40 { jpeg.push(0) }
+    assert size_of(jpeg) == .Some((40, 20))
+    let webp = b"RIFF\x00\x00\x00\x00WEBPVP8X\x00\x00\x00\x00\x00\x00\x00\x00\x27\x00\x00\x13\x00\x00\x00\x00".to_vec()
+    assert size_of(webp) == .Some((40, 20))
+    let avif = b"\x00\x00\x00\x20ftypavif\x00\x00\x00\x14ispe\x00\x00\x00\x00\x00\x00\x00\x28\x00\x00\x00\x14".to_vec()
+    assert size_of(avif) == .Some((40, 20))
+}
+
+test "a file can say that the bytes of an image are a number" {
+    let m = hung(SMALL)
+    let data: Vec<u8> = m.out[0..7].to_vec()
+    // 212, the end of the list, and which kind each of it has: 0 for a number.
+    for x in [0xD4u8, 0x01, 0, 0, 0, 0, 0] { data.push(x) }
+    data.append_copy(m.out[8..m.out.len()].to_vec())
+    let _ = drawn(Maker { out: data }, 40, 20)
+}
+
+test "whatever is wrong with an image or a mesh, it plays or it does not" (seed: u64) {
+    let m = bent([0, 1, 2, 2, 1, 3])
+    let x = seed * 7919 + 1
+    for i in 8..m.out.len() {
+        for bad in [0u8, 1, 127, 128, 255, (x % 251).to_u8()] {
+            let data = m.out.clone()
+            data[i] = bad
+            let _ = drawn(Maker { out: data }, 40, 20)
+        }
+    }
+}

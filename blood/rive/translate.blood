@@ -304,7 +304,7 @@ priv fn pictures(mut w: Work, f: File, a: Board, level: u64) fails { Unfit } {
             clip_to(mut w, f, a, l, c)?
             open.push(c)
         }
-        if f.nodes[s].class == .Inner { inner(mut w, f, a, s)? } else { shape(mut w, f, s)? }
+        match f.nodes[s].class { .Inner => inner(mut w, f, a, s)?, .Picture => picture(mut w, f, s)?, _ => shape(mut w, f, s)? }
     }
     for _ in 0..open.len() { w.b.draw(prog.UNCLIP, []) }
 }

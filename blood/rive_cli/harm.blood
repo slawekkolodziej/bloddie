@@ -22,11 +22,33 @@ priv fn damaged(data: [u8], mut seed: u64) -> Vec<u8> {
     out
 }
 
+/// The file without most of its images, which are the browser's to read: otherwise nearly all damage would be in them.
+priv fn bare(data: [u8]) -> Vec<u8> {
+    let f = rive.read(data) catch { _ => return data.to_vec() }
+    let (out, at): (Vec<u8>, u64) = ([], 0)
+    for a in f.assets {
+        let (from, end) = (a.at.to_u64(), a.at.to_u64() + a.len.to_u64())
+        if a.len < 2000 || from < at { continue }
+        // Its length comes right before it, in as many bytes as it takes for so much.
+        let digits: u64 = if a.len < 1 << 14 { 2 } else if a.len < 1 << 21 { 3 } else if a.len < 1 << 28 { 4 } else { 5 }
+        if from < at + digits { continue }
+        out.append_copy(data[at..from - digits].to_vec())
+        // 1000 in two bytes.
+        out.push(0xE8)
+        out.push(0x07)
+        out.append_copy(data[from..from + 1000].to_vec())
+        at = end
+    }
+    out.append_copy(data[at..data.len].to_vec())
+    out
+}
+
 /// In milliseconds, for one damaged file and all that is played of it.
 priv const PATIENCE: u64 = 10_000
 
 /// How often there was still a program to play, and the milliseconds of the slowest. Ends with the first that takes too long.
 priv fn harm(data: [u8], times: u32, mut seed: u64) -> (u32, u32, u64) needs { std.sys.Clock } {
+    let data = bare(data)
     let (read, loaded): (u32, u32) = (0, 0)
     let (slowest, began): (u64, u64) = (0, 0)
     for i in 0..times + 1 {
@@ -78,6 +100,8 @@ priv fn whole(data: [u8]) -> prog.Program fails { Failure } {
 
 priv fn play(p: prog.Program) {
     let s = screen(p)
+    // Any image will do.
+    for i in prog.images_of(p) { s.surface.set_image(i, 2, 2, Vec.filled<u8>(16, 200)); s.r.show_image(i, 2, 2) }
     for clip in 0..std.num.min(p.clips.len().to_u32(), 3) {
         let c = p.clips[clip]
         for i in 0..3 {

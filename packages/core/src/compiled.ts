@@ -30,24 +30,27 @@ const dist = slashes(fileURLToPath(new URL('../dist/', import.meta.url)))
 export const runtime = (build: string) => ({ css: `${dist}compiled/css.js`, page: `${dist}compiled/page.js`, films: `${dist}compiled/films.js`, worker: `${dist}compiled/${workerOf(build)}.js`, wasm: `${dist}compiled/${build.replace(/^clock.*/, 'clock')}.wasm` })
 
 /** The same for programs of .riv files: `acts-` or `reel-`, for files with state machines or without, and what draws them. */
-export const rivRuntime = (build: string) => ({ page: `${dist}riv/page.js`, gate: `${dist}riv/gate.js`, worker: build.endsWith(SHEET) ? `${dist}riv/canvas.js` : /^acts/.test(build) ? `${dist}riv/acts.js` : `${dist}compiled/raster.js`, wasm: `${dist}riv/${build}.wasm` })
+export const rivRuntime = (build: string) => ({ page: `${dist}riv/page.js`, gate: `${dist}riv/gate.js`, worker: build.endsWith(SHEET) ? `${dist}riv/canvas.js` : `${dist}${/^acts/.test(build) ? 'riv/acts' : 'compiled/raster'}${SHAPES[build.split('-')[1]!]?.includes('IMAGES') ? '-images' : ''}.js`, wasm: `${dist}riv/${build}.wasm` })
 /** With everything, for development. */
-export const RIV_FULL = 'acts-all'
+export const RIV_FULL = 'acts-full'
 
 /** One player for some programs. Canvas is for those that ask for it: which of the two is less work depends on the file and on its size in the page. */
 export function rivPlayer(all: Riv[], wanted: (string | undefined)[]) {
   const facts = all.map(({ program }) => program!.facts)
-  const notes = facts.map((it, i) => (wanted[i] === 'canvas' ? canvasProblem(it) : undefined))
+  const notes = facts.map((it, i) => (wanted[i] === 'canvas' ? sheetProblem(it) : undefined))
   const parts = facts.flatMap(partsOf)
   const drawn = wanted.every((it) => it === 'canvas') && !notes.some(Boolean)
   const shape = drawn ? SHEET : Object.keys(SHAPES).find((name) => parts.every((part) => SHAPES[name]!.includes(part)))
   return { build: `${all.some(({ acts }) => acts) ? 'acts' : 'reel'}-${shape}`, notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' && !drawn ? 'another animation needs the rasterizer' : undefined)) }
 }
 
+/** Why the browser does not draw a program. */
+const sheetProblem = (facts: Film['facts']) => (facts.image || facts.mesh ? 'it has images' : canvasProblem(facts))
+
 /** Whether such a player can take a program that it was not chosen for. */
 export function rivPlays(build: string, { acts, program }: Riv) {
   const [kind, name] = build.split('-') as [string, string]
-  return (!acts || kind === 'acts') && (name === SHEET ? !canvasProblem(program!.facts) : partsOf(program!.facts).every((part) => SHAPES[name]!.includes(part)))
+  return (!acts || kind === 'acts') && (name === SHEET ? !sheetProblem(program!.facts) : partsOf(program!.facts).every((part) => SHAPES[name]!.includes(part)))
 }
 
 let version: string | undefined

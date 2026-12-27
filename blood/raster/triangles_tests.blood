@@ -1,0 +1,74 @@
+namespace raster
+
+/// Triangles of an image that is as large as `size`, each with three corners and where these are in it, from 0 to 1.
+priv fn add_mesh(mut l: dlist.List, triangles: [[f32; 12]], alpha: f32) {
+    let path = geom.Path.new()
+    let at = l.nums.len().to_u32()
+    let (seen, taken) = (0.0f32, 0.0f32)
+    for t in triangles {
+        let (p, q, s) = (geom.vec2(t[0], t[1]), geom.vec2(t[2], t[3]), geom.vec2(t[4], t[5]))
+        path.append(polygon([p.x, p.y, q.x, q.y, s.x, s.y]), geom.IDENTITY)
+        let from = geom.Mat { a: q.x - p.x, b: q.y - p.y, c: s.x - p.x, d: s.y - p.y, tx: p.x, ty: p.y }
+        let to = geom.Mat { a: t[8] - t[6], b: t[9] - t[7], c: t[10] - t[6], d: t[11] - t[7], tx: t[6], ty: t[7] }
+        let m = to.mul(from.invert() ?? geom.IDENTITY)
+        for x in [p.x, p.y, q.x, q.y, s.x, s.y, m.a, m.b, m.c, m.d, m.tx, m.ty] { l.nums.push(x) }
+        seen += from.det().abs()
+        taken += to.det().abs()
+    }
+    add_fill(mut l, path, .Mesh { image: 7, nums: dlist.Span { at, len: l.nums.len().to_u32() - at }, per: taken / seen, alpha }, .Normal)
+}
+
+/// A square of two triangles that shows all of the image.
+priv fn square(side: f32) -> [[f32; 12]; 2] {
+    [[0.0, 0.0, side, 0.0, 0.0, side, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0], [side, 0.0, side, side, 0.0, side, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0]]
+}
+
+priv fn noise(n: u64, seed: u64) -> Vec<u8> {
+    let t = std.tape.fresh(seed)
+    let out: Vec<u8> = []
+    for i in 0..n * 4 { out.push(if i % 4 == 3 { 255 } else { t.pick(256).to_u8() }) }
+    out
+}
+
+test "an image on two triangles is the image" (seed: u64) {
+    let rgba = noise(256, seed)
+    let (a, b) = (new_list(16, 16), new_list(16, 16))
+    add_image(mut a, geom.IDENTITY, 16.0, 16.0, 1.0)
+    add_mesh(mut b, square(16.0), 1.0)
+    let (x, y) = (render_image(a, 16, 16, rgba), render_image(b, 16, 16, rgba))
+    for i in 0..x.len() { assert (x[i].to_i32() - y[i].to_i32()).abs() < 3 }
+}
+
+test "nothing shows where triangles meet, even if they are half transparent" {
+    let white = Vec.filled<u8>(64, 255)
+    let l = new_list(20, 20)
+    // Eight around a point, whose edges run at all angles.
+    let all: Vec<[f32; 12]> = []
+    let rim = [2.0f32, 2.0, 9.3, 1.0, 18.0, 2.0, 19.0, 8.7, 18.0, 18.0, 11.1, 19.0, 2.0, 18.0, 1.0, 10.6]
+    for i in 0..8u64 { let n = (i + 1) % 8; all.push([9.7, 10.4, rim[i * 2], rim[i * 2 + 1], rim[n * 2], rim[n * 2 + 1], 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]) }
+    add_mesh(mut l, all, 0.5)
+    let px = render_image(l, 4, 4, white)
+    for y in 3u64..17 { for x in 3u64..17 { assert pixel(px, l, x, y) == 0x80FF_FFFF } }
+}
+
+test "the edge of triangles is smooth, and what lies over others hides them" {
+    let l = new_list(4, 4)
+    // The second goes the other way around and covers all but the first column and a half.
+    let under = square(4.0)
+    add_mesh(mut l, [under[0], under[1], [1.5, 4.0, 4.0, -8.0, 4.0, 4.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]], 1.0)
+    let px = render_image(l, 2, 1, [255, 0, 0, 255, 0, 0, 255, 255])
+    assert pixel(px, l, 0, 3) == 0xFF00_00FF
+    assert pixel(px, l, 3, 3) == 0xFFFF_0000
+}
+
+test "triangles that are nowhere, or whose image is not there, draw nothing" {
+    let l = new_list(8, 8)
+    let nan = 0.0f32 / 0.0
+    add_mesh(mut l, [[nan, 0.0, 8.0, 0.0, 0.0, 8.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]], 1.0)
+    add_mesh(mut l, [[1.0e30, 0.0, 8.0, -1.0e30, 0.0, 8.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]], 1.0)
+    let _ = render_image(l, 2, 2, noise(4, 1))
+    let m = new_list(8, 8)
+    add_mesh(mut m, square(8.0), 1.0)
+    let px = render_once(m)
+    for x in px { assert x == 0 }
+}

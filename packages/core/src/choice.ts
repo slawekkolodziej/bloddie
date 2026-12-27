@@ -95,7 +95,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
   let shrinking: ReturnType<typeof shrinker> | undefined
   const images = () => (shrinking ??= shrinker(options.images ?? QUALITY, host()))
   /** What everything else starts from. */
-  const slimmed = kept(async (file, source) => isRivFile(file) ? { source, sizes: { before: 0, after: 0 } } : during(`making the images in ${name(file)} smaller`, images().slim(source)).catch(() => ({ source, sizes: { before: 0, after: 0 } })))
+  const slimmed = kept(async (file, source) => during(`making the images in ${name(file)} smaller`, images().slim(source)).catch(() => ({ source, sizes: { before: 0, after: 0 } })))
   /** Starts with the images of a file, which other threads can do while this one is busy. */
   const ahead = (file: string) => void slimmed(file)
   const load = (file: string) => loader(file, images().shrink)

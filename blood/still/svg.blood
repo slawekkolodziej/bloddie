@@ -286,6 +286,7 @@ priv fn shape(mut s: Writer, l: dlist.List, path: dlist.PathRef, rule: dlist.Fil
             look = " $kind=\"url(#$id)\""
         }
         .Stencil { .. } => fail Unfit { reason: "it has text in a font" }
+        .Mesh { .. } => fail Unfit { reason: "it has an image that bends" }
     }
     look.push(attribute("$kind-opacity", alpha))
     if s.pen is .Some(p) { look = " fill=\"none\"$look${pen(l.nums.view_of()[p.at..p.at + p.len])}" } else if rule == .EvenOdd { look.push(" fill-rule=\"evenodd\"") }

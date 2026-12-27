@@ -33,6 +33,22 @@ pub fn tn_why(data: [u8], mut out: [u8]) -> i32 {
     for i in 0..n { out[i] = bytes[i] }
     n.to_i32()
 }
+
+/// Which images its program shows, and where in the file they are: a number, a place and a length for each. Answers how many there are.
+@export("tn_album")
+pub fn tn_album(h: u64, data: [u8], mut out: [u32]) -> i32 {
+    with_stage(h) { mut s =>
+        let used = prog.images_of(s.program)
+        if used.is_empty() { return 0 }
+        let f = rive.read(data) catch { _ => return BAD_ARGUMENT }
+        for k in 0..used.len() {
+            if used[k].to_u64() >= f.assets.len() { return BAD_ARGUMENT }
+            let a = f.assets[used[k]]
+            if k * 3 + 2 < out.len() { out[k * 3] = used[k]; out[k * 3 + 1] = a.at; out[k * 3 + 2] = a.len }
+        }
+        used.len().to_i32()
+    }
+}
 END
 fi
 sed -i.old "s/^pub const BUILT: u32 = .*/pub const BUILT: u32 = $built/" "$tmp/blood/dlist/dlist.blood"

@@ -1,0 +1,138 @@
+/// Images on triangles, whose corners go where they like. The path around all of them has the coverage, so that nothing shows
+/// where two of them meet.
+namespace raster
+
+/// Numbers that each has in `List.nums`.
+priv const PER_TRIANGLE: u64 = 12
+
+/// The level for so much of an image in a pixel. All triangles have the same, or one could see where they meet.
+@overflow(wrap)
+priv fn level_for(b: Bitmap, per: f32) -> u64 {
+    let full = b.levels[0]
+    let (shrink, level) = ((per * full.w.to_f32() * full.h.to_f32()).max(0.0).sqrt(), 0u64)
+    while shrink >= 2.0 && (full.w | full.h) >> level.to_u32() > 1 { shrink *= 0.5; level += 1 }
+    level
+}
+
+/// Has the level that is drawn ready.
+@inline(never)
+priv fn mark_mesh(mut images: Images, image: u32, per: f32) {
+    let .Some(i) = find_image(images, image) else { return }
+    if images.list[i].is_empty() { return }
+    let level = level_for(images.list[i], per)
+    while images.list[i].levels.len() <= level { add_level(mut images.list[i]) }
+}
+
+priv fn mix_mesh(h: u64, l: dlist.List, image: u32, nums: dlist.Span, per: f32, alpha: f32) -> u64 {
+    let x = mix(mix_f(h, per, alpha), image.to_u64())
+    for v in run_of(l.nums, nums) { x = mix_f(x, v, 0.0) }
+    x
+}
+
+/// Which pixels of a row a triangle touches, and of which it has the middle.
+@derive(Copy)
+priv struct Reached { from: u64, to: u64, first: u64, last: u64 }
+
+@overflow(wrap)
+priv fn reached(t: [f32], x: i32, y: i32, wide: u64) -> Reached {
+    let (top, bottom) = (y.to_f32(), y.to_f32() + 1.0)
+    let mid = top + 0.5
+    let (lo, hi, a, b) = (1.0e9f32, -1.0e9f32, 1.0e9f32, -1.0e9f32)
+    for k in 0u64..3 {
+        let n = if k == 2 { 0u64 } else { k + 1 }
+        let (p, q) = (geom.vec2(t[k * 2], t[k * 2 + 1]), geom.vec2(t[n * 2], t[n * 2 + 1]))
+        if p.y > q.y { let r = p; p = q; q = r }
+        if q.y < top || p.y > bottom { continue }
+        if p.y == q.y { lo = lo.min(p.x.min(q.x)); hi = hi.max(p.x.max(q.x)); continue }
+        let slope = (q.x - p.x) / (q.y - p.y)
+        for at in [p.y.max(top), q.y.min(bottom)] { let x = p.x + slope * (at - p.y); lo = lo.min(x); hi = hi.max(x) }
+        if p.y <= mid && mid < q.y { let x = p.x + slope * (mid - p.y); a = a.min(x); b = b.max(x) }
+    }
+    let most = wide.to_f32()
+    let x = x.to_f32()
+    let at = Reached { from: (lo - x).floor().max(0.0).min(most).to_u64(), to: (hi - x).ceil().max(0.0).min(most).to_u64(), first: 0, last: 0 }
+    at.first = (a - x - 0.5).ceil().max(0.0).min(most).to_u64()
+    at.last = (b - x - 0.5).ceil().max(0.0).min(most).to_u64()
+    at
+}
+
+/// The pixels of a row, `n` of them, at the start of `row`. A pixel whose middle no triangle has takes the first one that touches
+/// it. After the pixels come those of one triangle, and then a byte for each: 1 if that is so, 2 if some triangle has its middle.
+@overflow(wrap)
+priv fn triangles_row(mut row: Vec<u8>, mut mid: Vec<u8>, b: Bitmap, level: u64, nums: [f32], alpha: u32, n: u64, x: i32, y: i32) {
+    fill_row(mut row.slice_mut(0, n * 4), 0)
+    for i in n * 8..n * 9 { row[i] = 0 }
+    let size = geom.Mat.scaling(b.levels[level].w.to_f32(), b.levels[level].h.to_f32())
+    for i in 0..nums.len / PER_TRIANGLE {
+        let t = nums[i * PER_TRIANGLE..(i + 1) * PER_TRIANGLE]
+        let at = y.to_f32()
+        if t[1].max(t[3]).max(t[5]) <= at || t[1].min(t[3]).min(t[5]) >= at + 1.0 { continue }
+        let r = reached(t, x, y, n)
+        if r.from >= r.to { continue }
+        let inv = size.mul(geom.Mat { a: t[6], b: t[7], c: t[8], d: t[9], tx: t[10], ty: t[11] })
+        let one = n * 4
+        bitmap_row(mut row.slice_mut(one, one + (r.to - r.from) * 4), mut mid, b, level, inv, x + r.from.to_i32(), y)
+        if alpha != 255 { scale_row(mut row.slice_mut(one, one + (r.to - r.from) * 4), alpha) }
+        for k in r.from..r.to {
+            let has = k >= r.first && k < r.last
+            let was = row[n * 8 + k]
+            if !has && was != 0 { continue }
+            let color = std.bytes.load_u32_le(row, one + (k - r.from) * 4)
+            if was == 2 { color += mul_px(std.bytes.load_u32_le(row, k * 4), 255 - (color >> 24u32)) }
+            std.bytes.store_u32_le(mut row.items, k * 4, color)
+            row[n * 8 + k] = if has { 2 } else { 1 }
+        }
+    }
+}
+
+/// Pixels that the triangles touch, those that several of them do counted for each.
+@overflow(wrap)
+priv fn area_of_triangles(nums: [f32], area: Area) -> u64 {
+    let all: u64 = 0
+    for i in 0..nums.len / PER_TRIANGLE {
+        let t = nums[i * PER_TRIANGLE..(i + 1) * PER_TRIANGLE]
+        let r = geom.NOWHERE.include(geom.vec2(t[0], t[1])).include(geom.vec2(t[2], t[3])).include(geom.vec2(t[4], t[5]))
+        all += area_pixels(area_intersect(area_around(r), area)) + area_height(area) / 8 + 20
+    }
+    all
+}
+
+/// Fills a path with the image on its triangles.
+@inline(never)
+@overflow(wrap)
+priv fn fill_mesh(
+    mut s: Scratch, images: Images, list: dlist.List, at: dlist.PathRef, image: u32, nums: dlist.Span, per: f32, alpha: f32, blend: dlist.Blend,
+    clip: Clip, mut dst: [u8], home: Area, mut touched: Area,
+) {
+    let area = clip.area
+    let .Some(image) = find_image(images, image) else { return }
+    if area_is_empty(area) || images.list[image].is_empty() { return }
+    let nums = run_of(list.nums, nums)
+    if !reserve_work(mut s, area_of_triangles(nums, area) * 2 + area_pixels(area) * if blend is .Normal { 1 } else { 5 }, 0) { return }
+    touched = area_union(touched, area)
+    let level = std.num.min(level_for(images.list[image], per), images.list[image].levels.len() - 1)
+    let alpha = unit_byte(alpha)
+    start_scan(mut s.scan, list.path, at, area)
+    grow_bytes(mut s.row, area_width(area) * 9)
+    let view = view_of(home)
+    for k in s.scan.edges.top..s.scan.edges.bottom {
+        scan_row(mut s.scan, k, false)
+        let n = s.scan.count
+        if n == 0 { continue }
+        let y = area.y0 + k.to_i32()
+        let (first, end) = (s.scan.spans[0].from, s.scan.spans[n - 1].to)
+        let x = area.x0 + first.to_i32()
+        triangles_row(mut s.row, mut s.fx.line, images.list[image], level, nums, alpha, end - first, x, y)
+        let line = offset_in(view, area.x0, y)
+        for i in 0..n {
+            let p = s.scan.spans[i]
+            let row = s.row.slice_mut((p.from - first) * 4, (p.to - first) * 4)
+            scale_row(mut row, p.cov)
+            if clip.mask != NO_MASK {
+                let from = mask_at(clip, area.x0 + p.from.to_i32(), y)
+                mask_row(mut row, s.masks.view_of()[from..from + p.to - p.from])
+            }
+            blend_row(blend, mut dst[line + p.from * 4..line + p.to * 4], row)
+        }
+    }
+}

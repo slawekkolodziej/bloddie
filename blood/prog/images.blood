@@ -1,0 +1,71 @@
+/// Images, as they are or on triangles.
+namespace prog
+
+/// The size of an image, once it is there.
+priv fn Runner.size_of(r: Runner, i: u32) -> Option<geom.Vec2> {
+    if i.to_u64() >= r.sizes.len() || !(r.sizes[i].x > 0.0) { return .None }
+    .Some(r.sizes[i])
+}
+
+pub fn Runner.image(mut r: Runner, view: geom.Mat, v: [u32], mut out: dlist.List) {
+    let .Some(size) = r.size_of(v[0]) else { return }
+    let alpha = geom.min(r.f(v[4]), 1.0)
+    if !(alpha >= FAINT) { return }
+    let m = view.mul(r.mat(v[3])).mul(geom.Mat.scaling(v[1].to_f32() / size.x, v[2].to_f32() / size.y))
+    let from = mark(out)
+    for q in [geom.ORIGIN, geom.vec2(size.x, 0.0), size, geom.vec2(0.0, size.y)] { out.path.pts.push(m.apply(q)) }
+    let bounds = if r.plain { WHOLE } else { measure(out, from).intersect(r.shown()) }
+    rewind(mut out, from)
+    if !bounds.is_empty() { out.ops.push(.Image { image: v[0], mat: m, alpha, blend: mode_of(v[5]), bounds }) }
+}
+
+/// A path around every triangle, and for each of them the way from the screen to the image.
+pub fn Runner.mesh(mut r: Runner, view: geom.Mat, v: [u32], mut out: dlist.List) {
+    let alpha = geom.min(r.f(v[6]), 1.0)
+    if !(alpha >= FAINT) || r.size_of(v[3]) is .None { return }
+    if !geom.take(mut r.work.room, v.len) { return }
+    let m = view.mul(r.mat(v[2]))
+    let from = mark(out)
+    let nums = out.nums.len()
+    let (all, there) = (r.shapes[v[0]].path.pts.view_of(), r.shapes[v[1]].path.pts.view_of())
+    let count = std.num.min(all.len, there.len)
+    let (wide, high) = (geom.max(v[4].to_f32(), 1.0), geom.max(v[5].to_f32(), 1.0))
+    let (on_screen, in_image) = (0.0f32, 0.0f32)
+    let i: u64 = 8
+    while i + 2 < v.len {
+        let (a, b, c) = (v[i].to_u64(), v[i + 1].to_u64(), v[i + 2].to_u64())
+        i += 3
+        if a >= count || b >= count || c >= count { continue }
+        let (p, q, s) = (m.apply(all[a]), m.apply(all[b]), m.apply(all[c]))
+        let (e, f) = (q.sub(p), s.sub(p))
+        let size = e.cross(f)
+        if !(size.abs() > 1e-6 && size.abs() < FAR * FAR) { continue }
+        let (o, g, h) = (geom.vec2(there[a].x / wide, there[a].y / high), geom.vec2(there[b].x / wide, there[b].y / high), geom.vec2(there[c].x / wide, there[c].y / high))
+        let (g, h) = (g.sub(o), h.sub(o))
+        // From the screen to the edges as units, and on from there.
+        let (k, x, y) = (1.0 / size, f, e)
+        let to = geom.Mat { a: (g.x * x.y - h.x * y.y) * k, b: (g.y * x.y - h.y * y.y) * k, c: (h.x * y.x - g.x * x.x) * k, d: (h.y * y.x - g.y * x.x) * k, tx: 0.0, ty: 0.0 }
+        let shift = to.apply(p)
+        // All of them go around the same way, or they would cut holes into each other.
+        out.path.move_to(p)
+        if size > 0.0 { out.path.line_to(q); out.path.line_to(s) } else { out.path.line_to(s); out.path.line_to(q) }
+        out.path.close()
+        for x in [p.x, p.y, q.x, q.y, s.x, s.y, to.a, to.b, to.c, to.d, o.x - shift.x, o.y - shift.y] { out.nums.push(x) }
+        on_screen += size.abs()
+        in_image += g.cross(h).abs()
+    }
+    let bounds = measure(out, from).intersect(r.shown())
+    if bounds.is_empty() { rewind(mut out, from); out.nums.truncate(nums); return }
+    let paint = out.add_paint(.Mesh { image: v[3], nums: dlist.Span { at: nums.to_u32(), len: (out.nums.len() - nums).to_u32() }, per: in_image / on_screen, alpha })
+    out.ops.push(.Fill { path: since(out, from), rule: .NonZero, paint, blend: mode_of(v[7]), bounds })
+}
+
+/// The images that a program shows, by their numbers in the file.
+pub fn images_of(p: Program) -> Vec<u32> {
+    let all: Vec<u32> = []
+    for at in find(p, IMAGE) { all.push(p.code[at + 1]) }
+    for at in find(p, MESH) { all.push(p.code[at + 4]) }
+    all.sort()
+    all.dedup()
+    all
+}

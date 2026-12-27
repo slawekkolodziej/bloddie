@@ -6,7 +6,7 @@ priv const MOST_TARGETS: u64 = 1000
 
 /// The shapes of an artboard, and what shows other artboards, from the bottom to the top.
 priv fn painted(mut w: Work, f: File, a: Board, l: Level) -> Vec<u32> fails { Unfit } {
-    let all = nodes_of(f, l) { n => n.class is .Shape | .Inner }
+    let all = nodes_of(f, l) { n => n.class is .Shape | .Inner | .Picture }
     let targets = targets_of(w, f, a, l)?
     if targets.is_empty() { let out = all.clone(); out.reverse(); return out }
     // For each target the shapes that go there, in the order of the file.

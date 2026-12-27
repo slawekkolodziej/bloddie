@@ -32,6 +32,10 @@ pub enum Paint {
     /// One color through the host's 8-bit picture number `image`: a glyph. `inv` maps device space to
     /// its pixels, and there is nothing outside of it.
     Stencil { image: u32, inv: geom.Mat, color: Color }
+    /// The host's image on triangles, each of which draws over those before it, for a path that goes around all of them. For
+    /// each, `nums` has its corners in device space and the matrix from there to the image, 0 to 1 across and down. `per`: how much of
+    /// the image a pixel covers.
+    Mesh { image: u32, nums: Span, per: f32, alpha: f32 }
 }
 
 /// The first sixteen are the Lottie `bm` values in order. The rest only appear on mask layers.
@@ -227,6 +231,8 @@ pub const PIXELS: u32 = 1 << 22
 pub const BACKDROP: u32 = 1 << 23
 /// Colors that slots and themes change, in blood/tiny.
 pub const SLOTS: u32 = 1 << 24
+/// Images on triangles, which only .riv files have. scripts/build-wasm.sh leaves it out of the engine.
+pub const MESH: u32 = 1 << 25
 
 /// Whether a part is in this build, for what every engine has.
 @inline pub fn built(part: u32) -> bool { BUILT & part != 0 }

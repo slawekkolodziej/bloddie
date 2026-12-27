@@ -222,6 +222,7 @@ priv fn colored(mut l: dlist.List, paint: u32, kind: dlist.Recolor, v: [f32]) ->
         .Linear { inv, stops, alpha } => .Linear { inv, stops: ramp_into(mut l, stops, kind, v), alpha }
         .Radial { inv, stops, alpha, focal } => .Radial { inv, stops: ramp_into(mut l, stops, kind, v), alpha, focal }
         .Stencil { image, inv, color } => .Stencil { image, inv, color: turned_into(kind, v, color) }
+        it => it
     }
     l.add_paint(new)
 }

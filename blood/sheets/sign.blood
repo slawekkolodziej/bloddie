@@ -189,6 +189,7 @@ priv fn sign(l: dlist.List, run: Run) -> Sign {
                     .Linear { inv, stops, alpha: a } => { alpha = a; s.hash = mixed(s.hash, 4); sign_ramp(mut s, l, inv, stops) }
                     .Radial { inv, stops, alpha: a, focal } => { alpha = a; s.hash = mixed(s.hash, 5); s.same.push(focal); sign_ramp(mut s, l, inv, stops) }
                     .Stencil { .. } => s.problem = "it has text in a font"
+                    .Mesh { .. } => s.problem = "it has an image that bends"
                 }
                 sign_draw(mut s, alpha, blend, depth)
             }

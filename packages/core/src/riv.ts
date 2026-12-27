@@ -1,6 +1,6 @@
 /** What a .riv file can become: a picture, elements that CSS moves, a file for packages/tiny, or a program for packages/rive. The counterpart of `convertHere`, which knows Lottie files. */
 import { createHash } from 'node:crypto'
-import type { ConvertOptions, Converted, Film } from './convert.ts'
+import { closed, type ConvertOptions, type Converted, type Film } from './convert.ts'
 
 /** Those of blood/rive_compile. */
 interface Exports {
@@ -19,11 +19,23 @@ interface Exports {
 
 const problems: Record<string, string> = { '-2': 'it is not a .riv file', '-4': 'it is too large', '-7': 'it uses a newer version of the .riv format' }
 
-/** What is in a file besides its streams, behind a line that says how often it has what. */
-function filmIn(all: Uint8Array, more: object): Film {
+/** A film or a program behind a line that says how often it has what, and with `@` which images. A film has them behind its streams, and is said from when on it needs each; for a program it is where they are in `source`. */
+function filmIn(all: Uint8Array, more: object, source?: Uint8Array): Film {
   const start = all.indexOf(10) + 1
-  const facts = Object.fromEntries(new TextDecoder().decode(all.subarray(0, start)).trim().split(' ').map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])]))
-  return { data: Buffer.concat([all.subarray(start), Buffer.from(Object.keys(more).length ? JSON.stringify(more) : '')]), facts }
+  const facts = new TextDecoder().decode(all.subarray(0, start)).trim().split(' ').map((fact) => fact.split('=') as [string, string])
+  const named = facts.filter(([name]) => name[0] === '@').map(([name, it]) => [Number(name.slice(1)), it] as const)
+  const film = Buffer.from(all.subarray(start))
+  const [words, ...lengths] = Array.from({ length: 5 }, (_, i) => film.readUInt32LE(i * 4)) as [number, ...number[]]
+  const end = lengths.reduce((sum, n) => sum + n, 40 + words * 4)
+  const images: Uint8Array[] = []
+  let at = end
+  if (source) for (const [index, it] of named) images[index] = source.subarray(parseInt(it), parseInt(it) + Number(it.split('+')[1]))
+  else for (let i = 0; i < words; i++) images.push(film.subarray(at, (at += film.readUInt32LE(40 + i * 4))))
+  const streams = Buffer.from(film.subarray(0, end))
+  if (!source && words) streams.fill(0, 40, 40 + words * 4)
+  // Nobody knows what somebody does to a program, so it waits for all of them.
+  const data = closed(streams, { ...(source && end < film.length && JSON.parse(film.toString('utf8', end))), ...more }, images, named.map(([index, it]) => [index, source ? 0 : Number(it)]))
+  return { data, facts: Object.fromEntries(facts.filter(([name]) => name[0] !== '@').map(([name, it]) => [name, Number(it)])) }
 }
 
 export function convertRiv(source: Uint8Array, { still: moment, elements: segment, film: wanted, machine }: ConvertOptions, module: WebAssembly.Module): Converted {
@@ -88,7 +100,7 @@ export function convertRiv(source: Uint8Array, { still: moment, elements: segmen
       else it.film = filmIn(output(), settings)
     } else it.filmProblem = 'a state machine controls it'
     if (x.rc_program(h) < 0) it.riv!.problem = text()
-    else it.riv!.program = filmIn(output(), acts ? {} : settings)
+    else it.riv!.program = filmIn(output(), acts ? {} : settings, source)
   }
   return it
 }

@@ -1,9 +1,11 @@
+import { crc32, deflateSync } from 'node:zlib'
+
 /** Writes .riv files for tests, by https://rive.app/docs/runtimes/advanced-topic/format: ours, and only what each test is about. */
 
 /** A float, which JavaScript would not tell from a whole number. */
 const f = (value: number) => ({ float: value })
 const argb = (value: number) => ({ color: value })
-type Value = number | string | { float: number } | { color: number }
+type Value = number | string | Buffer | { float: number } | { color: number }
 
 function riv(objects: [type: number, properties?: Record<number, Value>][]) {
   const out: number[] = [...Buffer.from('RIVE')]
@@ -18,9 +20,10 @@ function riv(objects: [type: number, properties?: Record<number, Value>][]) {
     for (const [key, value] of Object.entries(properties)) {
       whole(Number(key))
       if (typeof value === 'number') whole(value)
-      else if (typeof value === 'string') {
-        whole(Buffer.byteLength(value))
-        word(Buffer.from(value))
+      else if (typeof value === 'string' || Buffer.isBuffer(value)) {
+        const bytes = Buffer.from(value as string)
+        whole(bytes.length)
+        word(bytes)
       } else {
         const four = Buffer.alloc(4)
         if ('float' in value) four.writeFloatLE(value.float)
@@ -73,3 +76,39 @@ export const gate = () => opens(Sound)
 export const inside = () => riv([[23], [Artboard, { [NAME]: 'Around', [WIDTH]: f(200), [HEIGHT]: f(200) }], [Inner, { [UP]: 0, 197: 1 }], [InnerMachine, { [UP]: 1, 198: 0 }], ...opening(Event).slice(1)])
 /** With text, which nothing here can draw yet. */
 export const words = () => riv([...square(120, red), [Text, { [UP]: 0 }], ...slides])
+
+/** A PNG of 100 by 100 in one color, but for a line of noise at its edge, so that it is worth making smaller. */
+function png([r, g, b]: number[]) {
+  const rows = Buffer.alloc(100 * 301)
+  for (let y = 0; y < 100; y++) for (let x = 0; x < 100; x++) rows.set(x ? [r!, g!, b!] : [y * 2, (y * 37) % 256, (y * 101) % 256], y * 301 + 1 + x * 3)
+  const chunk = (type: string, data: Buffer) => {
+    const all = Buffer.concat([Buffer.alloc(4), Buffer.from(type), data, Buffer.alloc(4)])
+    all.writeUInt32BE(data.length)
+    all.writeUInt32BE(crc32(all.subarray(4, -4)), all.length - 4)
+    return all
+  }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk('IHDR', Buffer.from([0, 0, 0, 100, 0, 0, 0, 100, 8, 2, 0, 0, 0])), chunk('IDAT', deflateSync(rows, { level: 0 })), chunk('IEND', Buffer.alloc(0))])
+}
+const Asset = 105, Contents = 106, Picture = 100, Mesh = 109, Corner = 108, OPACITY = 18
+/** A red image of 160 by 160, which is object 1 of the board. */
+const hung = (): Parameters<typeof riv>[0] => [
+  [23], [Asset, { 204: 1 }], [Contents, { 212: png(RED) }], [Artboard, { [NAME]: 'Board', [WIDTH]: f(200), [HEIGHT]: f(200) }],
+  [Picture, { [UP]: 0, 206: 0, [X]: f(100), [Y]: f(100), 16: f(1.6), 17: f(1.6) }],
+]
+/** Slides there and back. */
+export const photo = () => riv([...hung(), ...slides])
+/** The same on two triangles, whose corner at the lower right is missing. */
+export const bent = () => riv([
+  ...hung(), [Mesh, { [UP]: 1, 223: Buffer.from([0, 1, 2, 2, 1, 3]) }],
+  ...[[-50, -50, 0, 0], [50, -50, 1, 0], [-50, 50, 0, 1], [20, 20, 1, 1]].map(([x, y, u, v]): [number, Record<number, Value>] => [Corner, { [UP]: 2, 24: f(x!), 25: f(y!), 215: f(u!), 216: f(v!) }]),
+  ...slides,
+])
+/** An image over a green square, which a click on it takes away. */
+export const curtain = () => riv([
+  ...hung(), ...square(160, green).slice(2).map(([type, all]): [number, Record<number, Value>] => [type, { ...all, [UP]: all![UP] ? (all![UP] as number) + 1 : 0 }]),
+  ...[1, 0].flatMap((to): Parameters<typeof riv>[0] => [[Animation, { 55: to ? 'Closed' : 'Open', 56: 60, 57: 1 }], [Object_, { 51: 1 }], [Property, { 53: OPACITY }], [Number_, { 67: 0, 68: 1, 70: f(to) }]]),
+  [Machine, { 55: 'Curtain' }], [Bool, { 138: 'open', 141: 0 }],
+  [Layer], [Any], [Exit], [Entry], [Link, { 151: 3 }],
+  [Plays, { 149: 0 }], [Link, { 151: 4 }], [IfBool, { 155: 0, 156: 0 }], [Plays, { 149: 1 }],
+  [Listener, { 224: 2, 225: 2 }], [SetsBool, { 227: 0, 228: 2 }],
+])

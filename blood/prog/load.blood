@@ -104,7 +104,8 @@ priv fn head(data: [u8], i: u64) -> f32 { f32.from_bits(std.bytes.load_u32_le(da
 
 pub fn load(data: [u8]) -> Option<Program> {
     if data.len < HEAD { return .None }
-    let r = Reader { at: [HEAD; 4], end: [HEAD; 4], word: 0, words: size_at(data, 2) / 4, bad: false, grid: 1.0, p: Program.new() }
+    let start = HEAD + size_at(data, 0) * 4
+    let r = Reader { at: [start; 4], end: [start; 4], word: 0, words: size_at(data, 2) / 4, bad: false, grid: 1.0, p: Program.new() }
     for i in 0..4u64 {
         if i > 0 { r.at[i] = r.end[i - 1] }
         r.end[i] = r.at[i] + size_at(data, i + 1)

@@ -35,8 +35,10 @@ priv fn say(text: str) needs { std.sys.Stdio } fails { Failure } {
     try { std.sys.Stdio.write_out(text)? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }
 }
 
+priv fn bytes_of(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Failure } { try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => fail Failure { message: "$path: cannot read" } } }
+
 priv fn open(path: str) -> rive.File needs { std.sys.Fs } fails { Failure } {
-    let data = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => fail Failure { message: "$path: cannot read" } }
+    let data = bytes_of(path)?
     let f = try { rive.read(data)? } catch {
         rive.Error.NotRive => fail Failure { message: "$path: no Rive file" },
         rive.Error.Newer => fail Failure { message: "$path: newer" },
@@ -83,7 +85,7 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } f
         }
         return
     }
-    if command == "act" && argv.len() == 6 { return act(open(argv[1])?, argv[2], argv[3], number(argv[4])?, number(argv[5])?)? }
+    if command == "act" && argv.len() == 6 { return act(open(argv[1])?, bytes_of(argv[1])?, argv[2], argv[3], number(argv[4])?, number(argv[5])?)? }
     if command == "hot" { return hot(open(argv[1])?)? }
     if command == "table" && argv.len() == 3 {
         let (p, t) = answering(open(argv[1])?)?
@@ -101,8 +103,9 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } f
     if argv.len() < 4 { fail Failure { message: USAGE.clone() } }
     let f = open(argv[1])?
     let p = if argv[3] == "machine" { begun(f, command == "parts")? } else { made(f, number(argv[2])?, number(argv[3])?, command == "film")? }
+    let album = rive_compile.album_of(p, f, bytes_of(argv[1])?)
     if command == "film" && argv.len() == 5 {
-        let file = std.slice.to_vec(cut(try { rive_compile.film_of(p)? } catch { rive_compile.Unfit { reason } => fail Failure { message: reason } }))
+        let file = std.slice.to_vec(cut(try { rive_compile.film_of(p, album)? } catch { rive_compile.Unfit { reason } => fail Failure { message: reason } }))
         try { std.sys.Fs.write(argv[4], file)? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }
         return
     }
@@ -114,14 +117,14 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } f
         try { std.sys.Fs.write(argv[4], prog.write(p))? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }
         return
     }
-    if command == "still" { return say(try { rive_compile.still_of(p, p.clips[0].start)? } catch { rive_compile.Unfit { reason } => fail Failure { message: reason } })? }
+    if command == "still" { return say(try { rive_compile.still_of(p, album, p.clips[0].start)? } catch { rive_compile.Unfit { reason } => fail Failure { message: reason } })? }
     if command == "parts" { return say(rive_compile.parts_of(p))? }
     if command == "facts" { return say(rive_compile.facts_of(p, p))? }
     if command == "pace" && argv.len() == 5 { return say(pace(p, number(argv[4])?))? }
-    if command == "css" { return say(try { rive_compile.css_of(p, "r", p.clips[0].start, p.clips[0].end)? } catch { rive_compile.Unfit { reason } => fail Failure { message: reason } })? }
+    if command == "css" { return say(try { rive_compile.css_of(p, album, "r", p.clips[0].start, p.clips[0].end)? } catch { rive_compile.Unfit { reason } => fail Failure { message: reason } })? }
     if command == "list" { return say(prog.show(p))? }
-    if command == "sheet" && argv.len() == 6 { return sheet(p, argv[4], number(argv[5])?)? }
-    if command == "frames" && argv.len() == 8 { return frames(p, number(argv[4])?, argv[5], number(argv[6])?, number(argv[7])?)? }
+    if command == "sheet" && argv.len() == 6 { return sheet(p, f, bytes_of(argv[1])?, argv[4], number(argv[5])?)? }
+    if command == "frames" && argv.len() == 8 { return frames(p, f, bytes_of(argv[1])?, number(argv[4])?, argv[5], number(argv[6])?, number(argv[7])?)? }
     fail Failure { message: USAGE.clone() }
 }
 
@@ -189,9 +192,21 @@ priv fn draw(mut s: Screen, p: prog.Program, frame: f32, w: u32, h: u32) -> Vec<
 
 priv fn screen(p: prog.Program) -> Screen { Screen { r: prog.Runner.new(p), list: dlist.List.new(), renderer: raster.Renderer.new(), surface: raster.Surface.new() } }
 
+/// Gives it the images that a program shows, from the bytes of its file.
+priv fn furnish(mut s: Screen, p: prog.Program, f: rive.File, data: [u8]) {
+    for i in prog.images_of(p) {
+        if i.to_u64() >= f.assets.len() { continue }
+        let a = f.assets[i]
+        let image.Image { w, h, pixels } = image.decode(data[a.at.to_u64()..a.at.to_u64() + a.len.to_u64()], image.Caps.default()) catch { _ => continue }
+        s.surface.set_image(i, w, h, pixels)
+        s.r.show_image(i, w, h)
+    }
+}
+
 /// `OUT-0.png` and so on, evenly over the clip.
-priv fn frames(p: prog.Program, count: u32, out: str, w: u32, h: u32) needs { std.sys.Fs } fails { Failure } {
+priv fn frames(p: prog.Program, f: rive.File, data: [u8], count: u32, out: str, w: u32, h: u32) needs { std.sys.Fs } fails { Failure } {
     let s = screen(p)
+    furnish(mut s, p, f, data)
     let c = p.clips[0]
     for i in 0..count {
         let px = draw(mut s, p, c.start + (c.end - c.start) * (i.to_f32() + 0.31) / count.to_f32(), w, h)
@@ -204,10 +219,11 @@ priv fn save(out: str, w: u32, h: u32, move pixels: Vec<u8>) needs { std.sys.Fs 
     try { std.sys.Fs.write(out, png)? } catch { std.sys.IoError { .. } => fail Failure { message: "$out: cannot write" } }
 }
 
-priv fn sheet(p: prog.Program, out: str, side: u32) needs { std.sys.Fs } fails { Failure } {
+priv fn sheet(p: prog.Program, f: rive.File, data: [u8], out: str, side: u32) needs { std.sys.Fs } fails { Failure } {
     let k = side.to_f32() / geom.max(p.width, p.height)
     let (w, h) = (geom.max((p.width * k).round(), 1.0).to_u32(), geom.max((p.height * k).round(), 1.0).to_u32())
     let s = screen(p)
+    furnish(mut s, p, f, data)
     let c = p.clips[0]
     let (all_w, all_h) = (w * 4, h * 4)
     let all = std.Vec.zeroed_u8(all_w.to_u64() * all_h.to_u64() * 4)

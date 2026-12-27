@@ -12,6 +12,7 @@ priv const WHOLE: geom.Rect = geom.Rect { x0: -FAR, y0: -FAR, x1: FAR, y1: FAR }
 priv const ROOM: u64 = 8_000_000
 /// More dashes, or stops of a gradient, than any real file has.
 priv const MOST_PARTS: u64 = 1000
+pub const MOST_IMAGES: u64 = 10_000
 
 /// A path while the program runs. `stamp` is another one each time it changes. In a build for compilers a trim or dashes can
 /// wait for the line that they are for.
@@ -46,12 +47,14 @@ pub struct Runner {
     pub sheet: Sheet
     /// A machine does what is not for the picture.
     pub led: bool
+    /// How large the images are that are there, by their numbers.
+    pub sizes: Vec<geom.Vec2>
 }
 
 pub fn Runner.new(p: Program) -> Runner {
     let r = Runner {
         regs: p.regs.clone(), shapes: [], kept: [], joints: [], next: geom.Path.new(), work: geom.Scratch.new(), mats: [], dash: [], open: [], clips: []
-        paint: .Solid { color: dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }, plain: false, makers: Map.new(), code: [], seat: 0, shift: 0.0, sheet: Sheet.new(), led: false
+        paint: .Solid { color: dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }, plain: false, makers: Map.new(), code: [], seat: 0, shift: 0.0, sheet: Sheet.new(), led: false, sizes: []
     }
     for x in p.paths {
         let path = geom.Path.new()
@@ -59,6 +62,19 @@ pub fn Runner.new(p: Program) -> Runner {
         r.shapes.push(Shape { path, stamp: 1, trim: .None, dashes: [], shift: 0.0 })
     }
     r
+}
+
+/// As it was at first, with the images that it has.
+pub fn Runner.again(mut r: Runner, p: Program) {
+    let sizes = std.mem.take(mut r.sizes)
+    r = Runner.new(p)
+    r.sizes = move sizes
+}
+
+/// Image `i` is there, and so large.
+pub fn Runner.show_image(mut r: Runner, i: u32, w: u32, h: u32) {
+    while r.sizes.len() <= i.to_u64() && r.sizes.len() < MOST_IMAGES { r.sizes.push(geom.ORIGIN) }
+    if i.to_u64() < r.sizes.len() { r.sizes[i] = geom.vec2(w.to_f32(), h.to_f32()) }
 }
 
 /// Writes lists as `dlist.PLAIN` says.
@@ -138,6 +154,8 @@ pub fn Runner.run(mut r: Runner, p: Program, view: geom.Mat, width: u32, height:
                 let _ = r.clips.pop() ?? WHOLE
                 if r.open.pop() ?? false { if SHEET { r.sheet.words.push(NOTE_END) } else { out.ops.push(.PopClip) } }
             }
+            IMAGE => { if dlist.built(dlist.IMAGES) { r.image(view, v, mut out) } }
+            MESH => { if dlist.built(dlist.MESH) { r.mesh(view, v, mut out) } }
             SLIDE => if !r.led { r.slide(p, r.seat) }
             SKIP => { if r.regs[v[0]] == 0 { at = std.num.min(at + v[1].to_u64(), end) } }
             _ => {}
@@ -325,7 +343,7 @@ priv fn measure(l: dlist.List, m: Mark) -> geom.Rect {
     geom.Rect { x0: r.x0.floor(), y0: r.y0.floor(), x1: r.x1.ceil(), y1: r.y1.ceil() }
 }
 
-priv fn Runner.shown(r: Runner) -> geom.Rect { r.clips[r.clips.len() - 1] }
+pub fn Runner.shown(r: Runner) -> geom.Rect { r.clips[r.clips.len() - 1] }
 
 /// Fills what was added since `from`.
 priv fn Runner.put(mut r: Runner, from: Mark, m: geom.Mat, rule: dlist.FillRule, blend: u32, mut out: dlist.List) {

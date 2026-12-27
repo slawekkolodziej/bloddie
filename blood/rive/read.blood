@@ -116,7 +116,7 @@ pub fn read(data: [u8]) -> File fails { Error } {
         fresh: [], object: NONE, owner: .None, bytes: 0, manifest: false
     }
     if r.next(data) != VERSION { fail .Newer }
-    let _ = r.next(data)
+    r.file.feels = r.next(data) >= 5
     let _ = r.next(data)
     for i in 0..KINDS.len() * 16 { r.kinds[i] = ((KINDS[i / 16] >> (i % 16 * 2).to_u32()) & 3).to_u8() }
     let named: Vec<u32> = []
@@ -138,10 +138,17 @@ pub fn read(data: [u8]) -> File fails { Error } {
         count += 1
         if count > MOST_OBJECTS || r.file.nodes.len() > MOST_NODES { fail .Limits }
         if type == 642 { r.manifest = true }
+        // A file can say that this is something else than bytes, and then it is no length.
+        let len = if type == 106 && r.kinds[212] == 1 { r.of(212, 0).to_u64() } else { 0 }
         if type == 106 && r.manifest {
             r.manifest = false
-            let len = r.of(212, 0).to_u64()
             if len > 0 { r.file.marked = is_marked(data[r.bytes..r.bytes + len]) }
+        }
+        if is_asset(type) { r.file.assets.push(Asset { at: 0, len: 0, width: 0, height: 0 }) }
+        if len > 0 && !r.file.assets.is_empty() {
+            let last = r.file.assets.len() - 1
+            let (width, height) = size_of(data[r.bytes..r.bytes + len]) ?? (0, 0)
+            r.file.assets[last] = Asset { at: r.bytes.to_u32(), len: len.to_u32(), width, height }
         }
         r.take(data, type)
     }
@@ -180,6 +187,9 @@ priv fn number_at(data: [u8], mut at: u64) -> u32 {
     x
 }
 
+/// What images and others count among: all that can come along.
+priv fn is_asset(type: u32) -> bool { type is 105 | 141 | 406 | 529 | 649 | 970 | 971 | 1071 }
+
 /// Whether an object has a number in its artboard. One of an unknown type has: where that is not so, nothing with a number
 /// follows, as animations and machines come last.
 priv fn is_numbered(type: u32) -> bool { type >= 1152 || (NUMBERED[type / 32] >> (type % 32)) & 1 != 0 }
@@ -194,7 +204,7 @@ priv fn Reader.take(mut r: Reader, data: [u8], type: u32) {
     let b = count - 1
     if is_numbered(type) {
         if is_tag(type) { let (name, text) = (r.text(data, 4), r.text(data, if type == 131 { 248 } else { 246 })); let node = r.file.nodes.len().to_u32(); r.file.tags.push(Tag { node, name, value: r.of(match type { 127 => 243, 129 => 245, _ => 249 }, 0), text }) }
-        r.node(type, b)
+        r.node(data, type, b)
         r.file.boards[b].nodes.len += 1
         return
     }
@@ -368,7 +378,7 @@ priv fn Reader.lack(mut r: Reader, b: u64, what: u32) {
     if n == 0 || r.file.lacks[n - 1] != (b.to_u32(), what) { r.file.lacks.push((b.to_u32(), what)) }
 }
 
-priv fn Reader.node(mut r: Reader, type: u32, b: u64) {
+priv fn Reader.node(mut r: Reader, data: [u8], type: u32, b: u64) {
     let class = class_of(type)
     let at = r.file.vals.len().to_u32()
     let up = r.of(5, 0)
@@ -385,6 +395,16 @@ priv fn Reader.node(mut r: Reader, type: u32, b: u64) {
     for i in 0..r.keys.len() {
         if slot_of(class, r.keys[i]) is .Some(s) { r.file.vals[at + s.at] = r.values[i] } else if !is_harmless(r.keys[i]) { r.lack(b, PROPERTY + r.keys[i]) }
     }
+    if class != .Net { return }
+    let from = r.file.nets.len()
+    for i in 0..r.keys.len() {
+        if r.keys[i] != 223 || r.kinds[223] != 1 { continue }
+        let at = r.spots[i].to_u64()
+        let end = at + r.values[i].to_u64()
+        while at < end { r.file.nets.push(number_at(data[0..end], mut at)) }
+    }
+    r.file.vals[at + NET_AT] = from.to_u32()
+    r.file.vals[at + NET_LEN] = (r.file.nets.len() - from).to_u32()
 }
 
 priv fn class_index(c: Class) -> u64 { c.tag() }
@@ -402,10 +422,10 @@ priv fn fresh_of(class: Class) -> Vec<u32> {
 }
 
 /// Types that show nothing themselves: what applications ask about, sounds, parts of layouts that have an effect only with
-/// others that are not in this list, and accessibility.
+/// others that are not in this list, accessibility, and edges that an editor keeps in meshes (112), which Rive's own player does not know either.
 priv fn is_silent(type: u32) -> bool {
     match type {
-        9 | 10 | 11 | 127 | 128 | 129 | 130 | 131 | 163 | 167 | 407 | 420 | 426 | 428 | 432 | 433 | 437 | 441 | 442 | 444 | 449 | 501 | 548 | 565 | 566 | 586 | 587 | 592 | 599 | 613 | 616 | 653 | 668 => true
+        9 | 10 | 11 | 112 | 127 | 128 | 129 | 130 | 131 | 163 | 167 | 407 | 420 | 426 | 428 | 432 | 433 | 437 | 441 | 442 | 444 | 449 | 501 | 548 | 565 | 566 | 586 | 587 | 592 | 599 | 613 | 616 | 653 | 668 => true
         _ => false
     }
 }
@@ -415,6 +435,20 @@ priv fn is_harmless(key: u32) -> bool { key is 3 | 4 | 5 | 236 | 494 | 582 | 583
 
 /// Those that are not known yet are among what is missing already.
 priv fn is_curve(n: Node) -> bool { n.class is .Ease | .ValueEase | .Elastic || n.type == 972 }
+
+/// Leaves out keys that are later than one after them. Rive looks for keys by halves, and never comes to these.
+priv fn in_order(mut keys: Vec<Key>, s: Span) -> Span {
+    let (from, end) = (s.at.to_u64(), s.at.to_u64() + s.len.to_u64())
+    let (least, to) = (1.0e9f32, end)
+    for back in 1..=end - from {
+        let k = keys[end - back]
+        if k.t > least { continue }
+        least = k.t
+        to -= 1
+        keys[to] = k
+    }
+    Span { at: to.to_u32(), len: (end - to).to_u32() }
+}
 
 /// Finds the children of every node and the slots of every track.
 priv fn connect(mut f: File) {
@@ -450,6 +484,7 @@ priv fn connect(mut f: File) {
             let tracks = f.anims[a].tracks
             let lost: Set<u32> = Set.new()
             for t in tracks.at..tracks.at + tracks.len {
+                f.tracks[t].keys = in_order(mut f.keys, f.tracks[t].keys)
                 let x = f.tracks[t]
                 let last: f32 = 0.0
                 for k in x.keys.at..x.keys.at + x.keys.len {

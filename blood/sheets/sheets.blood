@@ -404,6 +404,7 @@ priv fn brighten(mut l: dlist.List, run: Run, by: f32, alone: bool) {
                     .Linear { inv, stops, alpha } => .Linear { inv, stops, alpha: alpha * by }
                     .Radial { inv, stops, alpha, focal } => .Radial { inv, stops, alpha: alpha * by, focal }
                     .Stencil { image, inv, color } => .Stencil { image, inv, color }
+                    it => it
                 }
                 if !alone { l.ops[i] = .Fill { path, rule, paint, blend: .Normal, bounds } }
             }

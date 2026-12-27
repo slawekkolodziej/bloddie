@@ -71,6 +71,7 @@ priv fn mix_paint(h: u64, l: dlist.List, paint: dlist.Paint) -> u64 {
         .Linear { inv, stops, alpha } if dlist.built(dlist.RAMPS) => (inv, stops, alpha, 2.0)
         .Radial { inv, stops, alpha, focal } if dlist.built(dlist.RAMPS) => (inv, stops, alpha, focal)
         .Stencil { image, inv, color } if dlist.built(dlist.TEXT) => return mix(mix(mix_mat(h, inv), image.to_u64()), pack_color(color, 1.0).to_u64())
+        .Mesh { image, nums, per, alpha } if dlist.built(dlist.MESH) => return mix_mesh(h, l, image, nums, per, alpha)
         _ => return h
     }
     let x = mix_f(mix_mat(h, inv), alpha, focal)
@@ -108,6 +109,7 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mu
                 h = mix_paint(mix_path(h, l, path, rule), l, l.paints[paint.to_u64()])
                 own = area_around(bounds)
                 mode = blend
+                if dlist.built(dlist.MESH) && l.paints[paint.to_u64()] is .Mesh { image, per, .. } { mark_mesh(mut images, image, per) }
             }
             .Image { image, mat, alpha, blend, bounds } => {
                 h = mix_f(mix(mix_mat(h, mat), image.to_u64()), alpha, 0.0)

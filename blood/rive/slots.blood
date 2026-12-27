@@ -78,6 +78,13 @@ pub const MUCH: u32 = 1
 pub const RATE: u32 = 2
 pub const PLAYS: u32 = 3
 pub const VALUE: u32 = 1
+// Images, whose origins are where those of paths are.
+pub const ASSET: u32 = 8
+// Where the triangles of a net begin in `File.nets`, and how many corners they have.
+pub const NET_AT: u32 = 0
+pub const NET_LEN: u32 = 1
+pub const VU: u32 = 2
+pub const VV: u32 = 3
 // Curves.
 pub const EASE: u32 = 0
 // Bones.
@@ -175,6 +182,17 @@ priv fn slot_of(class: Class, key: u32) -> Option<Slot> {
         (.Artboard, 8) => slot(BOARD_H, 0)
         (.Artboard, 11) => slot(BOARD_X, 0)
         (.Artboard, 12) => slot(BOARD_Y, 0)
+        (.Picture, 23) => slot(BLEND, 3)
+        (.Picture, 129) => slot(DRAW_FLAGS, 0)
+        (.Picture, 206) => slot(ASSET, NONE)
+        (.Picture, 380) => slot(ORIGIN_X, HALF)
+        (.Picture, 381) => slot(ORIGIN_Y, HALF)
+        // Not in any file, but `Reader.node` puts the triangles there.
+        (.Net, 223) => slot(NET_LEN, 0)
+        (.Knot, 24) => slot(VX, 0)
+        (.Knot, 25) => slot(VY, 0)
+        (.Knot, 215) => slot(VU, 0)
+        (.Knot, 216) => slot(VV, 0)
         (.Inner, 23) => slot(BLEND, 3)
         (.Inner, 129) => slot(DRAW_FLAGS, 0)
         (.Inner, 197) => slot(WHICH, NONE)
@@ -287,7 +305,7 @@ priv fn slot_of(class: Class, key: u32) -> Option<Slot> {
 @inline pub fn is_bone(c: Class) -> bool { c is .Bone | .RootBone }
 @inline pub fn is_paint(c: Class) -> bool { c is .Fill | .Stroke }
 /// Whether it has a place that its children share.
-@inline pub fn is_placed(c: Class) -> bool { is_path(c) || c is .Artboard | .Node | .Shape | .Solo | .RootBone | .Bone | .Inner }
+@inline pub fn is_placed(c: Class) -> bool { is_path(c) || c is .Artboard | .Node | .Shape | .Solo | .RootBone | .Bone | .Inner | .Picture }
 
 priv fn class_of(type: u32) -> Class {
     match type {
@@ -334,6 +352,9 @@ priv fn class_of(type: u32) -> Class {
         165 => .Follow
         81 => .Reach
         92 => .Inner
+        100 => .Picture
+        109 => .Net
+        108 | 111 => .Knot
         96 => .InnerClip
         98 => .InnerSlide
         95 => .InnerMachine

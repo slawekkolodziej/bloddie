@@ -2,6 +2,6 @@
 import type { Part } from '../tiny/parts.ts'
 
 const rich: Part[] = ['PIXELS', 'LINES', 'RAMPS', 'LAYERS', 'BACKDROP']
-export const SHAPES: Record<string, Part[]> = { shapes: ['PIXELS'], lines: ['PIXELS', 'LINES'], drawings: rich, all: [...rich, 'FX'] }
+export const SHAPES: Record<string, Part[]> = { shapes: ['PIXELS'], lines: ['PIXELS', 'LINES'], drawings: rich, all: [...rich, 'FX'], pictures: [...rich, 'IMAGES', 'MESH'], full: [...rich, 'IMAGES', 'MESH', 'FX'] }
 /** Instead of these, for a canvas that the browser draws. */
 export const SHEET = 'sheet'
