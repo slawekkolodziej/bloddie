@@ -6,13 +6,16 @@ import { sizes, type Measured } from '../scripts/measure.ts'
 import { serve } from '../scripts/serve.ts'
 import { slide } from '../../rive/test/make.ts'
 
+/** Firefox says so if a test looks for something in a frame that still loads. */
+const FORCED = 'Layout was forced before the page was fully loaded'
+
 const test = base.extend<{ said: string[] }, { url: string }>({
   url: [async ({}, use) => { const server = await serve(process.env.DIST); await use(server.url); server.close() }, { scope: 'worker' }],
   baseURL: async ({ url }, use) => use(url),
   /** Everything that went wrong, which nobody may cause. */
   said: [async ({ page }, use) => {
     const said: string[] = []
-    page.on('console', (message) => { if (/error|warning/.test(message.type())) said.push(message.text()) })
+    page.on('console', (message) => { if (/error|warning/.test(message.type()) && !message.text().includes(FORCED)) said.push(message.text()) })
     page.on('pageerror', (error) => said.push(`${error}`))
     page.on('response', (response) => { if (response.status() >= 400) said.push(`${response.status()} ${response.url()}`) })
     await use(said)
@@ -231,48 +234,65 @@ test.describe('the page for own files', () => {
     expect(requests.some(url => /optimize-worker|precompile|rive-compile/.test(url))).toBe(false)
     const bed = page.locator('#bed')
     const top = await bed.evaluate(it => it.getBoundingClientRect().top + scrollY)
-    for (const [file, format] of [['logo.json', 'Animation file'], ['sea.riv', 'Animation file'], ['hop.json', 'HTML and CSS']] as const) {
+    const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
+    const cells = page.locator('#parts td'), original = page.locator('#original'), optimized = page.locator('#optimized')
+    await expect(optimized).toBeDisabled()
+    for (const file of ['logo.json', 'sea.riv', 'hop.json']) {
+      const css = file === 'hop.json', rive = file === 'sea.riv'
       await page.locator('#file').setInputFiles(new URL(`../src/anim/${file}`, import.meta.url).pathname)
-      await expect(page.locator('#after')).toContainText(new RegExp(`${format}: [\\d.]+ KB`), { timeout: 15000 })
-      await expect(page.locator('#build')).not.toContainText('NaN')
-      await expect(page.locator('#original')).toHaveText(new RegExp(`^[\\d.]+ KB \\+ player \\([\\d.]+ KB Bloddie or [\\d.]+ KB ${file === 'sea.riv' ? 'Rive lite' : 'lottie-web light'}\\)$`))
+      // The original plays and says what it takes, before the other one is there.
+      await expect(original).toHaveAttribute('aria-pressed', 'true')
+      await expect(cells).toHaveText(['your file', /KB/, 'page script', /KB/, 'worker script', /KB/, ...(rive ? ['translator', /KB/] : []), 'engine', /KB/, 'together', /KB/])
+      await expect(optimized).toBeEnabled({ timeout: 15000 })
+      await expect(page.locator('#note')).toHaveText(new RegExp(`^For comparison, the player of ${rive ? 'Rive lite' : 'lottie-web light'} is [\\d.]+ KB\\.$`))
+      await expect(page.locator('#save')).toBeHidden()
+
+      await optimized.click()
+      await expect(optimized).toHaveAttribute('aria-pressed', 'true')
       if (file === 'logo.json') {
-        const [script, worker, engine] = ['page.js', 'raster.js', 'lines.wasm'].map((name) => gzipSync(readFileSync(new URL(`../../player/dist/plugins/compiled/${name}`, import.meta.url)), { level: 9 }).length) as [number, number, number]
-        const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
-        await expect(page.locator('#parts')).toBeHidden()
-        await page.locator('#player').click()
-        await expect(page.locator('#player')).toHaveText(`Player: ${kb(script + worker + engine)}`)
-        await expect(page.locator('#parts td')).toHaveText(['page script', kb(script), 'worker script', kb(worker), 'engine', kb(engine)])
+        const sizes = ['page.js', 'raster.js', 'lines.wasm'].map((name) => gzipSync(readFileSync(new URL(`../../player/dist/plugins/compiled/${name}`, import.meta.url)), { level: 9 }).length)
+        await expect(cells).toHaveText(['your file', /KB/, 'page script', kb(sizes[0]!), 'worker script', kb(sizes[1]!), 'engine', kb(sizes[2]!), 'together', /KB/])
       }
-      if (file === 'hop.json') await expect(page.locator('#after')).toContainText('Player: not needed')
-      await expect(page.locator('#save')).toHaveText('Download the result')
+      if (css) {
+        await expect(page.locator('#note')).toHaveText('The browser plays it by itself. It needs no player.')
+        await expect(page.locator('#rate')).toHaveText('–')
+      }
+      await expect(page.locator('#build')).not.toContainText('NaN')
+      if (css) await expect(page.locator('#first')).toBeHidden()
+      else await expect.poll(() => page.locator('#first img').evaluate((it: HTMLImageElement) => it.complete && it.naturalWidth > 0)).toBe(true)
       expect(await bed.evaluate(it => it.getBoundingClientRect().top + scrollY)).toBeCloseTo(top, 0)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
       const saved = page.waitForEvent('download')
       await page.locator('#save').click()
       const download = await saved
-      expect(download.suggestedFilename()).toMatch(format === 'HTML and CSS' ? /\.html$/ : /\.bin$/)
+      expect(download.suggestedFilename()).toMatch(css ? /\.html$/ : /\.bin$/)
       expect(readFileSync(await download.path()).length).toBeGreaterThan(100)
-      await page.locator('#switch').click()
-      await expect(page.locator('#switch')).toHaveText('Play original')
-      if (file === 'hop.json') await expect(page.frameLocator('#bed iframe').locator('bloddie-player')).toBeVisible()
+      if (css) await expect(page.frameLocator('#bed iframe').locator('bloddie-player')).toBeVisible()
       else {
         // A state machine can wait for input after its first frame.
         await page.waitForFunction(() => {
           const it = document.querySelector('bloddie-player')!
           return String(it.src).startsWith('blob:') && !!it.player?.info
         })
-        if (file === 'logo.json') await draws(page.locator('#patient'))
+        // It pauses out of view.
+        await bed.scrollIntoViewIfNeeded()
+        if (!rive) await draws(page.locator('#patient'))
       }
-      if (process.env.SHOTS && browserName === 'chromium' && file !== 'hop.json') {
+      if (process.env.SHOTS && browserName === 'chromium') {
+        await page.waitForTimeout(1500)
         await page.evaluate(() => window.scrollTo(0, 0))
         await page.screenshot({ fullPage: true, path: `${process.env.SHOTS}/${file.split('.')[0]}-${width}.png` })
       }
-      await page.locator('#switch').click()
+      await original.click()
+      await expect(page.locator('#bed iframe')).toHaveCount(0)
       await page.waitForFunction(() => {
         const it = document.querySelector('bloddie-player')!
         return it.src instanceof ArrayBuffer && !!it.player?.info
       })
+      if (process.env.SHOTS && browserName === 'chromium') {
+        await page.waitForTimeout(1500)
+        await page.screenshot({ fullPage: true, path: `${process.env.SHOTS}/${file.split('.')[0]}-${width}-original.png` })
+      }
     }
   })
 
@@ -306,10 +326,11 @@ test.describe('the page for own files', () => {
     await started
     await page.locator('#toggle').click({ timeout: 2000 })
     await expect(page.locator('#toggle')).toHaveText('play')
-    await expect(page.locator('#summary')).toContainText('Large files take a while', { timeout: 7000 })
+    await expect(page.locator('#note')).toContainText('Large files take a while', { timeout: 7000 })
     await pick('hop.json')
     await expect(page.locator('body')).toHaveAttribute('data-stopped', 'yes', { timeout: 2000 })
-    await expect(page.locator('#after')).toContainText('HTML and CSS', { timeout: 7000 })
+    await page.locator('#optimized').click({ timeout: 15000 })
+    await expect(page.locator('#parts')).toContainText('HTML and CSS')
   })
   test('plays them with the engine', async ({ page }) => {
     await page.goto('/try.html')

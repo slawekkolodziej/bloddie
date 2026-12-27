@@ -8,13 +8,67 @@ const by = <T extends HTMLElement>(id: string) => document.getElementById(id) as
 let patient = document.querySelector<HTMLElementTagNameMap['bloddie-player']>('bloddie-player')!
 const bed = by('bed'), said = by('said'), frame = by<HTMLInputElement>('frame'), toggle = by('toggle'), paper = by('paper')
 
-let counters = stats
+let counters: () => Promise<Stats | undefined> = stats
 let job: AbortController | undefined
 let sheet: HTMLIFrameElement | undefined
-const actions = by('actions'), swap = by<HTMLButtonElement>('switch'), save = by<HTMLAnchorElement>('save')
-const summary = by('summary'), why = by('why'), weights = by('weights'), loads = by<HTMLDetailsElement>('loads')
+const tabs = { original: by<HTMLButtonElement>('original'), optimized: by<HTMLButtonElement>('optimized') }, save = by<HTMLAnchorElement>('save')
+const total = (parts: Parts) => parts.reduce((sum, [, bytes]) => sum + bytes, 0)
 const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`
 const attributes = { autoplay: true, loop: true }
+const { players, modules, preview: translator, previewModules, others, zip, rich } = JSON.parse(by('build').dataset.sizes!) as ReturnType<typeof import('../../scripts/player-sizes.ts').playerSizes>
+
+/** The file as a visitor would get it, with all that it takes to play it. */
+interface Version { parts?: Parts; note?: string; first?: { src: string; bytes: number }; save?: { url: string; name: string }; play?: () => unknown }
+type Name = keyof typeof tabs
+let versions: Record<Name, Version> = { original: {}, optimized: {} }
+let shown: Name = 'original'
+
+function tell(name: Name, version: Version) {
+  Object.assign(versions[name], version)
+  tabs[name].querySelector('small')!.textContent = version.parts ? kb(total(version.parts)) : name === 'optimized' && !version.note ? 'preparing' : ''
+  if (name === 'optimized') tabs.optimized.disabled = !version.parts && !version.note
+  if (name === shown) panel()
+}
+
+function panel() {
+  const { parts = [], note = '', first, save: file } = versions[shown]
+  for (const name of ['original', 'optimized'] as const) tabs[name].ariaPressed = `${name === shown}`
+  by('parts').replaceChildren(...[...parts, ...(parts.length > 1 ? [['together', total(parts)] as const] : [])].map(([name, bytes]) => {
+    const row = document.createElement('tr')
+    row.append(...[name, kb(bytes)].map(text => Object.assign(document.createElement('td'), { textContent: text })))
+    return row
+  }))
+  by('note').textContent = note
+  by('first').hidden = !first
+  if (first) {
+    by('first').querySelector('img')!.src = first.src
+    by('first').querySelector('span')!.textContent = kb(first.bytes)
+  }
+  save.hidden = !file
+  if (file) Object.assign(save, { href: file.url, download: file.name })
+}
+
+/** From here on, by what this gives. CSS has nobody to ask. */
+function count(read: () => Promise<Stats | undefined> = async () => undefined) {
+  counters = read
+  before = undefined
+  by('busy').textContent = by('rate').textContent = '–'
+}
+
+function show(name: Name) {
+  if (name === shown) return
+  shown = name
+  panel()
+  count()
+  versions[name].play?.()
+}
+for (const name of ['original', 'optimized'] as const) tabs[name].onclick = () => show(name)
+/** What a data URL has in it. */
+function inside(url: string) {
+  const [header, body] = url.split(/,(.*)/s)
+  return new Blob([header!.endsWith(';base64') ? Uint8Array.from(atob(body!), c => c.charCodeAt(0)) : decodeURIComponent(body!)])
+}
+const packed = async (blob: Blob) => (await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob()).size
 
 // Compiler diagnostics can include paths, internal names and platform errors.
 // Only use phrases that make a complete sentence after "because".
@@ -78,10 +132,14 @@ function clearSheet() {
 
 type Preview = { build: string; mask: number }
 const chosen = <T>(all: readonly T[], mask: number) => all.filter((_, i) => mask & (1 << i))
-const total = (parts: Parts) => parts.reduce((sum, [, bytes]) => sum + bytes, 0)
 
 async function build(file: File, original: ArrayBuffer, signal: AbortSignal, preview?: Preview) {
-  summary.textContent = 'Bloddie is compiling your file.'
+  // Packed files already are what gets sent.
+  const archive = /\.(lottie|tgs)$/i.test(file.name)
+  const source = ['your file', archive ? file.size : await packed(file)] as const
+  const needs = preview ? [...translator, ...chosen(previewModules, preview.mask), players[preview.build]!.at(-1)!] : [...players.engine!, ...chosen(modules, archive ? zip : 0)]
+  signal.throwIfAborted()
+  tell('original', { parts: [source, ...needs] })
   const { optimize } = await import('bloddie/optimize/browser')
   let report!: Report
   const files = new Map<string, Blob>()
@@ -102,11 +160,9 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   signal.throwIfAborted()
   const { player, src } = result
   const variant = player === 'compiled' ? report.build! : /\.((?:acts|reel)-[\w-]+)\.bin$/.exec(src)?.[1] ?? player
-  const { players, modules, preview: translator, previewModules, others, zip, rich } = JSON.parse(by('build').dataset.sizes!) as ReturnType<typeof import('../../scripts/player-sizes.ts').playerSizes>
-  // The compiler reports drawing modules after the archive has been opened.
-  const archive = /\.(lottie|tgs)$/i.test(file.name)
   const engine: Parts = [...players.engine!, ...chosen(modules, report.modules | (archive ? zip : 0))]
-  const before: Parts = preview ? [...translator, ...chosen(previewModules, preview.mask), players[preview.build]!.at(-1)!] : engine
+  const [name, bytes] = others[preview ? (preview.mask & 3 ? 'rive' : 'riveLite') : /\.lottie$/i.test(file.name) ? 'dotLottie' : report.modules & rich ? 'lottie' : 'light']
+  tell('original', { parts: [source, ...(preview ? needs : engine)], note: `For comparison, the player of ${name} is ${kb(bytes)}.` })
   const now = player === 'engine' ? engine : players[variant] ?? []
   let html = ''
   let blob: Blob
@@ -115,41 +171,37 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
     html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><style>body{margin:0}bloddie-player{display:block;width:100vw;height:100vh}</style>${markup(result, attributes)}`
     blob = new Blob([html], { type: 'text/html' })
   } else if (files.has(src)) blob = files.get(src)!
-  else {
-    const [header, body] = src.split('#')[0]!.split(/,(.*)/s)
-    blob = new Blob([header!.endsWith(';base64') ? Uint8Array.from(atob(body!), c => c.charCodeAt(0)) : decodeURIComponent(body!)])
-  }
+  else blob = inside(src.split('#')[0]!)
   const ext = html ? '.html' : player === 'engine' ? file.name.slice(file.name.lastIndexOf('.')).toLowerCase() : player === 'program' ? `.${variant}.bin` : '.bin'
-  const after = html || ext === '.json' ? (await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob()).size : blob.size
+  const after = html || ext === '.json' ? await packed(blob) : blob.size
+  const first = result.still ? { src: result.still, bytes: await packed(inside(result.still)) } : undefined
   signal.throwIfAborted()
   const url = URL.createObjectURL(blob)
   signal.addEventListener('abort', () => URL.revokeObjectURL(url), { once: true })
-  save.href = url
-  save.download = file.name.replace(/\.[^.]+$/, '') + ext
-  const [name, bytes] = others[preview ? (preview.mask & 3 ? 'rive' : 'riveLite') : /\.lottie$/i.test(file.name) ? 'dotLottie' : report.modules & rich ? 'lottie' : 'light']
-  by('original').textContent = `${kb(archive ? file.size : report.before)} + player (${kb(total(before))} Bloddie or ${kb(bytes)} ${name})`
-  by('after').textContent = `${html ? 'HTML and CSS' : 'Animation file'}: ${kb(after)}`
-  loads.hidden = !!html
-  loads.open = false
-  by('player').textContent = `Player: ${kb(total(now))}`
-  by('parts').replaceChildren(...now.map(([part, size]) => {
-    const row = document.createElement('tr')
-    row.append(...[part, kb(size)].map(text => Object.assign(document.createElement('td'), { textContent: text })))
-    return row
-  }))
-  if (html) by('after').textContent += '\nPlayer: not needed'
-  summary.textContent = ''
-  weights.hidden = false
-  why.textContent = explain(result.problem)
-  actions.hidden = false
-  let showing = false
-  swap.textContent = 'Play result'
-  swap.onclick = async () => {
-    if (!showing && !html && player !== 'engine') await import('bloddie/optimized')
-    if (signal.aborted) return
-    showing = !showing
-    swap.textContent = showing ? 'Play original' : 'Play result'
-    if (html && showing) {
+  const swap = (src: string | ArrayBuffer) => {
+    clearSheet()
+    replacePlayer()
+    patient.src = src
+    play(true)
+  }
+  versions.original.play = async () => {
+    const read = preview ? (await import('bloddie/riv')).stats : stats
+    if (signal.aborted || shown !== 'original') return
+    count(read)
+    swap(original)
+  }
+  tell('optimized', {
+    parts: [[html ? 'HTML and CSS' : 'your file', after], ...now],
+    note: [html ? 'The browser plays it by itself. It needs no player.' : '', explain(result.problem)].filter(Boolean).join(' '),
+    first, save: { url, name: file.name.replace(/\.[^.]+$/, '') + ext },
+    async play() {
+      if (!html) {
+        const read = player === 'engine' ? stats : (await import('bloddie/optimized')).stats
+        if (signal.aborted || shown !== 'optimized') return
+        count(read)
+        swap(url + '#' + ext)
+        return
+      }
       patient.pause()
       patient.style.visibility = 'hidden'
       frame.disabled = true
@@ -157,24 +209,20 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
       sheet.title = 'CSS animation'
       sheet.sandbox.add('allow-same-origin')
       sheet.srcdoc = html
+      sheet.onload = () => play(playing)
       bed.append(sheet)
-    } else if (html) clearSheet()
-    else {
-      replacePlayer()
-      patient.src = showing ? url + '#' + ext : original
-    }
-    play(true)
-  }
+      play(true)
+    },
+  })
 }
 
 async function admit(file: File) {
   job?.abort()
   const { signal } = job = new AbortController()
   clearSheet()
-  actions.hidden = true
-  swap.onclick = null
-  summary.textContent = why.textContent = ''
-  weights.hidden = true
+  versions = { original: {}, optimized: {} }
+  shown = 'original'
+  for (const name of ['original', 'optimized'] as const) tell(name, {})
   said.textContent = ''
   if (file.size > 60e6) return void (said.textContent = 'Please choose a file of up to 60 MB.')
   const rive = /\.riv$/i.test(file.name)
@@ -184,9 +232,7 @@ async function admit(file: File) {
     if (rive && new TextDecoder().decode(bytes.slice(0, 4)) !== 'RIVE') throw new Error('This is not a Rive file.')
     const read = rive ? (await import('bloddie/riv')).stats : stats
     if (signal.aborted) return
-    counters = read
-    before = undefined
-    by('busy').textContent = by('rate').textContent = '–'
+    count(read)
   } catch (error) {
     if (!signal.aborted) said.textContent = (error as Error).message
     return
@@ -198,10 +244,10 @@ async function admit(file: File) {
     requestAnimationFrame(() => {
       if (signal.aborted) return
       const timer = setTimeout(() => {
-        if (!signal.aborted) summary.textContent = 'Large files take a while. You can keep watching or choose another file.'
+        if (!signal.aborted) tell('original', { note: 'Large files take a while. You can keep watching or choose another file.' })
       }, 5000)
       build(file, bytes, signal, preview).catch(error => {
-        if (!signal.aborted) summary.textContent = failure(error.message)
+        if (!signal.aborted) tell('optimized', { note: failure(error.message) })
       }).finally(() => clearTimeout(timer))
     })
   }, { once: true, signal })
@@ -212,7 +258,8 @@ let playing = true
 const play = (on: boolean) => {
   playing = on
   toggle.textContent = on ? 'pause' : 'play'
-  if (sheet) for (const animation of sheet.contentDocument?.getAnimations() ?? []) on ? animation.play() : animation.pause()
+  // While it loads, its onload does this.
+  if (sheet) for (const animation of sheet.contentDocument?.readyState === 'complete' ? sheet.contentDocument.getAnimations() : []) on ? animation.play() : animation.pause()
   else if (on) patient.play()
   else patient.pause()
 }

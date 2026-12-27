@@ -264,31 +264,31 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .ward [role=status] { color: var(--red); height: 50px; overflow: auto; overflow-wrap: anywhere }
 .ward .preview { grid-column: 2; grid-row: 2 / span 2 }
 .ward .about { align-self: start }
-.ward #build { min-height: 380px; overflow-wrap: anywhere }
-.ward #build h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; margin: 0 0 6px }
-.ward #build p { margin: 0 0 12px }
-.ward #why { color: var(--grey) }
-.ward #build #original { margin-bottom: 26px }
-.ward #build #after { white-space: pre-line; margin: 0 }
-.ward #loads summary { cursor: pointer; list-style: none }
-.ward #loads summary::-webkit-details-marker { display: none }
-.ward #loads summary::after { content: "+"; color: var(--red); font-weight: 700; margin-left: 1ch }
-.ward #loads[open] summary::after { content: "−" }
-.ward #loads table { width: 100%; margin: 6px 0 0; border-collapse: collapse; color: var(--grey); font-size: 14px; line-height: 24px }
-.ward #loads td { padding: 0 }
-.ward #loads td:last-child { text-align: right; white-space: nowrap }
-.ward #build #why { margin: 14px 0 0 }
-.ward #build #why:empty { display: none }
-.ward #actions { margin-top: 22px }
-.ward #actions:not([hidden]) { display: flex; align-items: center; gap: 20px; flex-wrap: wrap }
-.ward #actions a { font-size: 14px }
-.ward #switch { min-width: 13ch; text-align: left }
-.bed iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0 }
+.ward .versions { display: flex; gap: 2px }
+.versions button { padding: 11px 18px; font-size: 14px; line-height: 24px; text-transform: uppercase; letter-spacing: .06em; color: var(--grey); border-top: 2px solid transparent }
+.versions [aria-pressed=true] { background: var(--box); color: var(--bone); border-color: var(--red) }
+.versions button:not([disabled]):hover { color: var(--bone) }
+.versions [disabled] { cursor: default; opacity: .7 }
+.versions small { display: inline-block; min-width: 9ch; height: 24px; vertical-align: top; margin-left: 1ch; font-size: 13px; text-transform: none; letter-spacing: 0; text-align: left }
+.ward #build { min-height: 430px; overflow-wrap: anywhere }
+.ward #parts { width: 100%; margin: 0; border-collapse: collapse; color: var(--grey); font-size: 14px; line-height: 26px }
+.ward #parts td { padding: 0 }
+.ward #parts td:last-child { text-align: right; white-space: nowrap }
+.ward #parts tr:last-child:not(:first-child) { color: var(--bone) }
+.ward #note, .ward #first { margin: 14px 0 0; color: var(--grey); font-size: 14px; line-height: 21px }
+.ward #note:empty { display: none }
+.ward #first img { display: block; width: 100%; height: 130px; object-fit: contain; background: var(--box); margin-bottom: 10px }
+.ward #save:not([hidden]) { display: inline-block; margin-top: 16px; font-size: 14px }
+/* With the dark scheme of the page around it, a light document gets a white ground. */
+.bed iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; color-scheme: light }
 @media (max-width: 860px) {
   .ward .preview { display: contents }
   .ward { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; padding: 0 20px; margin-top: 0; gap: 14px }
   .ward dl { order: 1; margin-top: 6px }
   .ward .controls { margin: 0 0 12px; gap: 12px }
+  .ward .versions { margin-bottom: -14px }
+  .versions button { flex: 1 }
+  .versions small { display: block; margin-left: 0 }
   .ward .bed { height: min(42vh, 65vw) }
   .ward .about { position: relative; padding-bottom: 36px }
   .ward #said { position: absolute; bottom: 0; margin: 0; font-size: 13px; line-height: 16px }
