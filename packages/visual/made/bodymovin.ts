@@ -1,4 +1,4 @@
-import { parse } from "acorn"
+import { parseSync } from "oxc-parser"
 
 /** A node of the syntax tree. `parts` are the children as the source has them, `made` the text of one that is new. */
 type Node = any
@@ -14,7 +14,8 @@ type Node = any
 export function exported(source: string): string {
   // Names are `_name` in lottie-web's interfaces. Meant for `layer.name`, it catches the members of any record.
   const text = source.replace(/([.'"])name([\s'";.)\]])/g, "$1_name$2")
-  const tree: Node = parse(text, { ecmaVersion: 2017, sourceType: "script" })
+  const { program: tree, errors }: { program: Node; errors: { message: string }[] } = parseSync("expression.js", text, { lang: "js", sourceType: "script", preserveParens: false, showSemanticErrors: true })
+  if (errors.length) throw new SyntaxError(errors[0]!.message)
   remember(tree)
   if (!text.includes("use javascript")) operators(tree.body)
   transforms(tree.body, [])
@@ -22,7 +23,19 @@ export function exported(source: string): string {
   return `var $bm_rt;\n${print(tree, text).trim()}`
 }
 
+/** Whether it came after ES2017, which the parser knows no limit for. */
+const newer = (node: Node): boolean =>
+  /^(ChainExpression|ImportExpression|PropertyDefinition|AccessorProperty|PrivateIdentifier|StaticBlock)$/.test(node.type) ||
+  /^(\?\?=?|&&=|\|\|=)$/.test(node.operator) ||
+  (node.type === "Literal" && (node.bigint != null || (typeof node.value === "number" && node.raw.includes("_")))) ||
+  (/^Object(Expression|Pattern)$/.test(node.type) && node.properties.some((it: Node) => /^(Spread|Rest)Element$/.test(it.type))) ||
+  (node.type === "CatchClause" && !node.param) ||
+  (node.type === "ForOfStatement" && node.await) ||
+  (node.type === "VariableDeclaration" && /using/.test(node.kind)) ||
+  (node.async && node.generator)
+
 function remember(node: Node): void {
+  if (newer(node)) throw new SyntaxError(`${node.type} is newer than ES2017`)
   const parts: Node[] = []
   for (const key in node) {
     const value = node[key]
