@@ -82,8 +82,6 @@ const say = (text: string) => {
 }
 /** Keys and screen readers go on from here. On a button Safari would draw a line around it, also for a finger. */
 const rest = () => by('title').focus({ preventScroll: true })
-const WHO = ['Boom.', 'Not on the list.', 'Came anyway.', 'On holiday.']
-const known = new Set<number>()
 /** What the page has to do with what the files tell. */
 const does: Record<string, () => void> = {
   empty: () => begun && !held && tell('empty'),
@@ -120,9 +118,6 @@ four.forEach((it, who) => {
     if ((event as CustomEvent<{ eventName: string }>).detail.eventName !== 'tapped') return
     const now = performance.now()
     looper?.tapped(who, now - when[who]! < 200 ? when[who]! : now)
-    if (known.has(who)) return
-    known.add(who)
-    say(WHO[who]!)
   })
 })
 const tap = (who: number, time: number) => { when[who] = time; four[who]!.player?.stateMachineFireEvent('tap') }
