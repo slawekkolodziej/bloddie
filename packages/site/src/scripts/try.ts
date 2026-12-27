@@ -12,7 +12,7 @@ let counters = stats
 let job: AbortController | undefined
 let sheet: HTMLIFrameElement | undefined
 const actions = by('actions'), swap = by<HTMLButtonElement>('switch'), save = by<HTMLAnchorElement>('save')
-const summary = by('summary'), why = by('why'), loads = by('loads')
+const summary = by('summary'), why = by('why'), weights = by('weights'), loads = by<HTMLDetailsElement>('loads')
 const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`
 const attributes = { autoplay: true, loop: true }
 
@@ -46,20 +46,17 @@ function failure(message: string) {
   return 'Bloddie could not prepare this file. You can still watch the original.'
 }
 
-function explain(reason: string | undefined, problem: string | undefined, player: string) {
-  const lines = [player === 'css' ? 'The browser plays the animation with HTML and CSS.' :
-    player === 'engine' ? 'The browser plays the Lottie file.' : 'The browser plays a compiled file.']
-  if (reason) lines.push(`Bloddie skipped CSS because ${reasonFor(reason)}.`)
-  for (const issue of problem?.split('; ') ?? []) {
-    if (issue.startsWith('images not changed:')) lines.push('Bloddie kept the original images.')
-    else if (issue.startsWith('not compiled:')) {
-      const why = issue.slice('not compiled: '.length)
-      const detail = /looks different|not valid/.test(why) ? 'the result might look different' :
-        /mask|matte|blend|effect|shadow|blur|soft edges|style|moves pixels|image|SVG|font|text|letters/.test(why)
-          ? 'only the full player can draw this file' : reasonFor(why)
-      lines.push(`Bloddie kept the Lottie file because ${detail}.`)
-    } else lines.push('Bloddie could not include every linked file.')
-  }
+/** Why a build changes less than one would expect. */
+function explain(problem: string | undefined) {
+  const lines = (problem?.split('; ') ?? []).map(issue => {
+    if (issue.startsWith('images not changed:')) return 'Bloddie kept the original images.'
+    if (!issue.startsWith('not compiled:')) return 'Bloddie could not include every linked file.'
+    const why = issue.slice('not compiled: '.length)
+    const detail = /looks different|not valid/.test(why) ? 'the result might look different' :
+      /mask|matte|blend|effect|shadow|blur|soft edges|style|moves pixels|image|SVG|font|text|letters/.test(why)
+        ? 'only the full player can draw this file' : reasonFor(why)
+    return `Bloddie kept the Lottie file because ${detail}.`
+  })
   return [...new Set(lines)].join(' ')
 }
 
@@ -82,7 +79,6 @@ function clearSheet() {
 type Preview = { build: string; mask: number }
 const chosen = <T>(all: readonly T[], mask: number) => all.filter((_, i) => mask & (1 << i))
 const total = (parts: Parts) => parts.reduce((sum, [, bytes]) => sum + bytes, 0)
-const list = (parts: Parts) => parts.map(([name, bytes]) => `${name} ${kb(bytes)}`).join(', ')
 
 async function build(file: File, original: ArrayBuffer, signal: AbortSignal, preview?: Preview) {
   summary.textContent = 'Bloddie is compiling your file.'
@@ -106,7 +102,7 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   signal.throwIfAborted()
   const { player, src } = result
   const variant = player === 'compiled' ? report.build! : /\.((?:acts|reel)-[\w-]+)\.bin$/.exec(src)?.[1] ?? player
-  const { players, modules, preview: translator, previewModules, zip } = JSON.parse(by('build').dataset.sizes!) as ReturnType<typeof import('../../scripts/player-sizes.ts').playerSizes>
+  const { players, modules, preview: translator, previewModules, others, zip, rich } = JSON.parse(by('build').dataset.sizes!) as ReturnType<typeof import('../../scripts/player-sizes.ts').playerSizes>
   // The compiler reports drawing modules after the archive has been opened.
   const archive = /\.(lottie|tgs)$/i.test(file.name)
   const engine: Parts = [...players.engine!, ...chosen(modules, report.modules | (archive ? zip : 0))]
@@ -130,10 +126,21 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   signal.addEventListener('abort', () => URL.revokeObjectURL(url), { once: true })
   save.href = url
   save.download = file.name.replace(/\.[^.]+$/, '') + ext
-  summary.textContent = `The original: ${kb(archive ? file.size : report.before)}, plus ${kb(total(before))} for the ${preview ? 'preview player and translator' : 'player'}*.\n` +
-    `After a build: ${kb(after)}, ${html ? 'with no player' : `plus ${kb(total(now))} for the player*`}.`
-  loads.textContent = `* Original: ${list(before)}.${html ? '' : `\n* Build: ${list(now)}.`}\nThe browser loads each part once.`
-  why.textContent = explain(report.reason, result.problem, player)
+  const [name, bytes] = others[preview ? (preview.mask & 3 ? 'rive' : 'riveLite') : /\.lottie$/i.test(file.name) ? 'dotLottie' : report.modules & rich ? 'lottie' : 'light']
+  by('original').textContent = `${kb(archive ? file.size : report.before)} + player (${kb(total(before))} Bloddie or ${kb(bytes)} ${name})`
+  by('after').textContent = `${html ? 'HTML and CSS' : 'Animation file'}: ${kb(after)}`
+  loads.hidden = !!html
+  loads.open = false
+  by('player').textContent = `Player: ${kb(total(now))}`
+  by('parts').replaceChildren(...now.map(([part, size]) => {
+    const row = document.createElement('tr')
+    row.append(...[part, kb(size)].map(text => Object.assign(document.createElement('td'), { textContent: text })))
+    return row
+  }))
+  if (html) by('after').textContent += '\nPlayer: not needed'
+  summary.textContent = ''
+  weights.hidden = false
+  why.textContent = explain(result.problem)
   actions.hidden = false
   let showing = false
   swap.textContent = 'Play result'
@@ -166,7 +173,8 @@ async function admit(file: File) {
   clearSheet()
   actions.hidden = true
   swap.onclick = null
-  summary.textContent = why.textContent = loads.textContent = ''
+  summary.textContent = why.textContent = ''
+  weights.hidden = true
   said.textContent = ''
   if (file.size > 60e6) return void (said.textContent = 'Please choose a file of up to 60 MB.')
   const rive = /\.riv$/i.test(file.name)

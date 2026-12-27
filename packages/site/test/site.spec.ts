@@ -231,19 +231,20 @@ test.describe('the page for own files', () => {
     expect(requests.some(url => /optimize-worker|precompile|rive-compile/.test(url))).toBe(false)
     const bed = page.locator('#bed')
     const top = await bed.evaluate(it => it.getBoundingClientRect().top + scrollY)
-    for (const [file, format] of [['logo.json', 'compiled file'], ['sea.riv', 'compiled file'], ['hop.json', 'HTML and CSS']] as const) {
+    for (const [file, format] of [['logo.json', 'Animation file'], ['sea.riv', 'Animation file'], ['hop.json', 'HTML and CSS']] as const) {
       await page.locator('#file').setInputFiles(new URL(`../src/anim/${file}`, import.meta.url).pathname)
-      await expect(page.locator('#why')).toContainText(format, { timeout: 15000 })
-      await expect(page.locator('#summary')).toContainText('After a build:')
-      await expect(page.locator('#summary')).not.toContainText('NaN')
+      await expect(page.locator('#after')).toContainText(new RegExp(`${format}: [\\d.]+ KB`), { timeout: 15000 })
+      await expect(page.locator('#build')).not.toContainText('NaN')
+      await expect(page.locator('#original')).toHaveText(new RegExp(`^[\\d.]+ KB \\+ player \\([\\d.]+ KB Bloddie or [\\d.]+ KB ${file === 'sea.riv' ? 'Rive lite' : 'lottie-web light'}\\)$`))
       if (file === 'logo.json') {
         const [script, worker, engine] = ['page.js', 'raster.js', 'lines.wasm'].map((name) => gzipSync(readFileSync(new URL(`../../player/dist/plugins/compiled/${name}`, import.meta.url)), { level: 9 }).length) as [number, number, number]
         const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
-        await expect(page.locator('#summary')).toContainText(`plus ${kb(script + worker + engine)} for the player*.`)
-        await expect(page.locator('#loads')).toContainText(`* Build: page script ${kb(script)}, worker script ${kb(worker)}, engine ${kb(engine)}.`)
-        await expect(page.locator('#why')).toContainText(/Bloddie skipped CSS because it would add [\d.]+ KB to the page\./)
+        await expect(page.locator('#parts')).toBeHidden()
+        await page.locator('#player').click()
+        await expect(page.locator('#player')).toHaveText(`Player: ${kb(script + worker + engine)}`)
+        await expect(page.locator('#parts td')).toHaveText(['page script', kb(script), 'worker script', kb(worker), 'engine', kb(engine)])
       }
-      if (file === 'sea.riv') await expect(page.locator('#summary')).toContainText('preview player and translator')
+      if (file === 'hop.json') await expect(page.locator('#after')).toContainText('Player: not needed')
       await expect(page.locator('#save')).toHaveText('Download the result')
       expect(await bed.evaluate(it => it.getBoundingClientRect().top + scrollY)).toBeCloseTo(top, 0)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
@@ -308,7 +309,7 @@ test.describe('the page for own files', () => {
     await expect(page.locator('#summary')).toContainText('Large files take a while', { timeout: 7000 })
     await pick('hop.json')
     await expect(page.locator('body')).toHaveAttribute('data-stopped', 'yes', { timeout: 2000 })
-    await expect(page.locator('#why')).toContainText('HTML and CSS', { timeout: 7000 })
+    await expect(page.locator('#after')).toContainText('HTML and CSS', { timeout: 7000 })
   })
   test('plays them with the engine', async ({ page }) => {
     await page.goto('/try.html')

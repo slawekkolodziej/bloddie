@@ -264,12 +264,22 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .ward [role=status] { color: var(--red); height: 50px; overflow: auto; overflow-wrap: anywhere }
 .ward .preview { grid-column: 2; grid-row: 2 / span 2 }
 .ward .about { align-self: start }
-.ward #build { min-height: 430px; overflow-wrap: anywhere }
-.ward #build h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; margin: 0 0 12px }
+.ward #build { min-height: 380px; overflow-wrap: anywhere }
+.ward #build h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; margin: 0 0 6px }
 .ward #build p { margin: 0 0 12px }
 .ward #why { color: var(--grey) }
-.ward #summary, .ward #loads { white-space: pre-line }
-.ward #build #loads { color: var(--grey); font-size: 13px; line-height: 20px; margin-top: 18px }
+.ward #build #original { margin-bottom: 26px }
+.ward #build #after { white-space: pre-line; margin: 0 }
+.ward #loads summary { cursor: pointer; list-style: none }
+.ward #loads summary::-webkit-details-marker { display: none }
+.ward #loads summary::after { content: "+"; color: var(--red); font-weight: 700; margin-left: 1ch }
+.ward #loads[open] summary::after { content: "−" }
+.ward #loads table { width: 100%; margin: 6px 0 0; border-collapse: collapse; color: var(--grey); font-size: 14px; line-height: 24px }
+.ward #loads td { padding: 0 }
+.ward #loads td:last-child { text-align: right; white-space: nowrap }
+.ward #build #why { margin: 14px 0 0 }
+.ward #build #why:empty { display: none }
+.ward #actions { margin-top: 22px }
 .ward #actions:not([hidden]) { display: flex; align-items: center; gap: 20px; flex-wrap: wrap }
 .ward #actions a { font-size: 14px }
 .ward #switch { min-width: 13ch; text-align: left }
