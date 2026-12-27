@@ -264,11 +264,12 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .ward [role=status] { color: var(--red); height: 50px; overflow: auto; overflow-wrap: anywhere }
 .ward .preview { grid-column: 2; grid-row: 2 / span 2 }
 .ward .about { align-self: start }
-.ward #build { min-height: 290px; overflow-wrap: anywhere }
+.ward #build { min-height: 430px; overflow-wrap: anywhere }
 .ward #build h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; margin: 0 0 12px }
 .ward #build p { margin: 0 0 12px }
 .ward #why { color: var(--grey) }
-.ward #summary { white-space: pre-line }
+.ward #summary, .ward #loads { white-space: pre-line }
+.ward #build #loads { color: var(--grey); font-size: 13px; line-height: 20px; margin-top: 18px }
 .ward #actions:not([hidden]) { display: flex; align-items: center; gap: 20px; flex-wrap: wrap }
 .ward #actions a { font-size: 14px }
 .ward #switch { min-width: 13ch; text-align: left }

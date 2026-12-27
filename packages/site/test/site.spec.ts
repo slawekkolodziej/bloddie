@@ -237,9 +237,10 @@ test.describe('the page for own files', () => {
       await expect(page.locator('#summary')).toContainText('After a build:')
       await expect(page.locator('#summary')).not.toContainText('NaN')
       if (file === 'logo.json') {
-        const bytes = ['page.js', 'raster.js', 'lines.wasm'].reduce((sum, name) =>
-          sum + gzipSync(readFileSync(new URL(`../../player/dist/plugins/compiled/${name}`, import.meta.url)), { level: 9 }).length, 0)
-        await expect(page.locator('#summary')).toContainText(`plus ${(bytes / 1024).toFixed(1)} KB for the player.`)
+        const [script, worker, engine] = ['page.js', 'raster.js', 'lines.wasm'].map((name) => gzipSync(readFileSync(new URL(`../../player/dist/plugins/compiled/${name}`, import.meta.url)), { level: 9 }).length) as [number, number, number]
+        const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
+        await expect(page.locator('#summary')).toContainText(`plus ${kb(script + worker + engine)} for the player*.`)
+        await expect(page.locator('#loads')).toContainText(`* Build: page script ${kb(script)}, worker script ${kb(worker)}, engine ${kb(engine)}.`)
         await expect(page.locator('#why')).toContainText(/Bloddie skipped CSS because it would add [\d.]+ KB to the page\./)
       }
       if (file === 'sea.riv') await expect(page.locator('#summary')).toContainText('preview player and translator')

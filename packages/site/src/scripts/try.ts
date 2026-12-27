@@ -2,6 +2,7 @@
 import { stats, type AnimationInfo, type Stats } from 'bloddie'
 import 'bloddie/element'
 import type { Report } from 'bloddie/optimize/browser'
+import type { Parts } from '../../scripts/player-sizes.ts'
 
 const by = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 let patient = document.querySelector<HTMLElementTagNameMap['bloddie-player']>('bloddie-player')!
@@ -11,7 +12,7 @@ let counters = stats
 let job: AbortController | undefined
 let sheet: HTMLIFrameElement | undefined
 const actions = by('actions'), swap = by<HTMLButtonElement>('switch'), save = by<HTMLAnchorElement>('save')
-const summary = by('summary'), why = by('why')
+const summary = by('summary'), why = by('why'), loads = by('loads')
 const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`
 const attributes = { autoplay: true, loop: true }
 
@@ -79,7 +80,9 @@ function clearSheet() {
 }
 
 type Preview = { build: string; mask: number }
-const total = (sizes: number[], mask: number) => sizes.reduce((n, size, i) => n + (mask & (1 << i) ? size : 0), 0)
+const chosen = <T>(all: readonly T[], mask: number) => all.filter((_, i) => mask & (1 << i))
+const total = (parts: Parts) => parts.reduce((sum, [, bytes]) => sum + bytes, 0)
+const list = (parts: Parts) => parts.map(([name, bytes]) => `${name} ${kb(bytes)}`).join(', ')
 
 async function build(file: File, original: ArrayBuffer, signal: AbortSignal, preview?: Preview) {
   summary.textContent = 'Bloddie is compiling your file.'
@@ -103,12 +106,12 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   signal.throwIfAborted()
   const { player, src } = result
   const variant = player === 'compiled' ? report.build! : /\.((?:acts|reel)-[\w-]+)\.bin$/.exec(src)?.[1] ?? player
-  const { sizes, modules, parts, zip } = JSON.parse(by('build').dataset.sizes!) as ReturnType<typeof import('../../scripts/player-sizes.ts').playerSizes>
+  const { players, modules, preview: translator, previewModules, zip } = JSON.parse(by('build').dataset.sizes!) as ReturnType<typeof import('../../scripts/player-sizes.ts').playerSizes>
   // The compiler reports drawing modules after the archive has been opened.
   const archive = /\.(lottie|tgs)$/i.test(file.name)
-  const engine = sizes.engine! + total(modules, report.modules | (archive ? zip : 0))
-  const before = preview ? sizes.translator! + total(parts, preview.mask) + sizes[`preview-${preview.build}`]! : engine
-  const cost = player === 'engine' ? engine : sizes[variant]!
+  const engine: Parts = [...players.engine!, ...chosen(modules, report.modules | (archive ? zip : 0))]
+  const before: Parts = preview ? [...translator, ...chosen(previewModules, preview.mask), players[preview.build]!.at(-1)!] : engine
+  const now = player === 'engine' ? engine : players[variant] ?? []
   let html = ''
   let blob: Blob
   if (player === 'css') {
@@ -127,8 +130,9 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   signal.addEventListener('abort', () => URL.revokeObjectURL(url), { once: true })
   save.href = url
   save.download = file.name.replace(/\.[^.]+$/, '') + ext
-  summary.textContent = `The original: ${kb(archive ? file.size : report.before)}, plus ${kb(before)} for the ${preview ? 'preview player and translator' : 'player'}.\n` +
-    `After a build: ${kb(after)}, ${html ? 'with no player' : `plus ${kb(cost)} for the player`}.`
+  summary.textContent = `The original: ${kb(archive ? file.size : report.before)}, plus ${kb(total(before))} for the ${preview ? 'preview player and translator' : 'player'}*.\n` +
+    `After a build: ${kb(after)}, ${html ? 'with no player' : `plus ${kb(total(now))} for the player*`}.`
+  loads.textContent = `* Original: ${list(before)}.${html ? '' : `\n* Build: ${list(now)}.`}\nThe browser loads each part once.`
   why.textContent = explain(report.reason, result.problem, player)
   actions.hidden = false
   let showing = false
@@ -162,7 +166,7 @@ async function admit(file: File) {
   clearSheet()
   actions.hidden = true
   swap.onclick = null
-  summary.textContent = why.textContent = ''
+  summary.textContent = why.textContent = loads.textContent = ''
   said.textContent = ''
   if (file.size > 60e6) return void (said.textContent = 'Please choose a file of up to 60 MB.')
   const rive = /\.riv$/i.test(file.name)
