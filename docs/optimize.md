@@ -140,6 +140,9 @@ Pass `toggle` to your component as `src` and set `autoplay`. The result already 
 
 You don't have to look at `player`. The components and `bloddie/optimized` load what the animation needs.
 
+`bloddie/optimized` starts with a player of 27 KB (gzip) for Lottie files with solid shapes. A file that needs more adds a patch of 8 to 74 KB to it,
+when it comes near the viewport. The animations that already play go on.
+
 ### Save large files
 
 Without `put`, everything goes into the HTML. This works for most animations: half of them have less than 3 KB. An animation with more than 40 KB doesn't go into the page:
@@ -205,8 +208,8 @@ npx bloddie optimize animations -o public --format compiled
 
 ```
 File            Before     After  Saved
-a.json        101.0 KB   67.4 KB    33%  public/a.bin
-b.lottie      119.8 KB   35.1 KB    71%  public/b.bin
+a.json        101.0 KB   67.4 KB    33%  public/a.lines.bin
+b.lottie      119.8 KB   35.1 KB    71%  public/b.drawings.bin
 Total of 2    220.8 KB  102.6 KB    54%
 ```
 
@@ -223,7 +226,8 @@ You can pass files, folders and URLs.
 
 - **The large gain is in `compiled`**, which needs our player. In our test, half of the files got at least 57% smaller than the original after gzip.
 - With `--format lottie`, a file without images stays as it is.
-- Keep the end of a program's file name, for example `.acts-shapes-core.bin`. It tells the browser which player to load.
+- Keep the end of the file name, for example `.lines.bin` or `.acts-shapes-core.bin`. It tells the browser which player to load. A compiled Lottie file
+  with another name plays too, but the browser then loads the largest player for it.
 - To play a compiled file, import `bloddie/optimized` in the page and use the URL of the file as `src` of `<bloddie-player>`. Compile the files again when you update `bloddie`.
 - If a file can't be compiled, the table tells you why, and the exit code is 1.
 

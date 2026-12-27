@@ -72,6 +72,8 @@ them too.
   ([0006](decisions/0006-images-while-playing.md)).
 - `bloddie/optimized` creates a player for each kind of compiled file, program or engine that the page needs. The components without
   a plugin load it ([0010](decisions/0010-optimize.md)).
+- It can't know which files come. So it starts with a base, the player for solid shapes, and makes each larger player of the base and a patch
+  ([0012](decisions/0012-patches.md)). `scripts/build-levels.sh` makes them from one build, and `packages/tiny/levels.ts` lists them.
 
 ### Rive files
 

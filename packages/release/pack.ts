@@ -12,8 +12,8 @@ import { folder } from '../core/adapter.ts'
 
 const root = folder(import.meta.url)
 const player = join(root, '../player/')
-/** Bytes, packed and unpacked. What is larger has something in it that should not be. */
-const LIMITS = [4_750_000, 12_100_000] as const
+/** Bytes, packed and unpacked. What is larger has something in it that should not be. The base and its patches are 0.33 MB of the first. */
+const LIMITS = [5_100_000, 12_100_000] as const
 
 export function pack() {
   const dist = join(root, 'dist/')

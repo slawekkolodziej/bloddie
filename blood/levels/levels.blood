@@ -1,0 +1,478 @@
+/// Makes the builds of scripts/build-levels.sh from the one build that asks `dlist.built_mask` which parts it has: writes the answer in, drops
+/// what a build cannot reach, and keeps every function that never asked as it is, at the same place. So the patch from the smallest build, the
+/// base, to another one has little more than what is new. All of it works on the text form of `wasm-opt -S`, one instruction to a line.
+namespace levels
+
+pub struct Problem { message: str }
+
+/// The linker gives closures table numbers from here on, where no other constant of the code is: scripts/levels/ld.sh.
+priv const FIRST: u64 = 7919
+priv const NONE: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+/// The bit of a part of `dlist.BUILT`, by its name.
+priv fn part(name: str) -> u32 fails { Problem } {
+    match name {
+        "PIXELS" => dlist.PIXELS, "LINES" => dlist.LINES, "RAMPS" => dlist.RAMPS, "LAYERS" => dlist.LAYERS, "BACKDROP" => dlist.BACKDROP, "IMAGES" => dlist.IMAGES,
+        "FX" => dlist.FX, "SLOTS" => dlist.SLOTS, "MESH" => dlist.MESH, "SOFT" => dlist.SOFT, "EXTRA" => dlist.EXTRA, "ACTS" => dlist.ACTS,
+        _ => fail Problem { message: "there is no part $name" },
+    }
+}
+
+/// Those of a list with commas.
+pub fn parts(names: str) -> u32 fails { Problem } {
+    let mask = 0u32
+    for name in std.text.split(names, ",") { mask = mask | part(name)? }
+    mask
+}
+
+priv struct Module {
+    lines: Vec<str>
+    /// The line that each field begins at, and the end.
+    starts: Vec<u64>
+}
+
+priv fn read(wat: str) -> Module {
+    let lines = std.text.split(wat, "\n")
+    let starts: Vec<u64> = [0]
+    for i in 1..lines.len() {
+        let b: [u8] = lines[i]
+        if b.len() > 0 && (b[0] == ')' || b.len() > 1 && b[0] == ' ' && b[1] == '(') { starts.push(i) }
+    }
+    starts.push(lines.len())
+    Module { lines, starts }
+}
+
+priv fn Module.count(m: Module) -> u64 { m.starts.len() - 1 }
+priv fn Module.head(m: Module, field: u64) -> str { m.lines[m.starts[field]].clone() }
+
+priv fn Module.text(m: Module, field: u64) -> str {
+    let out = ""
+    for i in m.starts[field]..m.starts[field + 1] {
+        if i > m.starts[field] { out.push("\n") }
+        out.push(m.lines[i])
+    }
+    out
+}
+
+priv fn joined(fields: Vec<str>) -> str {
+    let out = ""
+    for i in 0..fields.len() {
+        if i > 0 { out.push("\n") }
+        out.push(fields[i])
+    }
+    out
+}
+
+priv fn word_at(line: str, from: u64) -> str {
+    let b: [u8] = line
+    let to = from
+    while to < b.len() && b[to] != ' ' && b[to] != ')' { to += 1 }
+    line[from..to].clone()
+}
+
+priv fn func_name(line: str) -> Option<str> { if line.starts_with(" (func ") { .Some(word_at(line, 7)) } else { .None } }
+
+/// The numbers behind each `key` of a line.
+@overflow(wrap)
+priv fn numbers(line: str, key: str, mut out: Vec<u64>) {
+    let b: [u8] = line
+    let from = 0u64
+    while from < b.len() {
+        let at = (std.text.find_from(line, key, from) catch { NotFound => return }) + key.len()
+        let (n, to) = (0u64, at)
+        while to < b.len() && b[to] >= '0' && b[to] <= '9' {
+            n = n * 10 + (b[to] - '0').to_u64()
+            to += 1
+        }
+        if to > at { out.push(n) }
+        from = to
+    }
+}
+
+/// The functions that a line calls or takes.
+priv fn callees(line: str, mut out: Vec<str>) {
+    for key in ["call $", "ref.func $"] {
+        let from = 0u64
+        while from < line.len() {
+            let at = (std.text.find_from(line, key, from) catch { NotFound => break }) + key.len() - 1
+            out.push(word_at(line, at))
+            from = at
+        }
+    }
+}
+
+/// A line with the small numbers of closures in the place of those from `FIRST`.
+priv fn small(line: str, slots: u64) -> str {
+    let key = "i32.const "
+    if !line.contains(key) { return line.clone() }
+    let b: [u8] = line
+    let (out, from) = ("", 0u64)
+    while from < b.len() {
+        let at = (std.text.find_from(line, key, from) catch { NotFound => break }) + key.len()
+        let (n, to) = (0u64, at)
+        while to < b.len() && to < at + 9 && b[to] >= '0' && b[to] <= '9' {
+            n = n * 10 + (b[to] - '0').to_u64()
+            to += 1
+        }
+        let whole = to == b.len() || b[to] < '0' || b[to] > '9'
+        out.push(line[from..at])
+        if whole && to > at && n >= FIRST && n < FIRST + slots { out.push("${n - FIRST + 1}") } else { out.push(line[at..to]) }
+        from = to
+    }
+    out.push(line[from..])
+    out
+}
+
+/// The bytes that a string of the text format stands for.
+priv fn bytes_of(text: str) -> Vec<u8> {
+    let b: [u8] = text
+    let out: Vec<u8> = []
+    let i = 0u64
+    while i < b.len() {
+        if b[i] != '\\' || i + 1 >= b.len() {
+            out.push(b[i])
+            i += 1
+        } else if i + 2 < b.len() && is_hex(b[i + 1]) && is_hex(b[i + 2]) {
+            out.push(hex(b[i + 1]) * 16 + hex(b[i + 2]))
+            i += 3
+        } else {
+            out.push(if b[i + 1] == 'n' { 10 } else if b[i + 1] == 't' { 9 } else if b[i + 1] == 'r' { 13 } else { b[i + 1] })
+            i += 2
+        }
+    }
+    out
+}
+
+priv fn is_hex(c: u8) -> bool { c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
+priv fn hex(c: u8) -> u8 { if c <= '9' { c - '0' } else if c >= 'a' { c - 'a' + 10 } else { c - 'A' + 10 } }
+
+/// Leaves in the table only the closures that a function takes which the exports reach, and gives all of them their small numbers again.
+/// `wasm-opt` then drops the functions that nothing reaches. With `all`, only the numbers change. Constant data all stays: it is small, and
+/// tables in it are read by addresses that no instruction names.
+pub fn prune(wat: str, all: bool) -> str fails { Problem } {
+    let m = read(wat)
+    let index: Map<str, u64> = Map.new()
+    let (elem_at, table_at) = (NONE, NONE)
+    for f in 0..m.count() {
+        let head = m.head(f)
+        if func_name(head) is .Some(name) { index.insert(name, f) } else if head.starts_with(" (elem ") { elem_at = f } else if head.starts_with(" (table ") { table_at = f }
+    }
+    if elem_at == NONE || table_at == NONE { fail Problem { message: "it has no table of closures" } }
+    let words = std.text.split_whitespace(m.head(elem_at))
+    if words.len() < 5 || words[2] != "(i32.const" || words[3] != "${FIRST})" { fail Problem { message: "its table of closures does not begin at $FIRST" } }
+    let slots: Vec<str> = []
+    for w in words[4..] { slots.push(if w.ends_with(")") { w[..w.len() - 1].clone() } else { w.clone() }) }
+
+    let live = Vec.filled<bool>(m.count(), false)
+    let used = Vec.filled<bool>(slots.len(), all)
+    let todo: Vec<u64> = []
+    for f in 0..m.count() {
+        let head = m.head(f)
+        let root: Option<str> = if head.starts_with(" (start ") { .Some(word_at(head, 8)) } else if head.starts_with(" (export ") && head.contains("(func ") { .Some(word_at(head, (head.find("(func ") catch { NotFound => 0 }) + 6)) } else { .None }
+        if root is .Some(name) && index.get_cloned(name) is .Some(at) && !live[at] {
+            live[at] = true
+            todo.push(at)
+        }
+    }
+    // A closure in the data would keep its large number.
+    for f in 0..m.count() {
+        let head = m.head(f)
+        if !head.starts_with(" (data ") { continue }
+        let quote = head.find("\"") catch { NotFound => continue }
+        let end = head.rfind("\"") catch { NotFound => continue }
+        if end <= quote { continue }
+        let bytes = bytes_of(head[quote + 1..end])
+        if bytes.len() < 4 { continue }
+        for k in 0..bytes.len() - 3 {
+            let v = std.bytes.load_u32_le(bytes, k).to_u64()
+            if v >= FIRST && v < FIRST + slots.len() { fail Problem { message: "there may be a closure in ${word_at(head, 7)}, which nobody gives its small number" } }
+        }
+    }
+
+    while todo.len() > 0 {
+        let f = todo[todo.len() - 1]
+        todo.truncate(todo.len() - 1)
+        for i in m.starts[f]..m.starts[f + 1] {
+            let names: Vec<str> = []
+            callees(m.lines[i], mut names)
+            let taken: Vec<u64> = []
+            numbers(m.lines[i], "i32.const ", mut taken)
+            for n in taken { if n >= FIRST && n < FIRST + slots.len() {
+                used[n - FIRST] = true
+                names.push(slots[n - FIRST].clone())
+            } }
+            for name in names { if index.get_cloned(name) is .Some(at) && !live[at] {
+                live[at] = true
+                todo.push(at)
+            } }
+        }
+    }
+
+    let out: Vec<str> = []
+    for f in 0..m.count() {
+        if f == table_at {
+            out.push(" (table $$0 ${slots.len() + 1} ${slots.len() + 1} funcref)")
+        } else if f == elem_at {
+            // One segment for each row of closures that are left.
+            let k = 0u64
+            while k < slots.len() {
+                if !used[k] {
+                    k += 1
+                    continue
+                }
+                let run = " (elem $$e$k (i32.const ${k + 1})"
+                while k < slots.len() && used[k] {
+                    run.push(" ${slots[k]}")
+                    k += 1
+                }
+                run.push(")")
+                out.push(move run)
+            }
+        } else if func_name(m.head(f)) is .Some(_) {
+            let text = ""
+            for i in m.starts[f]..m.starts[f + 1] {
+                if i > m.starts[f] { text.push("\n") }
+                text.push(small(m.lines[i], slots.len()))
+            }
+            out.push(move text)
+        } else {
+            out.push(m.text(f))
+        }
+    }
+    joined(out)
+}
+
+/// The one build as a player with the parts in `mask`: `built_mask` answers that. A player for compiled Lottie files has the exports of blood/tiny
+/// alone. One for programs has those of blood/reel under the names of blood/tiny, as today's players for them have, and those of blood/tiny as
+/// `ln_*`: nobody calls them, but with them all of the base stays where it is.
+pub fn level(top: str, mask: u32, programs: bool) -> str fails { Problem } {
+    let m = read(top)
+    let out: Vec<str> = []
+    let answered = false
+    for f in 0..m.count() {
+        let head = m.head(f)
+        if func_name(head) is .Some(name) && name.contains("built_mask") {
+            out.push("$head\n  (i32.const $mask)\n )")
+            answered = true
+            continue
+        }
+        if !head.starts_with(" (export \"") {
+            out.push(m.text(f))
+            continue
+        }
+        let end = std.text.find_from(head, "\"", 10) catch { NotFound => fail Problem { message: "an export has no name" } }
+        let name: str = head[10..end].clone()
+        let rest: str = head[end..].clone()
+        if name.starts_with("rl_") {
+            if programs { out.push(" (export \"tn_${name[3..]}$rest") }
+        } else if name.starts_with("tn_") {
+            if name == "tn_again" && mask & dlist.SLOTS == 0 { continue }
+            out.push(if programs { " (export \"ln_${name[3..]}$rest" } else { head })
+        } else {
+            out.push(head)
+        }
+    }
+    if !answered { fail Problem { message: "nothing asks dlist.built_mask" } }
+    prune(joined(out), false)?
+}
+
+/// A build after `wasm-opt` has gone over it: the functions that never ask `built_mask` in `top` get their text from there again, to the letter,
+/// and those that `base` has too come first, in its order. `base` is empty for the base itself.
+pub fn settle(top: str, base: str, level: str) -> str {
+    let (t, l) = (read(top), read(level))
+    let whole: Map<str, u64> = Map.new()
+    for f in 0..t.count() { if func_name(t.head(f)) is .Some(name) { whole.insert(name, f) } }
+    let order: Map<str, u64> = Map.new()
+    if base.len() > 0 {
+        let b = read(base)
+        for f in 0..b.count() { if func_name(b.head(f)) is .Some(name) { order.insert(name, order.len()) } }
+    }
+    let first = Vec.filled<Option<str>>(order.len(), .None)
+    let rest: Vec<str> = []
+    for f in 0..l.count() {
+        let .Some(name) = func_name(l.head(f)) else { continue }
+        let text = l.text(f)
+        if whole.get_cloned(name) is .Some(at) {
+            let was = t.text(at)
+            if !was.contains("built_mask") { text = was }
+        }
+        if order.get_cloned(name) is .Some(k) { first[k] = .Some(text) } else { rest.push(text) }
+    }
+    let sorted: Vec<str> = []
+    for it in first { if it is .Some(text) { sorted.push(text.clone()) } }
+    for text in rest { sorted.push(text.clone()) }
+    let out: Vec<str> = []
+    let k = 0u64
+    for f in 0..l.count() {
+        if func_name(l.head(f)) is .Some(_) {
+            out.push(sorted[k].clone())
+            k += 1
+        } else {
+            out.push(l.text(f))
+        }
+    }
+    joined(out)
+}
+
+/// A copy has to be this long to be worth its three numbers.
+priv const SHORTEST: u64 = 12
+priv const BUCKETS: u64 = 1 << 16
+priv const NOWHERE: u32 = 0xFFFF_FFFF
+/// So many places with the same first bytes are tried.
+priv const TRIES: u64 = 2048
+
+/// What a patch holds of its base, so that one from another build does not fit. packages/core/src/levels.ts has the same.
+@overflow(wrap)
+pub fn sum(data: [u8]) -> u32 {
+    let h = 2166136261u32
+    for b in data { h = (h ^ b.to_u32()) * 16777619 }
+    h
+}
+
+@overflow(wrap)
+priv fn bucket(data: [u8], at: u64) -> u64 {
+    let h = 2166136261u32
+    for i in at..at + SHORTEST { h = (h ^ data[i].to_u32()) * 16777619 }
+    ((h ^ h >> 16) & 0xFFFF).to_u64()
+}
+
+priv fn put(mut out: Vec<u8>, x: u64) {
+    let v = x
+    while v > 127 {
+        out.push((v & 127 | 128).to_u8())
+        v = v >> 7
+    }
+    out.push(v.to_u8())
+}
+
+/// A patch that makes `new` of `old`: "so many new bytes, then so many of the old file from there", again and again. First the lengths of `old`
+/// and `new` and the `sum` of `old`, four bytes each. Then three streams, so that gzip and Brotli find what repeats: how long the second is,
+/// the numbers, and all new bytes. A place is the distance from where the last copy ended, with its sign as the lowest bit.
+pub fn patch(old: [u8], new: [u8]) -> Vec<u8> {
+    let heads = Vec.filled<u32>(BUCKETS, NOWHERE)
+    let next = Vec.filled<u32>(old.len(), NOWHERE)
+    if old.len() >= SHORTEST {
+        for i in 0..=old.len() - SHORTEST {
+            let h = bucket(old, i)
+            next[i] = heads[h]
+            heads[h] = i.to_u32()
+        }
+    }
+    let (ops, fresh): (Vec<u8>, Vec<u8>) = ([], [])
+    let (at, pending, last) = (0u64, 0u64, 0u64)
+    while at < new.len() {
+        let (best, from) = (0u64, 0u64)
+        if at + SHORTEST <= new.len() {
+            let (c, tries) = (heads[bucket(new, at)], 0u64)
+            while c != NOWHERE && tries < TRIES {
+                let (i, k) = (c.to_u64(), 0u64)
+                while i + k < old.len() && at + k < new.len() && old[i + k] == new[at + k] { k += 1 }
+                if k > best {
+                    best = k
+                    from = i
+                }
+                c = next[i]
+                tries += 1
+            }
+        }
+        if best < SHORTEST {
+            fresh.push(new[at])
+            pending += 1
+            at += 1
+            continue
+        }
+        put(mut ops, pending)
+        put(mut ops, best)
+        put(mut ops, if from < last { (last - from) << 1 | 1 } else { (from - last) << 1 })
+        pending = 0
+        at += best
+        last = from + best
+    }
+    put(mut ops, pending)
+    put(mut ops, 0)
+    let out: Vec<u8> = []
+    for n in [old.len(), sum(old).to_u64(), new.len()] { for k in 0..4u64 { out.push((n >> (k * 8) & 255).to_u8()) } }
+    put(mut out, ops.len())
+    for b in ops { out.push(b) }
+    for b in fresh { out.push(b) }
+    out
+}
+
+priv fn take(p: [u8], mut at: u64) -> u64 fails { Problem } {
+    let (x, shift) = (0u64, 0u64)
+    while true {
+        if at >= p.len() || shift > 28 { fail Problem { message: "the patch is cut off" } }
+        let b = p[at].to_u64()
+        at += 1
+        x = x | (b & 127) << shift
+        shift += 7
+        if b < 128 { break }
+    }
+    x
+}
+
+/// What a patch makes of its base, as packages/core/src/levels.ts does it in the page.
+pub fn apply(old: [u8], p: [u8]) -> Vec<u8> fails { Problem } {
+    if p.len() < 12 || std.bytes.load_u32_le(p, 0).to_u64() != old.len() || std.bytes.load_u32_le(p, 4) != sum(old) { fail Problem { message: "the patch is for another base" } }
+    let at = 12u64
+    let end = take(p, mut at)? + at
+    let (fresh, last) = (end, 0u64)
+    let out: Vec<u8> = []
+    while at < end {
+        let n = take(p, mut at)?
+        if fresh + n > p.len() { fail Problem { message: "the patch is cut off" } }
+        for i in 0..n { out.push(p[fresh + i]) }
+        fresh += n
+        let len = take(p, mut at)?
+        if len == 0 { break }
+        let d = take(p, mut at)?
+        last = if d & 1 == 1 { last - (d >> 1) } else { last + (d >> 1) }
+        if last + len > old.len() { fail Problem { message: "the patch is for another base" } }
+        for i in 0..len { out.push(old[last + i]) }
+        last += len
+    }
+    if out.len() != std.bytes.load_u32_le(p, 8).to_u64() { fail Problem { message: "the patch is cut off" } }
+    out
+}
+
+/// `levels numbers TOP` prints the one build with small numbers for its closures. `levels level TOP PART,PART lottie|programs` prints it as a player with
+/// these parts. `levels settle TOP BASE LEVEL` prints LEVEL, which `wasm-opt` has gone over, laid out after BASE; `-` if it is the base.
+/// `levels patch OLD NEW OUT` writes what makes NEW of OLD.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    try {
+        if args.len() == 2 && args[0] == "numbers" {
+            std.sys.Stdio.write_out(prune(read_text(args[1])?, true)?)?
+            0
+        } else if args.len() == 4 && args[0] == "level" && (args[3] == "lottie" || args[3] == "programs") {
+            std.sys.Stdio.write_out(level(read_text(args[1])?, parts(args[2])?, args[3] == "programs")?)?
+            0
+        } else if args.len() == 4 && args[0] == "settle" {
+            std.sys.Stdio.write_out(settle(read_text(args[1])?, if args[2] == "-" { "" } else { read_text(args[2])? }, read_text(args[3])?))?
+            0
+        } else if args.len() == 4 && args[0] == "patch" {
+            let (old, new) = (read_bytes(args[1])?, read_bytes(args[2])?)
+            let it = patch(old, new)
+            if apply(old, it)? != new { fail Problem { message: "the patch does not give ${args[2]}" } }
+            std.sys.Fs.write_atomic(args[3], it)?
+            0
+        } else {
+            std.sys.Stdio.eprintln("usage: levels numbers TOP | levels level TOP PART,PART lottie|programs | levels settle TOP BASE LEVEL | levels patch OLD NEW OUT")
+            2
+        }
+    } catch {
+        std.sys.IoError { .. } => 1
+        Problem { message } => {
+            std.sys.Stdio.eprintln("levels: $message")
+            1
+        }
+    }
+}
+
+priv fn read_text(path: str) -> str needs { std.sys.Fs } fails { Problem } {
+    std.sys.Fs.read_text(path) catch { _ => fail Problem { message: "cannot read $path" } }
+}
+
+priv fn read_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Problem } {
+    (std.sys.Fs.read_regular_bounded(path, 1 << 26) catch { _ => fail Problem { message: "cannot read $path" } }).into_vec()
+}

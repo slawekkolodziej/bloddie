@@ -240,6 +240,11 @@ pub const MESH: u32 = 1 << 25
 /// Shapes with soft edges, which only .riv files have. The engine is without it, too.
 pub const SOFT: u32 = 1 << 26
 
+/// State machines and the extra operations of programs. Builds know them by `states.BUILT` and `prog.EXTRA`. Only scripts/build-levels.sh asks for
+/// them here: its one build learns its parts after it is compiled.
+pub const EXTRA: u32 = 1 << 28
+pub const ACTS: u32 = 1 << 29
+
 /// Whether a part is in this build, for what every engine has.
 @inline pub fn built(part: u32) -> bool { BUILT & part != 0 }
 /// Whether a part is in this build and loaded.

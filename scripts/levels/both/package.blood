@@ -1,0 +1,7 @@
+/// The players of `tiny` and `reel` in one build, which learns after it is compiled which parts it has. Only scripts/build-levels.sh builds it.
+Package {
+    name: "both"
+    caps: []
+    deps: [Dep { name: "tiny", caps: [] }, Dep { name: "reel", caps: [] }]
+    ffi: Ffi { symbols: ["tn_*", "rl_*"] }
+}

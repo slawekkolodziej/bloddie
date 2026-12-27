@@ -12,7 +12,7 @@ import { optimize, type OptimizeOptions } from '../src/optimize.ts'
 import { photo } from './adapters.ts'
 
 const k = (value: unknown) => ({ a: 0, k: value })
-const rect = (color: number[]) => ({ ty: 4, ip: 0, op: 120, st: 0, ks: {}, shapes: [{ ty: 'rc', p: k([50, 50]), s: { a: 1, k: [{ t: 0, s: [40, 40], i: { x: 1, y: 1 }, o: { x: 0, y: 0 } }, { t: 120, s: [90, 90] }] }, r: k(0) }, { ty: 'fl', c: k(color), o: k(100) }] })
+const rect = (color: number[], line: object[] = []) => ({ ty: 4, ip: 0, op: 120, st: 0, ks: {}, shapes: [{ ty: 'rc', p: k([50, 50]), s: { a: 1, k: [{ t: 0, s: [40, 40], i: { x: 1, y: 1 }, o: { x: 0, y: 0 } }, { t: 120, s: [90, 90] }] }, r: k(0) }, ...line, { ty: 'fl', c: k(color), o: k(100) }] })
 const file = (color: number[], more: object[] = [], assets: object[] = []) => JSON.stringify({ v: '5.9.0', fr: 60, ip: 0, op: 120, w: 100, h: 100, assets, layers: [rect(color), ...more] })
 /** An image that is not there cannot be compiled. */
 const lacking = [[{ ty: 2, ip: 0, op: 120, st: 0, refId: 'gone', ks: {} }], [{ id: 'gone', w: 9, h: 9, u: '', p: 'gone.png' }]] as const
@@ -20,6 +20,8 @@ const files: Record<string, string | Uint8Array> = { 'door.riv': door(), 'red.js
 const how = { autoplay: true, loop: true }
 files['slide.riv'] = slide()
 files['glow.riv'] = glow()
+/** With a line around it, which the smallest player cannot draw. */
+files['line.json'] = JSON.stringify({ v: '5.9.0', fr: 60, ip: 0, op: 120, w: 100, h: 100, layers: [rect([1, 0, 0], [{ ty: 'st', c: k([0, 0, 1]), o: k(100), w: k(4) }])] })
 const get = (name: string, options?: OptimizeOptions) => optimize(Buffer.from(files[name]!), options)
 /** The same in a page. */
 const tag = async (id: string, name: string, attributes = {}, options?: OptimizeOptions) => markup(await get(name, options), { id, ...how, ...attributes })
@@ -28,6 +30,10 @@ const types: Record<string, string> = { '.js': 'text/javascript', '.wasm': 'appl
 let server: Server
 let base: string
 let html = ''
+/** What the server does to some files, by a part of their names: so many milliseconds before it answers, or other bytes, or `null` for none. */
+let spoiled: Record<string, number | null | ((data: Buffer) => Buffer)> = {}
+/** When each file of the player was asked for, and when it was all sent. */
+let times: Record<string, [asked: number, sent: number]> = {}
 
 test.beforeAll(async () => {
   server = createServer((request, response) => {
@@ -37,13 +43,24 @@ test.beforeAll(async () => {
     if (pathname.startsWith('/formats/')) return send(200, 'application/octet-stream', readFileSync(new URL(`.${pathname}`, import.meta.url)))
     if (files[pathname.slice(1)]) return send(200, 'application/json', files[pathname.slice(1)]!)
     const path = new URL(`../../player${pathname}`, import.meta.url)
-    if (pathname.startsWith('/dist/') && existsSync(path)) return send(200, types[extname(pathname)] ?? 'text/plain', readFileSync(path))
+    if (pathname.startsWith('/dist/') && existsSync(path)) {
+      const how = Object.entries(spoiled).find(([part]) => pathname.includes(part))?.[1]
+      const data = readFileSync(path)
+      const name = pathname.split('/').pop()!
+      times[name] = [performance.now(), 0]
+      if (how === null) return send(404, 'text/plain', '')
+      return void setTimeout(() => {
+        send(200, types[extname(pathname)] ?? 'text/plain', typeof how === 'function' ? how(data) : data)
+        times[name]![1] = performance.now()
+      }, typeof how === 'number' ? how : 0)
+    }
     send(404, 'text/plain', '')
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 })
 test.afterAll(() => server.close())
+test.beforeEach(() => void ((spoiled = {}), (times = {})))
 test.setTimeout(60_000)
 
 // The compressed bytes determine the file name. Compare the player suffix,
@@ -110,7 +127,10 @@ const color = async (page: Page, id: string) => {
 /** Firefox, on a busy machine and without a graphics card, sometimes stops a page with any of our workers for ten seconds. */
 const shows = (page: Page, id: string, what: string) => expect.poll(() => color(page, id), { message: `${id} is ${what}`, timeout: 20_000 }).toBe({ red: '255,0,0', blue: '0,0,255' }[what])
 const moves = (page: Page, id: string) => page.locator(`#${id}`).evaluate((it: any) => new Promise((done) => { const seen = new Set(); it.player.on('frame', (frame: number) => seen.add(frame).size > 3 && done(true)) }))
-const SMALL = ['optimized.js', 'plugins/compiled/all-slots.wasm', 'plugins/compiled/raster-images-slots.js']
+/** The base alone plays what has solid shapes. */
+const SMALL = ['optimized.js', 'plugins/compiled/raster-images-slots.js', 'plugins/levels/base.wasm']
+/** What a file that needs more adds to the base. */
+const patch = (level: string) => [`plugins/levels/${level}.patch.wasm`, 'plugins/levels/patch.js']
 const ENGINE = ['engine.wasm', 'optimized.js', 'worker.js']
 
 test('a .riv loop uses the same worker as a compiled Lottie animation', async ({ page }) => {
@@ -125,7 +145,7 @@ test('a click opens the door with only its core player', async ({ page }) => {
   await expect.poll(() => color(page, 'a')).toBe(RED.join())
   await page.locator('#a').click()
   await expect.poll(() => color(page, 'a')).toBe(GREEN.join())
-  expect([wrong, dist()]).toEqual([[], ['interact.js', 'optimized.js', 'plugins/riv/acts-shapes-core.wasm', 'plugins/riv/acts.js']])
+  expect([wrong, dist()]).toEqual([[], ['interact.js', 'optimized.js', ...patch('acts-lines'), 'plugins/levels/base.wasm', 'plugins/riv/acts.js'].sort()])
 })
 
 test('a program below a Lottie loop waits until it comes near', async ({ page }) => {
@@ -146,7 +166,7 @@ test('programs with different builds each get their own player', async ({ page }
     await page.locator(`#${id}`).click()
     await expect.poll(() => color(page, id)).toBe(GREEN.join())
   }
-  expect(dist().filter((name) => name.endsWith('.wasm'))).toEqual(['plugins/riv/acts-all.wasm', 'plugins/riv/acts-shapes-core.wasm'])
+  expect(dist().filter((name) => name.endsWith('.wasm'))).toEqual(['plugins/levels/acts-full.patch.wasm', 'plugins/levels/acts-lines.patch.wasm', 'plugins/levels/base.wasm'])
   expect(wrong).toEqual([])
 })
 
@@ -156,6 +176,54 @@ test('a compiled animation plays without the engine', async ({ page }) => {
   await moves(page, 'a')
   expect([wrong, dist()]).toEqual([[], SMALL])
 })
+
+test('a file that needs more than the base gets one patch for it, when it comes near', async ({ page }) => {
+  const { wrong, asked, dist } = await open(page, (await tag('a', 'red.json')) + '<div style="height:3000px"></div>' + (await tag('b', 'line.json')))
+  await moves(page, 'a')
+  expect(dist()).toEqual(SMALL)
+  await page.locator('#b').scrollIntoViewIfNeeded()
+  await moves(page, 'b')
+  await shows(page, 'b', 'red')
+  // The animation at the top goes on in its player, which is the base still.
+  await page.locator('#a').scrollIntoViewIfNeeded()
+  await moves(page, 'a')
+  expect([wrong, dist()]).toEqual([[], [...SMALL, ...patch('lines')].sort()])
+  expect(asked.filter((url) => url.endsWith('base.wasm')).length).toBe(1)
+})
+
+test('a patch waits for the base only where something plays with the base alone', async ({ page }) => {
+  spoiled = { 'base.wasm': 500 }
+  await open(page, (await tag('a', 'red.json')) + (await tag('b', 'line.json')))
+  for (const id of ['a', 'b']) await moves(page, id)
+  expect(times['lines.patch.wasm']![0]).toBeGreaterThan(times['base.wasm']![1])
+  times = {}
+  await open(page, await tag('b', 'line.json'))
+  await moves(page, 'b')
+  expect(times['lines.patch.wasm']![0]).toBeLessThan(times['base.wasm']![1])
+})
+
+test('a file plays with a larger player that the page has already, instead of one more', async ({ page }) => {
+  const { wrong, dist } = await open(page, (await tag('b', 'line.json')) + '<div style="height:3000px"></div>' + (await tag('a', 'red.json')))
+  await moves(page, 'b')
+  await page.locator('#a').scrollIntoViewIfNeeded()
+  await moves(page, 'a')
+  await shows(page, 'a', 'red')
+  expect([wrong, dist(), await page.evaluate(() => performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('raster-images-slots.js')).length)]).toEqual([[], [...SMALL, ...patch('lines')].sort(), 1])
+})
+
+for (const [what, how] of [['does not arrive', null], ['is for another base', (data: Buffer) => Buffer.concat([data.subarray(0, 4), Buffer.from([1, 2, 3, 4]), data.subarray(8)])], ['is cut off', (data: Buffer) => data.subarray(0, data.length >> 1)]] as const)
+  test(`a patch that ${what} gives the finished build, and the console says so once`, async ({ page }) => {
+    spoiled = { '.patch.wasm': how }
+    const warned: string[] = []
+    page.on('console', (message) => message.type() === 'warning' && warned.push(message.text()))
+    const { wrong, dist } = await open(page, (await tag('a', 'red.json')) + (await tag('b', 'line.json')) + (await tag('c', 'door.riv')))
+    for (const id of ['a', 'b']) await moves(page, id).then(() => shows(page, id, 'red'))
+    await page.locator('#c').click()
+    await expect.poll(() => color(page, 'c')).toBe(GREEN.join())
+    expect(wrong.filter((text) => !/404/.test(text))).toEqual([])
+    expect(warned.filter((text) => text.startsWith('bloddie:')).length).toBe(1)
+    expect(dist().filter((name) => name.endsWith('.wasm') && !name.includes('.patch.'))).toEqual(['plugins/compiled/all-slots.wasm', 'plugins/levels/base.wasm', 'plugins/riv/acts-full.wasm'])
+  })
 
 test('one for the engine gets that, and nothing else', async ({ page }) => {
   const { wrong, dist } = await open(page, await tag('a', 'blue.json'))

@@ -1,11 +1,16 @@
-/** Each kind shares one worker. build.ts supplies the factory and the URLs, including after bundling. */
-import { create, files } from 'players'
+/**
+ * Each level of ../levels.ts shares one worker. A file names the smallest one that can play it, and the page loads the base and a patch for it:
+ * see docs/decisions/0012-patches.md. build.ts supplies the factory and the URLs, including after bundling.
+ */
+import { create, files, levels, patches, patcher } from 'players'
 import type { Player as Engine } from '../../player/src/index.ts'
 import type { PlayerOptions, Stats } from '../../player/src/types.ts'
 import type { BloddiePlayer } from '../../player/src/element.ts'
 import { canvasFor, type Kind } from '../../rive/src/canvases.ts'
 import type { Element } from '../../rive/src/teach.ts'
 import { FORMAT, isCompiled } from '../format.ts'
+import { BASE } from '../levels.ts'
+import { bytesAt, patched } from './patched.ts'
 
 // Those of 'bloddie' are of another copy, which plays nothing here.
 const live = create()
@@ -25,20 +30,51 @@ export async function stats(): Promise<Stats | undefined> {
 let engine: Kind = live.Player
 const players = new Map<string, Kind>()
 
-function forBuild(build: string) {
-  if (!players.has(build)) {
-    const it = create(true)
-    it.configure(files[build]!())
+/** The bytes of the base, for all that are made of it. */
+let base: Promise<ArrayBuffer> | undefined
+/** The canvases of what plays with the base alone. */
+const plain: HTMLCanvasElement[] = []
+/** As far away as the player starts to load a file. */
+const near = (canvas: HTMLCanvasElement) => {
+  const { top, bottom, width } = canvas.getBoundingClientRect()
+  return width > 0 && bottom > -300 && top < innerHeight + 300
+}
+
+/**
+ * A player from the base and the patch of a level. The page asks for it when the first animation of the level comes near. If something that one can see
+ * plays with the base alone, the patch is only asked for when the base is there, so that it does not slow the base down. Else both come at once.
+ */
+function made(level: string, whole: string, priority?: RequestPriority) {
+  const first = (base ??= bytesAt(patches[BASE]!(), priority))
+  first.catch(() => (base = undefined))
+  const patch = () => bytesAt(patches[level]!(), priority)
+  return patched(first, level === BASE ? undefined : plain.some(near) ? first.then(patch) : patch(), `${patcher()}`, whole, priority)
+}
+
+/**
+ * The player for what a URL names. A level has all that those before it of its kind have, so a larger one that is there already plays the file too,
+ * without one more worker. Results of versions before the levels name nothing, or a build that the browser draws.
+ */
+function forBuild(canvas: HTMLCanvasElement, build = 'all-slots') {
+  const names = Object.keys(patches)
+  let name = levels[build] ?? (files[build] ? build : levels['all-slots']!)
+  if (patches[name]) name = names.slice(names.indexOf(name)).find((other) => players.has(other) && /^(acts|reel)/.test(other) === /^(acts|reel)/.test(name)) ?? name
+  if (!players.has(name)) {
+    const level = name
+    const it = create(true, patches[level] && ((url, priority) => made(level, url, priority)))
+    it.configure(files[name]!())
     copies.push(it)
-    players.set(build, it.Player)
+    players.set(name, it.Player)
   }
-  return players.get(build)!
+  if (name === BASE) plain.push(canvas)
+  return players.get(name)!
 }
 
 export const Player = function (canvas: HTMLCanvasElement, options: PlayerOptions) {
   const { src } = options
   const compiled = typeof src === 'string' && isCompiled(src)
-  const Kind = compiled ? forBuild(/\.((?:acts|reel)-[\w-]+)\.bin(?:[?#]|$)/.exec(src)?.[1] ?? 'compiled') : engine
+  // The last one counts: who keeps files under names of their own has it behind a `#`.
+  const Kind = compiled ? forBuild(canvas, /.*\.([a-z-]+)\.bin(?:[?#]|$)/.exec(src)?.[1]) : engine
   // A canvas cannot get out of the worker of a player.
   const player = new Kind(canvasFor(Kind, canvas, undefined), options) as Engine
   // Kept results can be older than the player, or newer. The first picture stays.

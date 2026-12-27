@@ -12,6 +12,7 @@ import { build, type BuildOptions, type Plugin } from 'esbuild'
 import { CORE, SHAPES, SHEET } from '../rive/parts.ts'
 import { workerFor } from '../core/src/program.ts'
 import { BUILDS, workerOf } from './parts.ts'
+import { fileOf, levelOf, LEVELS, wholeOf, workerOf as workerOfLevel } from './levels.ts'
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const outdir = here('../core/dist/compiled')
@@ -52,10 +53,14 @@ await Promise.all([
   build({ ...common, entryPoints: { page: 'src/page.ts', films: 'src/films.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }, replace({ 'download.ts': 'download.ts' })] }),
   build({ ...common, entryPoints: { css: 'src/css.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: here('src/sheet.ts') })) }] }),
   ...WORKERS.map(worker),
+  // For pages that make a player of the base and a patch.
+  build({ ...common, outdir: here('../core/dist/levels'), entryPoints: { patch: 'src/patch-worker.ts' } }),
 ])
 if (!process.argv.includes('--js')) {
   mkdirSync(outdir, { recursive: true })
-  await Promise.all(Object.entries(BUILDS).map(([name, parts]) => promisify(execFile)(here('../../scripts/build-tiny-wasm.sh'), [resolve(outdir, `${name}.wasm`), ...parts])))
+  // The base, and a patch to it for every other level.
+  const levels = promisify(execFile)(here('../../scripts/build-levels.sh'), [here('../core/dist/levels'), ...Object.entries(LEVELS).map(([name, { programs, parts }]) => `${name}=${programs ? 'programs' : 'lottie'}:${parts}`)])
+  await Promise.all([levels, ...Object.entries(BUILDS).map(([name, parts]) => promisify(execFile)(here('../../scripts/build-tiny-wasm.sh'), [resolve(outdir, `${name}.wasm`), ...parts]))])
 }
 
 /** One copy of the page code. Each kind of worker gets its own instance, with its own canvases and queue. */
@@ -64,14 +69,17 @@ const factory = await build({
   ...common, write: false, external, define: { ENGINE: 'true', MAIN: 'false' },
   stdin: { contents: "import { configure, stats, Player } from './index.ts'; api = { configure, stats, Player }", resolveDir: player },
   plugins: [replace({ 'download.ts': 'optimized-download.ts' })],
-  banner: { js: 'export function create(stream){let api;' }, footer: { js: 'return api}' },
+  banner: { js: 'export function create(stream,level){let api;' }, footer: { js: 'return api}' },
 })
-// Bundlers need each URL written out. Only the worker and wasm of a player that starts are fetched.
+// Bundlers need each URL written out. Only the files of a player that starts are fetched: its worker, and the base and its patch. The finished build is
+// for when those two do not make a player. Where the browser draws there are no levels.
 const variants = ['acts', 'reel'].flatMap((kind) => [...Object.keys(SHAPES), SHEET, ...Object.keys(CORE).map((name) => name + '-core')].map((name) => kind + '-' + name))
-const assets = variants.map((name) => [name, workerFor(name), 'riv/' + name + '.wasm'])
-assets.push(['compiled', 'compiled/raster-images-slots.js', 'compiled/all-slots.wasm'])
+const sheets = variants.filter((name) => !levelOf(name))
+const assets = [...Object.keys(LEVELS).map((name) => [name, workerOfLevel(name), wholeOf(name)]), ...sheets.map((name) => [name, workerFor(name), 'riv/' + name + '.wasm'])]
 const urls = assets.map(([name, worker, wasm]) =>
   `"${name}":()=>({workerUrl:new URL('./plugins/${worker}', import.meta.url),wasmUrl:new URL('./plugins/${wasm}', import.meta.url)})`)
+const patches = Object.keys(LEVELS).map((name) => `"${name}":()=>new URL('./plugins/levels/${fileOf(name)}', import.meta.url)`)
+const levels = Object.fromEntries([...Object.keys(BUILDS), ...variants].flatMap((build) => (levelOf(build) ? [[build, levelOf(build)]] : [])))
 await build({
   ...common, outdir: here('../player/dist'), entryPoints: { optimized: 'src/optimized-element.ts' }, external,
   define: { ENGINE: 'true', MAIN: 'false', 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },
@@ -79,7 +87,7 @@ await build({
     name: 'players',
     setup({ onLoad, onResolve }) {
       onResolve({ filter: /^players$/ }, () => ({ path: 'players', namespace: 'players' }))
-      onLoad({ filter: /./, namespace: 'players' }, () => ({ contents: factory.outputFiles[0]!.text + 'export const files={' + urls.join() + '}', resolveDir: player }))
+      onLoad({ filter: /./, namespace: 'players' }, () => ({ contents: factory.outputFiles[0]!.text + 'export const files={' + urls.join() + '};export const patches={' + patches.join() + "};export const patcher=()=>new URL('./plugins/levels/patch.js', import.meta.url);export const levels=" + JSON.stringify(levels), resolveDir: player }))
       onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: here('src/optimized.ts') }))
     },
   }],
@@ -94,6 +102,16 @@ for (const name of ['page.js', 'films.js', 'css.js', ...WORKERS.map((name) => `$
   const data = readFileSync(resolve(outdir, name))
   console.log(`${name.padEnd(18)} ${data.length} bytes, ${gzipSync(data, { level: 9 }).length} gzip, ${brotliCompressSync(data).length} brotli`)
 }
+let over = false
+for (const [name, { limit }] of Object.entries(LEVELS)) {
+  const file = here(`../core/dist/levels/${fileOf(name)}`)
+  if (!existsSync(file)) continue
+  const data = readFileSync(file)
+  const size = gzipSync(data, { level: 9 }).length / 1024
+  over ||= size > limit
+  console.log(`levels/${fileOf(name).padEnd(24)} ${size.toFixed(2).padStart(6)} KB gzip of ${limit}, ${(brotliCompressSync(data).length / 1024).toFixed(2).padStart(6)} KB brotli ${size > limit ? 'OVER BUDGET' : 'ok'}`)
+}
+if (over) process.exit(1)
 // Whatever the player learns that needs the engine has to fall out here: see `ENGINE` in packages/player/src/build.d.ts.
 if (gzipSync(readFileSync(resolve(outdir, 'page.js')), { level: 9 }).length > 5050) throw new Error('page.js is larger than 5050 bytes')
 if (gzipSync(readFileSync(resolve(outdir, 'css.js')), { level: 9 }).length > 4300) throw new Error('css.js is larger than 4300 bytes')

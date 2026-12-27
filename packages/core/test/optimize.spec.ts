@@ -91,7 +91,8 @@ test('files go to `put`, with names that change with the content', async () => {
   const { files, put } = bucket()
   const hero = await web(large)({ put })
   const [name] = Object.keys(files).filter((name) => name.endsWith('.bin'))
-  expect(name).toMatch(/^my-20hero-v2-[0-9a-f]{16}\.bin$/)
+  // Before `.bin` is the smallest build that plays it. The player loads no more than that.
+  expect(name).toMatch(/^my-20hero-v2-[0-9a-f]{16}\.shapes\.bin$/)
   expect(hero).toMatchObject({ player: 'compiled', src: `https://cdn.example.com/${name}` })
   expect(files[name!]!.type).toBe('application/octet-stream')
   expect(await web(large)({ put })).toEqual(hero)
@@ -107,7 +108,7 @@ test('the player knows compiled files, whatever `put` calls them', async () => {
   for (const url of ['https://x.com/?id=7', 'https://x.com/7', '/files/a.bin?sig=1']) {
     const { src } = await web(large)({ put: (name) => (name.endsWith('.bin') ? url : '/x') })
     expect(isCompiled(src), url).toBe(true)
-    expect(src.replace('#.bin', '')).toBe(url)
+    expect(src.replace('#.shapes.bin', '')).toBe(url)
   }
 })
 

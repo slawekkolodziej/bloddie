@@ -93,7 +93,8 @@ async function one({ path, name }: { path: string; name: string }, format: Forma
     // A new file next to the old one, unless somebody says where. A folder keeps its structure.
     const next = join(isUrl(path) ? '.' : dirname(path), `${bare(basename(name))}${format === 'lottie' ? '.min' : ''}${extension}`)
     const to = output === undefined ? next : several ? join(output, bare(name) + extension) : output
-    if (extension.endsWith('.bin') && extension !== '.bin' && !to.endsWith(extension)) throw new Error(`The player needs a file name ending in ${extension}`)
+    // A compiled Lottie file under another name plays too, with a larger player than it needs.
+    if (/^\.(acts|reel)-/.test(extension) && !to.endsWith(extension)) throw new Error(`The player needs a file name ending in ${extension}`)
     if (resolve(to) === resolve(path)) throw new Error('the result would replace the original. Choose another path with -o')
     if (same && output === undefined) return { name, before, after: before, note: 'no images to make smaller. Try --format compiled' }
     await mkdir(dirname(to), { recursive: true })

@@ -4,9 +4,10 @@
  */
 import { createHash } from 'node:crypto'
 import { deflateRawSync } from 'node:zlib'
-import { FORMAT, isCompiled } from '../../tiny/format.ts'
+import { FORMAT } from '../../tiny/format.ts'
 import { isRiv, machineOf, momentOf } from './attributes.ts'
 import { rivPlayer } from './program.ts'
+import { buildFor } from '../../tiny/parts.ts'
 import { whole } from './beside.ts'
 import type { Job } from './codecs.ts'
 import type { Converted, ConvertOptions } from './convert.ts'
@@ -114,17 +115,18 @@ export async function open({ convert: run, encode, film: describe }: Host, sourc
     prepare: (name: string, attributes: Attributes, limits: Limits, segment?: readonly number[]) =>
       prepare(name + extension, small, momentOf(attributes), { convert, limits, segment, original: source, sizes, rough, ...(load && { load: find }), ...(attributes.theme && { theme: attributes.theme }) }),
     /** For our own player. */
-    async compiled(theme?: string): Promise<{ data: Buffer; acts: boolean; extension: string } | { data?: undefined; problem: string }> {
+    async compiled(theme?: string): Promise<{ data: Buffer; acts: boolean; extension: string; program?: true } | { data?: undefined; problem: string }> {
       try {
         const { film, filmProblem, riv } = await convert(small, { film: true, slots: true, format: FORMAT, paint, ...(theme && { theme }), ...(load && { load: find }) })
         if (riv && !film) {
           if (!riv.program) return { problem: riv.problem ?? filmProblem! }
           const { build, notes } = rivPlayer([riv], [attributes.render])
           if (notes[0]) problems.push(notes[0])
-          return { data: deflateRawSync(riv.program.data, { level: 9 }), acts: false, extension: `.${build}.bin` }
+          return { data: deflateRawSync(riv.program.data, { level: 9 }), acts: false, extension: `.${build}.bin`, program: true }
         }
         if (film) describe?.(film.facts)
-        return film ? { data: deflateRawSync(film.data, { level: 9 }), acts: !!film.facts.acts, extension: '.bin' } : { problem: filmProblem! }
+        // The name of the smallest build that plays it: `bloddie/optimized` loads no more than that.
+        return film ? { data: deflateRawSync(film.data, { level: 9 }), acts: !!film.facts.acts, extension: `.${buildFor(film.facts)}.bin` } : { problem: filmProblem! }
       } catch (error) {
         return { problem: why(error) }
       }
@@ -142,7 +144,7 @@ export async function open({ convert: run, encode, film: describe }: Host, sourc
 /** What a file is called. The same content has the same name, whoever has put it there. */
 const nameOf = (name: string, extension: string, data: Uint8Array) => `${name}-${createHash('sha256').update(data).digest('hex').slice(0, 16)}${extension}`
 /** By that the player knows which they are, also from who gives his files names of his own. */
-const marked = (url: string, extension: string) => ((extension === '.bin' ? isCompiled(url) : url.endsWith(extension)) ? url : `${url}#${extension}`)
+const marked = (url: string, extension: string) => (url.endsWith(extension) ? url : `${url}#${extension}`)
 
 export const optimizer = (host: Host): Optimize => async (from, { allow, attributes: given = {}, put, load, seconds = 30 } = {}) => {
   const end = Date.now() + seconds * 1000
@@ -193,7 +195,7 @@ export const optimizer = (host: Host): Optimize => async (from, { allow, attribu
     const type = 'application/octet-stream'
     if (data.length <= inline || put) {
       const url = data.length <= inline ? `data:${type};base64,${data.toString('base64')}` : await upload(data, extension, type)
-      return finish({ ...picture, src: marked(url, extension), player: extension === '.bin' ? 'compiled' : 'program' })
+      return finish({ ...picture, src: marked(url, extension), player: film.program ? 'program' : 'compiled' })
     }
     problems.push(`not compiled: with ${kb(data.length)} it is too large for the page, and there is no "put" to keep it elsewhere`)
   } else problems.push(`not compiled: ${film.data ? ACTS : film.problem}`)

@@ -1,0 +1,57 @@
+/// What JavaScript calls in the one build of scripts/build-levels.sh: the exports of `tiny` under their own names, and those of `reel` as `rl_*`.
+/// A base and patches are made of it, see docs/decisions/0012-patches.md. The script takes the `@export`s out of both packages, as two can't have one name.
+namespace both
+
+@export("tn_load")
+pub fn tn_load(data: [u8]) -> u64 { tiny.tn_load(data) }
+
+@export("tn_unload")
+pub fn tn_unload(h: u64) { tiny.tn_unload(h) }
+
+@export("tn_image")
+pub fn tn_image(h: u64, index: u32, width: u32, height: u32, rgba: [u8]) -> i32 { tiny.tn_image(h, index, width, height, rgba) }
+
+@export("tn_view")
+pub fn tn_view(h: u64, width: u32, height: u32, fit: u32, ax: f32, ay: f32, unit: f32, mut mat: [f32]) -> i32 { tiny.tn_view(h, width, height, fit, ax, ay, unit, mut mat) }
+
+@export("tn_command")
+pub fn tn_command(h: u64, cmd: u32, a: f32, b: f32) -> i32 { tiny.tn_command(h, cmd, a, b) }
+
+@export("tn_tick")
+pub fn tn_tick(h: u64, now_ms: f64, mut out: [f32]) -> i32 { tiny.tn_tick(h, now_ms, mut out) }
+
+@export("tn_render")
+pub fn tn_render(h: u64, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32 { tiny.tn_render(h, fresh, mut px, mut rect) }
+
+@export("tn_again")
+pub fn tn_again(h: u64, data: [u8]) -> i32 { tiny.tn_again(h, data) }
+
+@export("rl_load")
+pub fn rl_load(data: [u8]) -> u64 { reel.tn_load(data) }
+
+@export("rl_info")
+pub fn rl_info(h: u64, mut out: [f32]) -> i32 { reel.tn_info(h, mut out) }
+
+@export("rl_unload")
+pub fn rl_unload(h: u64) { reel.tn_unload(h) }
+
+@export("rl_image")
+pub fn rl_image(h: u64, index: u32, width: u32, height: u32, rgba: [u8]) -> i32 { reel.tn_image(h, index, width, height, rgba) }
+
+@export("rl_view")
+pub fn rl_view(h: u64, width: u32, height: u32, fit: u32, ax: f32, ay: f32, unit: f32, mut mat: [f32]) -> i32 { reel.tn_view(h, width, height, fit, ax, ay, unit, mut mat) }
+
+@export("rl_command")
+pub fn rl_command(h: u64, cmd: u32, a: f32, b: f32) -> i32 { reel.tn_command(h, cmd, a, b) }
+
+@export("rl_tick")
+pub fn rl_tick(h: u64, now_ms: f64, mut out: [f32]) -> i32 { reel.tn_tick(h, now_ms, mut out) }
+
+@export("rl_render")
+pub fn rl_render(h: u64, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32 { reel.tn_render(h, fresh, mut px, mut rect) }
+
+@export("rl_sheet")
+pub fn rl_sheet(h: u64, mut out: [u32]) -> i32 { reel.tn_sheet(h, mut out) }
+
+@export("rl_machine")
+pub fn rl_machine(h: u64, op: u32, a: f32, b: f32, mut out: [u32]) -> i32 { reel.tn_machine(h, op, a, b, mut out) }

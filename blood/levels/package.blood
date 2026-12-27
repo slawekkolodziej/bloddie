@@ -1,0 +1,3 @@
+/// Developer tool: makes a base and the builds above it from one build that learns its parts after it is compiled, and the patches between them.
+/// Used by scripts/build-levels.sh, never shipped.
+Package { name: "levels", entry: "levels.main", deps: [Dep { name: "dlist", caps: [] }] }

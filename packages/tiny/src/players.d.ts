@@ -1,5 +1,14 @@
 /** Supplied by build.ts. */
 declare module 'players' {
-  export function create(stream?: boolean): typeof import('../../player/src/index.ts')
-  export const files: Record<string, () => import('../../player/src/index.ts').Config>
+  type Config = import('../../player/src/index.ts').Config
+  /** `level`: what stands in for the download of the wasm file, see optimized-download.ts. */
+  export function create(stream?: boolean, level?: (url: string, priority?: RequestPriority) => Promise<Response>): typeof import('../../player/src/index.ts')
+  /** Worker and finished build by level of ../levels.ts, and by build where the browser draws. */
+  export const files: Record<string, () => Config>
+  /** The file of each level: the base, and patches to it. */
+  export const patches: Record<string, () => URL>
+  /** The worker that makes a player of the base and a patch. Some bundlers put a string there. */
+  export const patcher: () => URL | string
+  /** The level for each finished build, which is what the URL of a compiled file names. */
+  export const levels: Record<string, string>
 }

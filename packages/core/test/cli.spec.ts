@@ -1,7 +1,7 @@
 /** `npx bloddie optimize`, as somebody types it. */
 import { expect, test } from '@playwright/test'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { photo } from './adapters.ts'
@@ -47,8 +47,9 @@ test('a folder keeps its structure, and files that fail do not stop the others',
   expect(stdout).toMatch(/Total of 3 /)
   expect(stdout).not.toContain('done.min.json')
   expect(status).toBe(1)
-  for (const name of ['hero.bin', 'sub/flat.bin', 'sub/next.bin']) expect(existsSync(info.outputPath('out', name)), name).toBe(true)
-  for (const name of ['bad.bin', 'lost.bin', 'lost.json']) expect(existsSync(info.outputPath('out', name)), name).toBe(false)
+  // Before `.bin` is the smallest build that plays the file.
+  expect(readdirSync(info.outputPath('out'), { recursive: true }).filter((name) => `${name}`.endsWith('.bin')).sort()).toEqual(['hero.images.bin', 'sub/flat.shapes.bin', 'sub/next.images.bin'])
+  expect(existsSync(info.outputPath('out', 'lost.json'))).toBe(false)
 })
 
 test('it writes where it is told, but never over the original', ({}, info) => {
@@ -64,7 +65,7 @@ test('it writes where it is told, but never over the original', ({}, info) => {
 test('a folder of .riv files gets a program and a film, or SVG on request', ({}, info) => {
   const at = folder(info.outputPath('in'), { 'door.riv': door(), 'loop.riv': slide() })
   expect(run(at, 'optimize', '.').status).toBe(0)
-  for (const name of ['door.acts-shapes-core.bin', 'loop.bin']) expect(existsSync(join(at, name))).toBe(true)
+  for (const name of ['door.acts-shapes-core.bin', 'loop.shapes.bin']) expect(existsSync(join(at, name))).toBe(true)
   expect(run(at, 'optimize', 'door.riv', '--format', 'svg', '--artboard', 'Board', '--state-machine', 'Door').status).toBe(0)
   expect(readFileSync(join(at, 'door.svg'), 'utf8')).toMatch(/^<svg/)
 })

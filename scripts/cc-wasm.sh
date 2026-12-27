@@ -22,6 +22,8 @@ hot="$hot"'|(mask|over|keep|fill|scale|shade|gradient|bitmap|overlay|multiply|un
 hot="$hot"'|mix|mix_f|mix_path|build_ramp|premultiply|unit_byte|clear_area|clear_start|mul_halves|pack_color|finite_unit|paint_span|over_solid|[a-z]*_px'
 hot="$hot"'|fill_cov|load_[a-z]*|(tint|smooth|resample|lerp|alpha)_rows?|look_up)\$'
 hot="$hot"'|eval\.(measure|append_run|contour)\$|tiny\.points\$|std\.f32\.(min|max)\$'
+# scripts/levels/cc.sh adds those that ask which parts a build has: they have to go into every caller.
+hot="$hot${BLODDIE_ASKERS:+|$BLODDIE_ASKERS}"
 
 ir=
 for arg in "$@"; do

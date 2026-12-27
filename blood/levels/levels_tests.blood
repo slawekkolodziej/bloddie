@@ -1,0 +1,100 @@
+namespace levels
+
+/// `main` asks and takes the closure `b` if it has the part; `far` is for programs, and takes `a`. `plain` never asks.
+priv fn top() -> str {
+    let lines = [
+        "(module",
+        " (table $$0 3 3 funcref)",
+        " (elem $$0 (i32.const 7919) $$a $$b)",
+        " (data $$.rodata (i32.const 1024) \"used\")",
+        " (data $$.data (i32.const 1200) \"\\00\\04\\00\\00\")",
+        " (export \"tn_load\" (func $$main))",
+        " (export \"tn_again\" (func $$again))",
+        " (export \"rl_load\" (func $$far))",
+        " (func $$built_mask (result i32)",
+        "  (i32.load (i32.const 1016))",
+        " )",
+        " (func $$main",
+        "  (if (i32.and (call $$built_mask) (i32.const 2)) (then",
+        "   (call_indirect (i32.const 7920))))",
+        "  (call $$plain)",
+        " )",
+        " (func $$plain",
+        "  (drop (i32.load8_u offset=1024 (i32.const 0)))",
+        " )",
+        " (func $$again",
+        "  (drop (i32.const 1101))",
+        " )",
+        " (func $$far",
+        "  (call_indirect (i32.const 7919))",
+        " )",
+        " (func $$a)",
+        " (func $$b)",
+        ")",
+    ]
+    let out = ""
+    for i in 0..lines.len() {
+        if i > 0 { out.push("\n") }
+        out.push(lines[i])
+    }
+    out
+}
+
+test "a player for Lottie files keeps the closures that its exports reach, under small numbers" {
+    let it = level(top(), dlist.FX, false)?
+    assert it.contains(" (elem $$e1 (i32.const 2) $$b)")
+    assert !it.contains("$$a $$b")
+    assert it.contains("(call_indirect (i32.const 2))")
+    assert it.contains(" (func $$built_mask (result i32)\n  (i32.const 2)\n )")
+    assert it.contains("\"used\"")
+    assert !it.contains("rl_load") && !it.contains("tn_again")
+    assert it.contains(" (table $$0 3 3 funcref)")
+}
+
+test "slots bring their export" {
+    assert level(top(), dlist.SLOTS, false)?.contains(" (export \"tn_again\" (func $$again))")
+}
+
+test "a closure in the data is refused, as it would keep its large number" {
+    assert (try { level(top().replace("\\00\\04\\00\\00", "\\ef\\1e\\00\\00"), dlist.FX, false)?; false } catch { Problem { .. } => true })
+}
+
+test "a player for programs has their exports under the names of the other one, which stays as ln_" {
+    let it = level(top(), dlist.FX, true)?
+    assert it.contains(" (export \"tn_load\" (func $$far))") && it.contains(" (export \"ln_load\" (func $$main))")
+    assert it.contains(" (elem $$e0 (i32.const 1) $$a $$b)")
+}
+
+test "parts have the names of dlist" {
+    assert parts("PIXELS,ACTS")? == dlist.PIXELS | dlist.ACTS
+    assert (try { parts("PIXELS,OTHER")?; false } catch { Problem { .. } => true })
+}
+
+test "a module that asks nothing, or has its closures elsewhere, is refused" {
+    assert (try { level(top().replace("7919) $$a", "5) $$a"), 2, false)?; false } catch { Problem { .. } => true })
+    assert (try { level(top().replace("$$built_mask", "$$other"), 2, false)?; false } catch { Problem { .. } => true })
+}
+
+test "what never asked gets its text back, and what the base has comes first in its order" {
+    let whole = prune(top(), true)?
+    let base = "(module\n (func $$plain)\n (func $$main)\n)"
+    let level = "(module\n (func $$far\n  (changed)\n )\n (func $$main\n  (folded)\n )\n (func $$plain\n  (changed)\n )\n)"
+    let it = settle(whole, base, level)
+    assert it == "(module\n (func $$plain\n  (drop (i32.load8_u offset=1024 (i32.const 0)))\n )\n (func $$main\n  (folded)\n )\n (func $$far\n  (call_indirect (i32.const 1))\n )\n)"
+    assert settle(whole, "", level).starts_with("(module\n (func $$far\n  (call_indirect")
+}
+
+test "a patch makes the new file of the old one, and fits no other" {
+    let (old, new): (Vec<u8>, Vec<u8>) = ([], [])
+    for i in 0..600u64 { old.push((i * 7 % 251).to_u8()) }
+    for i in 300..500u64 { new.push(old[i]) }
+    for i in 0..40u64 { new.push((i * 3).to_u8()) }
+    for i in 0..300u64 { new.push(old[i]) }
+    let it = patch(old, new)
+    assert it.len() < 80
+    assert apply(old, it)? == new
+    old[5] = 0
+    assert (try { apply(old, it)?; false } catch { Problem { .. } => true })
+    assert (try { apply(new, it[..it.len() - 3])?; false } catch { Problem { .. } => true })
+    assert apply([], patch([], [1, 2, 3]))? == [1, 2, 3]
+}

@@ -247,15 +247,18 @@ for (const name of names) {
     test('the player is in files of its own, each of them once and with a hash in its name', async () => {
       const all = readdirSync(made(name).folder, { recursive: true, encoding: 'utf8' })
       const wasm = all.filter((file) => file.endsWith('.wasm'))
-      const names = new Map(['../../player/dist/', '../dist/compiled/', '../dist/riv/'].flatMap((from) => {
+      const names = new Map(['../../player/dist/', '../dist/compiled/', '../dist/riv/', '../dist/levels/'].flatMap((from) => {
         const folder = new URL(from, import.meta.url)
-        return readdirSync(folder).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(file, folder)).toString('base64'), (/compiled|riv/.exec(from)?.[0].concat('/') ?? '') + file] as const)
+        return readdirSync(folder).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(file, folder)).toString('base64'), (/compiled|riv|levels/.exec(from)?.[0].concat('/') ?? '') + file] as const)
       }))
-      // optimized.js can receive any Rive program from the server at run time.
-      const programs = [...names.values()].filter((name) => name.startsWith('riv/')).sort()
+      // optimized.js can receive any file from the server at run time. It makes its players of the base and a patch, and has two finished builds for
+      // when that fails. Where the browser draws a program, there are no patches.
+      const levels = [...names.values()].filter((name) => name.startsWith('levels/')).sort()
+      // The door is an import of the site, and has the finished build for it.
+      const programs = ['riv/acts-full.wasm', 'riv/acts-shapes-core.wasm', 'riv/acts-sheet.wasm', 'riv/reel-sheet.wasm']
       expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
         'compiled/all-slots.wasm', 'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', ...(name === 'astro' ? [] : ['compiled/drawings.wasm']), 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/shapes.wasm']),
-        'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'machine.wasm', 'rare.wasm', ...programs, 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
+        'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', ...levels, 'machine.wasm', 'rare.wasm', ...programs, 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
       ])
       for (const file of all.filter((file) => /\.(wasm|js|json|bin)$/.test(file) && !(name === 'esbuild' && file.replace('.js', '') in cases))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
       const scripts = all.filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(made(name).folder, file), 'utf8'))
