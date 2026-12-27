@@ -25,5 +25,7 @@ const fonts = `@font-face{font-family:Spline;src:url(${regular}) format("woff2")
   </head>
   <body>
     <slot />
+    {/* Counts visits. Only the published page has an address, so tests and previews count nothing. */}
+    {Astro.site && <script is:inline type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "df9d3489bdf249e486daca9bc7b332d5"}'></script>}
   </body>
 </html>

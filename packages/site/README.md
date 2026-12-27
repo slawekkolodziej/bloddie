@@ -21,7 +21,8 @@ node scripts/relative.ts FOLDER   # builds it for any folder, with relative URLs
 - `src/data/numbers.ts` collects every number that the build doesn't measure itself. The numbers come from the documents in this repository, or from `measured.json`, which
   `scripts/measure.ts` writes. The build stops if a document doesn't have a number any more. A test fails if the size of the players has changed since the measurement. `scripts/weigh.ts`
   adds the numbers that the build knows.
-- `src/data/links.ts` is empty until there is a repository and a package. `src/data/snippets.ts` has all examples, written for the package `bloddie`.
+- `src/data/links.ts` has the addresses that the page links to. `src/data/snippets.ts` has all examples, written for the package `bloddie`.
+- `src/data/guides.ts` lists the guides for language models. The build writes `llms.txt`, which links to them, and a copy of each guide into `docs/`.
 - `src/pages/try.astro` plays files of visitors, so it is the only page with the full engine. Nothing is uploaded.
 - `src/pages/inside.astro` is what visitors see if they hold the drop in the name. The page loads it into a frame only then, because a page can only have one kind of player for Lottie files.
 
@@ -150,7 +151,7 @@ Any other host for static files works, too. `scripts/serve.ts` is an example wit
 - Send the headers below. `'unsafe-inline'` is there for the inline scripts and styles. The page shows no input from anybody.
 
 ```
-content-security-policy: default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'
+content-security-policy: default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; worker-src 'self'; connect-src 'self' https://cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'
 strict-transport-security: max-age=63072000; includeSubDomains
 x-content-type-options: nosniff
 referrer-policy: strict-origin-when-cross-origin
@@ -158,6 +159,6 @@ cross-origin-opener-policy: same-origin
 permissions-policy: camera=(), microphone=(), geolocation=()
 ```
 
-Set `SITE=https://…` for canonical links, and `BASE=/folder` if the page is not in the root.
+Set `SITE=https://…` for the published page: it adds canonical links and Cloudflare Web Analytics, which counts visits without cookies. Builds without `SITE` count nothing. Set `BASE=/folder` if the page is not in the root.
 
 The typeface is Spline Sans Mono (SIL Open Font License), reduced to the letters that the page uses.

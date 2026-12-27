@@ -171,9 +171,10 @@ test('letters around the pointer go along with it, but only the pointer comes ba
   await dive(page)
   const { x, y, height } = (await page.locator('.sea p').last().boundingBox())!, before = await words(page)
   let gone = 0
+  // The middle of three lines, as the last one can be short
   for (const right of [90, 200]) {
-    await page.mouse.move(x + right, y + height - 8)
-    await page.mouse.click(x + right, y + height - 8)
+    await page.mouse.move(x + right, y + height / 2)
+    await page.mouse.click(x + right, y + height / 2)
     await expect.poll(() => page.locator('.hole').count(), { timeout: 10_000 }).toBeGreaterThan(gone + 3)
     expect(await cursors(page)).toEqual(GONE)
     await found(page, 4500)
@@ -230,9 +231,10 @@ async function whole(page: Page, before: Awaited<ReturnType<typeof words>>, time
 
 for (const width of [375, 390, 402, 430]) test(`with every tap the shark has more letters, and 10 seconds after the last one all fly home, at ${width} px`, async ({ browser, browserName, url }) => {
   const page = await phone(browser, browserName, url, width), { at, unit, states } = await dive(page), before = await words(page)
-  const middle = async (what: string, down = 0.5) => { const { x, y, width, height } = (await page.locator(what).boundingBox())!; return [x + width / 2, y + height * down] as const }
+  const middle = async (what: string, down = 0.5, right = 0.5) => { const { x, y, width, height } = (await page.locator(what).boundingBox())!; return [x + width * right, y + height * down] as const }
   let gone = 0, last = 0
-  for (const spot of [await middle('#more'), await middle('.more p'), at(0.6, 0.45), at(0.1, 0.62), await middle('.sea p >> nth=0'), await middle('.sea p >> nth=1', 0.8)]) {
+  // The link is in the middle of the first text on the sea, so that one is tapped further to the left.
+  for (const spot of [await middle('#more'), await middle('.more p'), at(0.6, 0.45), at(0.1, 0.62), await middle('.sea p >> nth=0', 0.5, 0.2), await middle('.sea p >> nth=1', 0.8)]) {
     await page.touchscreen.tap(...spot)
     await until(page, 'shut')
     last = Date.now()

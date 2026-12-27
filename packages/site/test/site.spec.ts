@@ -1,6 +1,6 @@
 /** The built site, with the headers that README.md asks for. `pnpm build` first. */
 import { expect, test as base, type Locator, type Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { sizes, type Measured } from '../scripts/measure.ts'
 import { serve } from '../scripts/serve.ts'
 
@@ -304,10 +304,31 @@ test('the button for the background says what it would do', async ({ page }) => 
 })
 
 test('an address without a page says so, and leads back', async ({ page, said }) => {
-  expect((await page.goto('/llms.txt'))!.status()).toBe(404)
+  expect((await page.goto('/nothing-here'))!.status()).toBe(404)
   await expect(page.locator('h1')).toHaveText('no pulse here')
   await page.getByRole('link', { name: 'back to the front' }).click()
   await expect(page).toHaveURL('/')
   // Browsers report this one themselves.
   said.splice(0, said.length, ...said.filter((it) => !/404/.test(it)))
+})
+
+test('language models find every guide, and all links in them lead somewhere', async ({ request }) => {
+  const index = await (await request.get('/llms.txt')).text()
+  expect(index).toMatch(/^# Bloddie\n\n> Bloddie plays Lottie/)
+  const guides = [...new Set([...index.matchAll(/\]\((\/docs\/[\w-]+\.md)/g)].map(([, path]) => path!))]
+  expect(guides).toHaveLength(11)
+  const texts = [index, ...await Promise.all(guides.map(async (path) => {
+    const answer = await request.get(path)
+    expect(answer.status(), path).toBe(200)
+    expect(answer.headers()['content-type']).toContain('text/markdown')
+    return answer.text()
+  }))]
+  // Examples are not links.
+  expect(index).toContain('<bloddie-player src="./hero.json" autoplay loop>')
+  const root = new URL('../../../', import.meta.url)
+  for (const text of texts) for (const [, to] of text.replace(/^ *```[^]*?^ *```/gm, '').matchAll(/\]\(([^)#\s]+)/g)) {
+    const file = /^https:\/\/github\.com\/slawekkolodziej\/bloddie\/(?:blob|tree)\/main\/(.*)/.exec(to!)?.[1]
+    if (file) expect(existsSync(new URL(file, root)), to).toBe(true)
+    else if (!/^https?:/.test(to!)) expect(guides).toContain(to)
+  }
 })
