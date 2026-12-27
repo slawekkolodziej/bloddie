@@ -55,6 +55,8 @@ function panel() {
     row.append(Object.assign(document.createElement('th'), { scope: 'row', textContent: name }), old, now)
     return row
   }))
+  const share = before && after ? total(after) / total(before) : 1
+  by('share').textContent = share < 0.995 ? `${Math.max(1, Math.round(share * 100))}% of the original${total(after!) < before![0]![1] ? ', and less than your file alone' : ''}` : ''
   by('note').textContent = [more, note].filter(Boolean).join('\n')
   by('first').hidden = !first
   if (first) {

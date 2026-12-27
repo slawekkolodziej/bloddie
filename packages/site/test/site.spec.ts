@@ -253,6 +253,9 @@ test.describe('the page for own files', () => {
         const sizes = ['page.js', 'raster.js', 'lines.wasm'].map((name) => gzipSync(readFileSync(new URL(`../../player/dist/plugins/compiled/${name}`, import.meta.url)), { level: 9 }).length)
         await expect(is).toHaveText([/KB/, kb(sizes[0]! + sizes[1]! + sizes[2]!), kb(sizes[0]!), kb(sizes[1]!), kb(sizes[2]!), /KB/])
       }
+      const [whole, rest] = await page.locator('#parts .total td').evaluateAll((all) => all.map((it) => parseFloat(it.textContent!))) as [number, number]
+      const share = Number(/^(\d+)% of the original$/.exec((await page.locator('#share').textContent())!)?.[1])
+      expect(Math.abs(share - (rest / whole) * 100)).toBeLessThan(1)
       // What it no longer needs is crossed out.
       if (rive) await expect(page.locator('#parts tr', { hasText: 'translator' }).locator('del')).toHaveText(/KB/)
       if (css) {
