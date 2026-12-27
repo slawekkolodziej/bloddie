@@ -11,7 +11,7 @@ interface Translator {
   memory: WebAssembly.Memory
   blood_alloc(n: number, align: number): number
   rc_parts(p: number, n: number): number
-  rc_open(p: number, n: number): bigint
+  rc_open(p: number, n: number, board: number, length: number): bigint
   rc_problem(h: bigint): number
   rc_choose(h: bigint, how: number, p: number, n: number): number
   rc_info(h: bigint, p: number, n: number): number
@@ -28,7 +28,7 @@ async function translate(module: WebAssembly.Module, source: Uint8Array, machine
   new Uint8Array(x.memory.buffer, p, source.length).set(source)
   const mask = x.rc_parts(p, source.length)
   if (mask) await extend(instance.exports, mask)
-  const h = x.rc_open(p, source.length)
+  const h = x.rc_open(p, source.length, 0, 0)
   const problem = x.rc_problem(h)
   const error = (why: string) => new EngineError(`This .riv file can't be played: ${why}`)
   if (problem) throw error(({ '-2': 'it is not a .riv file', '-4': 'it is too large', '-7': 'it uses a newer version of the .riv format' } as Record<number, string>)[problem] ?? 'it is damaged')

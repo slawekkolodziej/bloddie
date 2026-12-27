@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prototype: use the build compiler's default choice and byte writer. The
+# Uses the build compiler's default choice and byte writer. The
 # recipient checks the program. No player, stills, CSS or raster estimates.
 set -eu
 out=$(realpath -m "$1")

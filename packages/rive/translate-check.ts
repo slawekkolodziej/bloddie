@@ -12,7 +12,7 @@ function program(module: WebAssembly.Module, data: Buffer) {
     memory: WebAssembly.Memory
     blood_alloc(n: number, align: number): number
     rc_parts(p: number, n: number): number
-    rc_open(p: number, n: number): bigint
+    rc_open(p: number, n: number, board: number, length: number): bigint
     rc_choose(h: bigint, how: number, p: number, n: number): number
     rc_program(h: bigint): number
     rc_out(h: bigint, p: number, n: number): number
@@ -23,7 +23,7 @@ function program(module: WebAssembly.Module, data: Buffer) {
     const mask = x.rc_parts(p, data.length)
     parts.forEach((part, i) => { if (mask & (1 << i)) new WebAssembly.Instance(part, { [key]: x }) })
   }
-  const h = x.rc_open(p, data.length)
+  const h = x.rc_open(p, data.length, 0, 0)
   if (x.rc_choose(h, 0, 0, 0) < 0) return
   const n = x.rc_program(h)
   if (n < 0) return
