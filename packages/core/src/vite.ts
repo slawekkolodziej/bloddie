@@ -6,7 +6,7 @@ import type { Plugin, ResolvedConfig, Rolldown, ViteDevServer } from 'vite'
 import { QUERY } from './attributes.ts'
 import type { Choices } from './choice.ts'
 import type { BuiltAnimation } from './markup.ts'
-import { FULL, RIV_FULL, rivRuntime, runtime } from './compiled.ts'
+import { FULL, lend, lends, RIV_FULL, rivRuntime, runtime } from './compiled.ts'
 import { imported, styledFor } from './pages.ts'
 import { autoImport, bringsEngine, codeOf, compiledImport, conflict, follow, slashes, type Auto } from './scripts.ts'
 import type { Backend } from './elements.ts'
@@ -47,6 +47,8 @@ export const served = (path: string) => `@fs${path[0] === '/' ? '' : '/'}${path}
 const LATE = { workerUrl: 'bloddie:late:worker', wasmUrl: 'bloddie:late:wasm' }
 const LATE_FILMS = 'bloddie:late:films'
 const LATE_SHEETS = '__bloddieSheets__'
+/** Code for the two `wasmUrl` above, where a page gets its players as the base and patches. */
+const [LEVELS, LEVELS_RIV] = ['levels', 'levelsRiv']
 const LATE_RIV = { workerUrl: 'bloddie:late:rivworker', wasmUrl: 'bloddie:late:rivwasm' }
 
 /** The file that starts the player, if the bundler has made one of it alone. */
@@ -225,8 +227,9 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       for (const { path, colors } of more) choices.share(path, choices.render as Backend, colors, true)
       const put = (name: string, source: Uint8Array | string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source })}__`
       if (ids.includes(`\0${CSS_APP}`)) late.set(this.environment ?? config, { [LATE_SHEETS]: JSON.stringify(await styledFor(choices, put)) })
-      if (ids.includes(`\0${RIV_APP}`)) {
-        const { worker, wasm } = rivRuntime(await choices.settleRiv())
+      const rivBuild = ids.includes(`\0${RIV_APP}`) ? await choices.settleRiv() : undefined
+      if (rivBuild) {
+        const { worker, wasm } = rivRuntime(rivBuild)
         late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_RIV.workerUrl]: put(basename(worker), readFileSync(worker)), [LATE_RIV.wasmUrl]: put(basename(wasm), readFileSync(wasm)) })
       }
       if (!choices.shared.size) return
@@ -236,11 +239,20 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       // The first of the two is there already, under the name that its import has.
       const films = await Promise.all([...choices.auto.films(), ...more].map(async ({ path, film }) => [put(basename(path), (await choices.live(path, false)).data), put(`${basename(path, extname(path))}.bin`, film.data)]))
       late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE.workerUrl]: put(`${backend}.js`, readFileSync(worker)), [LATE.wasmUrl]: put(`${build}.wasm`, readFileSync(wasm)), [LATE_FILMS]: films.flat().join('|') })
+      if (!lends(build, rivBuild)) return
+      // With both kinds of files in the build, a page that has both makes each player of the base and a patch.
+      const urls = late.get(this.environment ?? config)!
+      const at = (path: string) => JSON.stringify(put(basename(path), readFileSync(path)))
+      const builds = { compiled: build, riv: rivBuild! }
+      urls[LEVELS] = lend('compiled', builds, JSON.stringify(urls[LATE.wasmUrl]), at)
+      urls[LEVELS_RIV] = lend('riv', builds, JSON.stringify(urls[LATE_RIV.wasmUrl]), at)
     },
 
     renderChunk(code) {
       const urls = late.get(this.environment ?? config)
       if (!urls || !/bloddie:late:|__bloddieSheets__/.test(code)) return
+      // In the place of the whole string.
+      if (urls[LEVELS]) code = code.replace(/(["'])bloddie:late:(riv)?wasm\1/g, (_, _quote, riv) => urls[riv ? LEVELS_RIV : LEVELS]!)
       return { code: code.replace(/bloddie:late:\w+|__bloddieSheets__/g, (it) => urls[it]!), map: null }
     },
   }

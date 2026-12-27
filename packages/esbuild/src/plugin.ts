@@ -4,7 +4,7 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import { fileURLToPath } from 'node:url'
 import { QUERY } from '../../core/src/attributes.ts'
 import { choices, type BloddieOptions, type Choices } from '../../core/src/choice.ts'
-import { FULL, RIV_FULL, rivRuntime, runtime } from '../../core/src/compiled.ts'
+import { FULL, lend, lends, RIV_FULL, rivRuntime, runtime } from '../../core/src/compiled.ts'
 import { imported, styledFor } from '../../core/src/pages.ts'
 import { autoImport, bringsEngine, codeOf, compiledImport, conflict, slashes, type Said } from '../../core/src/scripts.ts'
 import { inject } from '../../core/src/styles.ts'
@@ -120,9 +120,14 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
     /** For code in a browser: where a file is, by what an import of it gives. A path of the project's own is for the page. */
     const base = host.modules && !host.publicPath && !serves ? 'import.meta.url' : 'document.baseURI'
     const start = (page: string, files: string[], call: string) => `import { start } from ${JSON.stringify(page)}\n${files.map((id, i) => `import file${i} from ${JSON.stringify(id)}\n`).join('')}const [workerUrl, wasmUrl, ...films] = [${files.map((_, i) => `file${i}`)}].map((it) => new URL(it, ${base}).href)\nstart(${call})`
-    async function app({ page, worker, wasm }: Record<'page' | 'worker' | 'wasm', string>, films: ReturnType<Choices['auto']['films']> = []): Promise<Loaded> {
+    async function app(kind: 'compiled' | 'riv', builds: typeof full, films: ReturnType<Choices['auto']['films']> = []): Promise<Loaded> {
+      const { page, worker, wasm } = kind === 'riv' ? rivRuntime(builds.riv) : runtime(builds.compiled)
       const known = await Promise.all(films.map(async ({ path, film }) => [out.add(basename(path), (await all.live(path, false)).data), out.add(`${basename(path, extname(path))}.bin`, film.data)]))
-      return { contents: start(films.length ? runtime('').films : page, [out.addFile(worker), out.addFile(wasm), ...known.flat()], `{ workerUrl, wasmUrl }${films.length ? `, films.join('|')` : ''}`), loader: 'js', resolveDir: root }
+      // With both kinds of files in the build, a page that has both makes each player of the base and a patch.
+      const levels: string[] = []
+      const lent = !serves && all.shared.size && all.rivs.size && lends(builds.compiled, builds.riv) ? lend(kind, builds, 'wasmUrl', (path) => `new URL(level${levels.push(out.addFile(path)) - 1}, ${base}).href`) : 'wasmUrl'
+      const more = levels.map((id, i) => `import level${i} from ${JSON.stringify(id)}\n`).join('')
+      return { contents: more + start(films.length ? runtime('').films : page, [out.addFile(worker), out.addFile(wasm), ...known.flat()], `{ workerUrl, wasmUrl: ${lent} }${films.length ? `, films.join('|')` : ''}`), loader: 'js', resolveDir: root }
     }
 
     resolves(build)
@@ -138,8 +143,8 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
       if (path === 'element') return { contents: `import ${JSON.stringify(element)}`, loader: 'js', resolveDir: root }
       if (path === 'own') return { contents: `import { own } from ${strays}\nexport * from ${JSON.stringify(element)}\nown()`, loader: 'js', resolveDir: root }
       const code: Promise<Loaded> =
-        path === 'app' ? ready().then((it) => app(runtime(it.compiled), all.auto.films()))
-        : path === 'riv' ? ready().then((it) => app(rivRuntime(it.riv)))
+        path === 'app' ? ready().then((it) => app('compiled', it, all.auto.films()))
+        : path === 'riv' ? ready().then((it) => app('riv', it))
         : path === 'auto' ? ready().then(() => ({ contents: `import ${JSON.stringify(all.auto.why() ? ELEMENT : all.auto.styled() ? CSS_APP : APP)}`, loader: 'js', resolveDir: root }))
         : path === 'css' ? ready().then(async () => {
             const { put, urls, codeFor } = putting(false)

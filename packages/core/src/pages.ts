@@ -1,7 +1,7 @@
 /** Puts animations into HTML and into modules. What a bundler does differently is in `Page`. */
 import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { appNeeds, attributesNeed, colorsOf, cssNeeds, FULL, OTHER, plan, plays, RIV_FULL, rivPlayer, rivPlays, rivRuntime, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
+import { appNeeds, attributesNeed, colorsOf, cssNeeds, FULL, lend, lends, OTHER, plan, plays, RIV_FULL, rivPlayer, rivPlays, rivRuntime, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors, Riv } from './convert.ts'
 import { ACTS, asksToCompile, ends, isActed, wantsSound, write, type Attributes, type Backend } from './elements.ts'
 import { picture, type BuiltAnimation } from './markup.ts'
@@ -297,6 +297,8 @@ export async function fill(html: string, page: Page, choices: Choices) {
   let startRiv = ''
   let startCss = ''
   let rivUrgent: { worker: string; urls: Set<string | undefined>; restful: boolean } | undefined
+  /** The players that tags of this page start themselves: the build and its file. */
+  const own: { compiled?: [build: string, wasm: string]; riv?: [build: string, wasm: string] } = {}
   /** The picture for before the player. */
   function stillFor({ name, still }: Pick<Prepared, 'name' | 'still'>, attributes: Attributes) {
     if (!still) return {}
@@ -333,6 +335,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
       const { data } = riv.program!
       const src = page.put?.(`${it.name}.${RIVB}`, data) ?? `data:application/x-${RIVB};base64,${Buffer.from(data).toString('base64')}`
       const urls = `data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"`
+      if (known !== 'app' || !page.rivApp) own.riv = [build, ours(files.wasm)]
       startRiv = near ? `<script type="module" src="${ours(files.gate)}" data-bloddie-gate data-page="${ours(files.page)}" ${urls}></script>` : known === 'app' && page.rivApp ? `<script type="module" src="${page.rivApp}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie-riv ${urls}></script>`
       const animation: BuiltAnimation = { src, width: it.width, height: it.height, ...stillFor(it, attributes) }
       if (page.part && 'priority' in attributes) {
@@ -354,6 +357,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
         if (app && !plays(app.build, film)) throw new Error(`The player of this page can't play ${choices.name(path)}. The build chose it for the animations that scripts import. Also import this file in a script, with "?bloddie&render=${app.backend}${film.facts.slots ? '&slots' : ''}".`)
         animation.src = page.put?.(it.name + '.bin', data) ?? `data:application/octet-stream;base64,${Buffer.from(data).toString('base64')}`
         // It finds the other two by its own tag; see packages/tiny/src/page.ts.
+        if (backend !== 'auto' && !(app && page.app)) own.compiled = [app?.build ?? build!, ours(files.wasm)]
         start = backend === 'auto' ? '' : app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
       } else if (page.put) animation.src = page.put(it.name + it.extension, (await choices.live(path, HEARD in attributes)).data)
       const still = files ? it.still : live(it)
@@ -371,9 +375,18 @@ export async function fill(html: string, page: Page, choices: Choices) {
   }
   result += html.slice(at)
   if (players(result).every((it) => it === 'css')) return startCss ? intoHead(result, startCss) : result
+  let levels = ''
+  // Both kinds of files: each player is made of the base and a patch, and the finished builds are for when that fails.
+  if (page.put && lends(own.compiled?.[0], own.riv?.[0])) {
+    const text = (url: string) => JSON.stringify(url).replace(/</g, '\\u003c')
+    const still = "!matchMedia('(prefers-reduced-motion:reduce)').matches"
+    const builds = { compiled: own.compiled![0], riv: own.riv![0] }
+    const eager = [urgent.delete(own.compiled![1]) ? (restful ? still : '1') : '0', rivUrgent?.urls.delete(own.riv![1]) ? (rivUrgent.restful ? still : '1') : '0']
+    levels = `<script>${(['compiled', 'riv'] as const).map((kind, i) => lend(kind, builds, text(own[kind]![1]), (path) => text(ours(path)), eager[i], i > 0)).join(';')}</script>`
+  }
   // Before any stylesheet, which scripts wait for.
   const script = (urgent.size ? `<script>${hurry(urgent, modules, worker, restful)}</script>` : '') + (rivUrgent ? `<script>${hurry(rivUrgent.urls, new Set(), rivUrgent.worker, rivUrgent.restful, 'bloddieEarlyRiv')}</script>` : '')
-  return intoHead(result, script + (page.styled ? '' : `<style>${css}</style>`) + startRiv + start)
+  return intoHead(result, script + levels + (page.styled ? '' : `<style>${css}</style>`) + startRiv + start)
 }
 
 /** Early, so that every style of the page wins, but the charset has to be within the first kilobyte. */

@@ -304,7 +304,12 @@ for (const name of names) {
         expect(wasm()).toEqual([])
         // A script holds it.
         expect(await page.locator('#photo').evaluate((it) => it.shadowRoot!.querySelector<HTMLElement>('div>div>div')!.style.animationPlayState)).toBe('paused')
-      } else if (becomes === 'compiled') expect(new Set(wasm()).size).toBe(ids.includes('door') ? 2 : 1)
+      } else if (becomes === 'compiled') {
+        // With a .riv file in the app there are two finished builds. Or the base and a patch for each player, if the page knew of both before the
+        // first one started: then even one of them alone is the base and a patch.
+        const mixed = /\.riv\?/.test(app.script ?? '')
+        expect(ids.includes('door') ? [2, 3] : mixed && name !== 'astro' ? [2] : [1]).toContain(new Set(wasm()).size)
+      }
       await expect(page.locator(`div:has(>#${ids.includes('line') ? 'line' : 'orbit'})`)).toHaveAttribute('title', 'true')
       if (ids.includes('door')) {
         // As a server writes it: the element is there before its player.

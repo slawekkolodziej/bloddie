@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
+import { BASE, fileOf, levelOf } from '../../tiny/levels.ts'
 import { buildFor, BUILDS, hasImages, hasSlots, partsOf, workerOf } from '../../tiny/parts.ts'
 import { canvasProblem, workerFor } from './program.ts'
 export { canvasProblem, rivPlayer, rivPlays } from './program.ts'
@@ -35,6 +36,22 @@ export const runtime = (build: string) => ({ css: `${dist}compiled/css.js`, page
 export const rivRuntime = (build: string) => ({ page: `${dist}riv/page.js`, gate: `${dist}riv/gate.js`, worker: dist + workerFor(build), wasm: `${dist}riv/${build}.wasm` })
 /** With everything, for development. */
 export const RIV_FULL = 'acts-full'
+
+/** Whether a page or a build with these two players gets them as the base and patches: see docs/decisions/0012-patches.md. Not where the browser draws. */
+export const lends = (compiled: string | undefined, riv: string | undefined) => !!compiled && !!riv && !!levelOf(compiled) && !!levelOf(riv)
+
+/**
+ * JavaScript that gives one of two such players to the page, in the place of the download of its finished build: packages/tiny/src/level.ts. It runs before
+ * the player starts. `whole` is code for the URL of the finished build, and `at` gives code for the URL of one of our files. `eager` is code that says
+ * whether the downloads start at once. The value of the statement is `whole`. `known`: the function is there already, from the other player.
+ */
+export function lend(kind: 'compiled' | 'riv', builds: Record<'compiled' | 'riv', string>, whole: string, at: (path: string) => string, eager = '0', known = false) {
+  const level = levelOf(builds[kind])!
+  const code = readFileSync(`${dist}levels/lend.js`, 'utf8').trim().replace(/;$/, '')
+  // Only compiled Lottie files can play with the base alone.
+  const alone = kind === 'riv' && levelOf(builds.compiled) === BASE
+  return `(${known ? '' : `${code},`}bloddieLevel("bloddieEarly${kind === 'riv' ? 'Riv' : ''}",${whole},${at(`${dist}levels/${fileOf(BASE)}`)},${level === BASE ? '""' : at(`${dist}levels/${fileOf(level)}`)},${at(`${dist}levels/patch.js`)},${eager},${+alone}))`
+}
 
 let version: string | undefined
 let rivVersion: string | undefined

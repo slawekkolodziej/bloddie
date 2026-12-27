@@ -8,7 +8,7 @@ import { basename, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { LoaderContext } from '@rspack/core'
 import type { Choices } from '../../core/src/choice.ts'
-import { rivRuntime, runtime } from '../../core/src/compiled.ts'
+import { lend, lends, rivRuntime, runtime } from '../../core/src/compiled.ts'
 import { styledFor } from '../../core/src/pages.ts'
 import { slashes } from '../../core/src/scripts.ts'
 import { codeFor, marked, nameOf } from './output.ts'
@@ -55,5 +55,9 @@ export default async function (this: LoaderContext<{ choices: Choices; element: 
   if (!files) return start
   const { worker, wasm } = files
   const known = await Promise.all(all.map(async ({ path, film }) => [url(basename(path), (await choices.live(path, false)).data), url(`${basename(path, extname(path))}.bin`, film.data)]))
-  return `${start}start({ workerUrl: ${url(basename(worker), readFileSync(worker))}, wasmUrl: ${url(basename(wasm), readFileSync(wasm))} }${known.length ? `, ${known.flat().join(` + '|' + `)}` : ''})`
+  const builds = { compiled: choices.app()?.build, riv: choices.rivApp() }
+  const finished = url(basename(wasm), readFileSync(wasm))
+  // With both kinds of files in the build, a page that has both makes each player of the base and a patch.
+  const wasmUrl = lends(builds.compiled, builds.riv) ? lend(riv ? 'riv' : 'compiled', builds as Record<'compiled' | 'riv', string>, finished, (path) => url(basename(path), readFileSync(path))) : finished
+  return `${start}start({ workerUrl: ${url(basename(worker), readFileSync(worker))}, wasmUrl: ${wasmUrl} }${known.length ? `, ${known.flat().join(` + '|' + `)}` : ''})`
 }

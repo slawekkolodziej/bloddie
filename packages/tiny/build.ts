@@ -55,6 +55,8 @@ await Promise.all([
   ...WORKERS.map(worker),
   // For pages that make a player of the base and a patch.
   build({ ...common, outdir: here('../core/dist/levels'), entryPoints: { patch: 'src/patch-worker.ts' } }),
+  // What the plugins write into pages with both kinds of files. It is text for them, not a file of the page.
+  build({ ...common, format: 'iife', splitting: false, outdir: here('../core/dist/levels'), entryPoints: { lend: 'src/level.ts' } }),
 ])
 if (!process.argv.includes('--js')) {
   mkdirSync(outdir, { recursive: true })
