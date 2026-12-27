@@ -156,8 +156,10 @@ pub fn Work.between(mut w: Work, from: u32, to: u32) -> u32 {
 /// The space around a node.
 pub fn Work.around(w: Work, f: File, node: u32) -> u32 {
     let up = f.nodes[node].up
-    if up != NONE && is_placed(f.nodes[up].class) { w.mats[up - w.first] } else { w.origin }
+    if up != NONE && is_placed(f.nodes[up].class) { w.mats[up - w.first] } else { w.origin_of(node) }
 }
+/// Where the numbers of constraints count from.
+pub fn Work.origin_of(w: Work, node: u32) -> u32 { if w.level_of[node - w.first] == 0 { w.origin } else { w.identity } }
 /// A matrix as it is seen from the space around a node.
 pub fn Work.seen_from(mut w: Work, f: File, node: u32, m: u32) -> u32 { let out = w.around(f, node); let back = w.b.back(out); w.b.times(back, m) }
 pub fn Work.brought(mut w: Work, f: File, node: u32, m: u32) -> u32 { let out = w.around(f, node); w.b.times(out, m) }
@@ -217,7 +219,7 @@ priv fn is_limited(w: Work, f: File, c: u32) -> bool fails { Unfit } {
 /// Where the target is, by the numbers that a constraint counts in.
 priv fn seen(mut w: Work, f: File, c: u32, t: u32, m: u32) -> u32 fails { Unfit } {
     if flag(w, f, c, FROM_SPACE)? != 0 { return w.seen_from(f, t, m) }
-    let back = w.b.back(w.origin)
+    let back = w.b.back(w.origin_of(t))
     w.b.times(back, m)
 }
 /// The way back from them, for what is held. If neither goes through another space, the target's matrix is as good as it is.
@@ -225,14 +227,14 @@ priv fn seen_there(mut w: Work, f: File, i: u32, c: u32, t: u32, m: u32) -> u32 
     let near = flag(w, f, c, TO_SPACE)? != 0
     if !near && flag(w, f, c, FROM_SPACE)? == 0 { return m }
     let to = seen(mut w, f, c, t, m)?
-    if near { w.brought(f, i, to) } else { w.b.times(w.origin, to) }
+    if near { w.brought(f, i, to) } else { w.b.times(w.origin_of(i), to) }
 }
 
 /// Where it is.
 priv fn shift(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 fails { Unfit } {
     let m = w.mats[i - w.first]
     let (ax, ay) = (m + 4, m + 5)
-    let (ox, oy) = (w.origin + 4, w.origin + 5)
+    let (ox, oy) = (w.origin_of(i) + 4, w.origin_of(i) + 5)
     let (x, y) = (ax, ay)
     if t != NONE {
         let near = flag(w, f, c, TO_SPACE)? != 0

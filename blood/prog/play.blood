@@ -15,6 +15,30 @@ pub fn Runner.pose(mut r: Runner, p: Program, clip: u32, frame: f32, part: f32) 
     }
 }
 
+/// Does the `SLIDE` at `at`: the same at a part of the clip. One that begins again has no end.
+pub fn Runner.slide(mut r: Runner, p: Program, at: u32) {
+    let (part, much, clip) = (r.f(p.code[at + 1]), r.f(p.code[at + 2]), p.code[at + 3])
+    if clip >= p.clips.len() || much == 0.0 || !part.is_finite() || r.differs(p, at + 4, at + 1 + (p.code[at] >> 8)) { return }
+    if !geom.take(mut r.work.room, p.clips[clip].channels.len.to_u64()) { return }
+    let c = p.clips[clip]
+    let len = (c.end - c.start).abs()
+    let t = len * part
+    if len > 0.0 {
+        let turns = (t / len).floor()
+        if c.loops != .Once { t -= turns * len }
+        if c.loops == .PingPong && (part.trunc() * 0.5).fract() != 0.0 { t = len - t }
+    }
+    // One that plays backward counts from its end.
+    r.pose(p, clip, if c.speed < 0.0 && c.loops != .PingPong { c.end + t } else if c.speed < 0.0 { c.end - t } else { c.start + t }, much)
+}
+
+/// Whether the registers of any pair in the code are not the same.
+pub fn Runner.differs(r: Runner, p: Program, from: u32, end: u32) -> bool {
+    let k = from
+    while k + 1 < end { if r.regs[p.code[k]] != r.regs[p.code[k + 1]] { return true }; k += 2 }
+    false
+}
+
 priv fn mixed(how: u32, a: u32, b: u32, k: f32) -> u32 {
     match how {
         0 => (f32.from_bits(a) * (1.0 - k) + f32.from_bits(b) * k).to_bits()

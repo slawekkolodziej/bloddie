@@ -7,11 +7,12 @@ priv const SCRIPTS: str = "scripts, which only Rive's own runtime can run"
 priv fn word(n: u32) -> str {
     match n {
         110 | 199 | 603 | 611 | 612 | 618 | 621 | 626 | 627 | 631 | 637 | 640 | 644 | 645 | 646 | 972 => SCRIPTS
-        92 | 95 | 96 | 98 | 122 | 123 | 124 | 451 | 452 | 559 | 606 | 648 => "nested artboards"
+        92 | 95 | 96 | 98 | 122 | 123 | 124 | 451 | 559 | 606 | 648 | 1039 | 100_907 | 100_908 => "nested artboards"
+        ENDLESS => "too many artboards inside of each other"
         100 | 108 | 109 | 111 | 113 => "images"
         446 | 447 | 482 => "data binding"
         134 | 135 | 137 | 144 | 158 | 159 | 162 | 164 | 207 | 547 | 569 | 571 | 572 | 573 | 574 | 1069 | 1101 => "text"
-        409 | 491 | 493 | 494 | 495 | 508 | 513 | 521 | 522 | 1058 | 1066 | 1068 | 100_007 | 100_008 => "layouts"
+        409 | 452 | 491 | 493 | 494 | 495 | 508 | 513 | 521 | 522 | 1058 | 1066 | 1068 | 100_007 | 100_008 => "layouts"
         533 => "feathered edges"
         148 => "joysticks"
         406 | 422 => "sounds"
@@ -47,7 +48,9 @@ pub fn why(data: [u8]) -> str {
         Error.Damaged => return "it is damaged"
     }
     if f.boards.is_empty() { return "it has no artboard" }
+    f.unfold(0)
     let m = f.first_machine(0)
+    if m == NONE { m = f.boards[0].plain }
     let first = f.boards[0].anims
     match move try make(f, 0, [], m, false) { .Ok(_) => return if m == NONE && first.len == 0 { "it has no animation" } else { "" }, .Err(Unfit { reason }) => {
         let anims: Vec<u32> = if first.len > 0 { [first.at] } else { [] }

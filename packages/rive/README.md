@@ -1,6 +1,6 @@
 # Rive files
 
-Bloddie also plays `.riv` files, the format of the [Rive](https://rive.app) editor. It can't play all of them yet: about one in three works today. The build tells you if yours does.
+Bloddie also plays `.riv` files, the format of the [Rive](https://rive.app) editor. It can't play all of them yet: more than one in three works today. The build tells you if yours does.
 
 ## With a plugin
 
@@ -63,12 +63,12 @@ Visitors who ask for less motion only see the still. Nothing else is downloaded 
 - Shapes, strokes, gradients, dashes, trimmed paths and clipping.
 - Bones, constraints and draw order.
 - State machines with inputs, blend states, listeners and events.
+- Artboards inside of the first one, with their own animations and state machines. Your script can't set their inputs or hear their events.
 
 ## What doesn't play yet
 
 - Images and meshes.
 - Text.
-- Nested artboards.
 - Data binding and view models.
 - Layouts, feathered edges, joysticks and sounds.
 - Artboards other than the first one.

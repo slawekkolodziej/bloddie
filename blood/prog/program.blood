@@ -87,6 +87,16 @@ pub const TOUCH: u32 = 49
 /// r, r, m: a place, and the space that it is in, for whoever moves it.
 pub const GRIP: u32 = 50
 
+/// n, n, r, r, then pairs of r: a layer of a machine, whether it is there before it goes on, how fast it is, and how much of it there is. It goes on only while
+/// both of each pair are the same.
+pub const WHILE: u32 = 51
+
+/// r, r, n, then pairs of r as for `WHILE`: shows a clip at a part of its length, as much as the second says. With a machine, that does it when it is its turn.
+pub const SLIDE: u32 = 52
+
+/// n, r: an input of a machine that gets what is in a register whenever that changes.
+pub const FEED: u32 = 53
+
 /// A value on its way. How two become one is `mix`: 0 as numbers, 1 as colors, 2 not at all.
 @derive(Copy, Eq, Show)
 pub struct Channel { pub reg: u32, pub mix: u32, pub keys: Span }

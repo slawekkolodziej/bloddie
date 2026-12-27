@@ -29,7 +29,8 @@ pub fn film_of(p: prog.Program) -> Vec<u8> fails { Unfit } {
 }
 
 priv fn hints(p: prog.Program, mut comp: model.Comp) {
-    for h in p.channels {
+    let own = p.clips[0].channels
+    for h in p.channels.view_of()[own.at.to_u64()..own.at.to_u64() + own.len.to_u64()] {
         for i in h.keys.at..h.keys.at + h.keys.len {
             let k = p.keys[i]
             let ease_dims: u32 = if k.ease > 1 && p.eases[k.ease - 2].way == .Curve { 1 } else { 0 }
@@ -55,7 +56,7 @@ priv fn filmed(p: prog.Program, known: Vec<f32>, exact: f32, finer: f32) -> (Vec
     let whole = known.clone()
     let i: f32 = 0.0
     while c.start + i / parts < c.end - 0.01 { whole.push(c.start + i / parts); i += 1.0 }
-    for k in p.keys { if k.t > c.start && k.t < c.end { whole.push(k.t) } }
+    for h in c.channels.at..c.channels.at + c.channels.len { let s = p.channels[h].keys; for i in s.at..s.at + s.len { let k = p.keys[i]; if k.t > c.start && k.t < c.end { whole.push(k.t) } } }
     whole.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
     let times: Vec<f32> = []
     for t in whole {

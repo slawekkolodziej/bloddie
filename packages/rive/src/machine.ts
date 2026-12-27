@@ -56,21 +56,22 @@ export function run(animation: Animation) {
     port.postMessage(what)
   }
 
+  // What is in another artboard than the first has no names: nobody hears of it.
   film.hear = (said) => {
     for (let i = 0; i < said.length; i += 4) {
       const [kind, a, b, c] = said.subarray(i, i + 4) as unknown as [number, number, number, number]
-      if (kind === 2) say('Transition', { fromState: states[b] ?? '', toState: states[c] })
-      if (kind === 3) say('StateEntered', { state: states[b] })
-      if (kind === 4) say('StateExit', { state: states[b] })
-      if (kind === 5) {
-        const { url, target, ...event } = events[a]!
+      if (kind === 2 && states[c] != null) say('Transition', { fromState: states[b] ?? '', toState: states[c] })
+      if (kind === 3 && states[b] != null) say('StateEntered', { state: states[b] })
+      if (kind === 4 && states[b] != null) say('StateExit', { state: states[b] })
+      if (kind === 5 && events[a]) {
+        const { url, target, ...event } = events[a]
         say('CustomEvent', event)
         if (url) reach({ url, target: target!, allowed: animation.options.openUrls })
       }
       if (kind === 6) complain('The state machine went in circles and was stopped')
-      if (kind === 7) say('NumericInputValueChange', { inputName: inputs[a], oldValue: float(b), newValue: float(c) })
-      if (kind === 8) say('BooleanInputValueChange', { inputName: inputs[a], oldValue: !!b, newValue: !!c })
-      if (kind === 10) say('InputFired', { inputName: inputs[a] })
+      if (kind === 7 && inputs[a] != null) say('NumericInputValueChange', { inputName: inputs[a], oldValue: float(b), newValue: float(c) })
+      if (kind === 8 && inputs[a] != null) say('BooleanInputValueChange', { inputName: inputs[a], oldValue: !!b, newValue: !!c })
+      if (kind === 10 && inputs[a] != null) say('InputFired', { inputName: inputs[a] })
     }
   }
 

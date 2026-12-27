@@ -95,7 +95,7 @@ pub struct Listener { pub hears: u32, pub event: u32, pub acts: prog.Span }
 @derive(Copy, Eq, Show)
 pub struct Target { pub solid: bool, pub ears: prog.Span }
 
-/// An event at a frame of a clip.
+/// An event at a frame of a clip. Numbers after those of the events are of inputs that it fires.
 @derive(Copy, Eq, Show)
 pub struct Call { pub clip: u32, pub t: f32, pub event: u32 }
 
@@ -111,15 +111,17 @@ pub const LISTENERS: u64 = 7
 pub const TARGETS: u64 = 8
 pub const EARS: u64 = 9
 pub const CALLS: u64 = 10
+/// What takes its turn together: layers, inputs and listeners. Without any, all of them do.
+pub const GROUPS: u64 = 11
 /// These and the next have no rows of their own.
-pub const EVENTS: u64 = 11
-priv const CLIPS: u64 = 12
-priv const EASES: u64 = 13
-priv const KINDS: u64 = 11
+pub const EVENTS: u64 = 12
+priv const CLIPS: u64 = 14
+priv const EASES: u64 = 15
+priv const KINDS: u64 = 12
 
 /// What the numbers of a row are, for each kind: `n` is any number, `f` a float, and a letter the number of a row of that kind, from `a` for [[INPUTS]] on.
 /// `?` before that says that it can be `NONE`, and `(` that it is a span of them.
-priv const SIGNS: [str; 11] = ["nf", "(c?c?c", "nnf?a(d(e(g", "mf?a", "cnnnvn?n(f(g", "anf", "nnnf", "n?l(g", "n(j", "h", "mfl"]
+priv const SIGNS: [str; 12] = ["nf", "(c?c?c", "nnf?a(d(e(g", "of?a", "cnnnvn?n(f(g", "anf", "nnnf", "n?m(g", "n(j", "h", "ofn", "(b(a(hn"]
 
 /// All of it as rows of numbers, for one way to read, to check and to write them.
 pub struct Table {
@@ -168,6 +170,16 @@ pub fn Table.listener(t: Table, i: u32) -> Listener { let at = i.to_u64() * 4; l
 pub fn Table.target(t: Table, i: u32) -> Target { let at = i.to_u64() * 3; let v = t.rows[TARGETS].view_of()[at..at + 3]; Target { solid: v[0] != 0, ears: span(v, 1) } }
 pub fn Table.ear(t: Table, i: u32) -> u32 { t.rows[EARS][i] }
 pub fn Table.call(t: Table, i: u32) -> Call { let at = i.to_u64() * 3; let v = t.rows[CALLS].view_of()[at..at + 3]; Call { clip: v[0], t: f32.from_bits(v[1]), event: v[2] } }
+
+/// One of the [[GROUPS]]. `slide`: 0, or for one that has only that twice the number of a `SLIDE`, and 1, or 2 if it looks again when its time changes within a step.
+@derive(Copy)
+pub struct Group { pub layers: prog.Span, pub inputs: prog.Span, pub listeners: prog.Span, pub slide: u32 }
+pub fn Table.group(t: Table, i: u32) -> Group {
+    if t.count(GROUPS) == 0 { return Group { layers: prog.Span { at: 0, len: t.count(LAYERS) }, inputs: prog.Span { at: 0, len: t.count(INPUTS) }, listeners: prog.Span { at: 0, len: t.count(LISTENERS) }, slide: 0 } }
+    let at = i.to_u64() * 7
+    let v = t.rows[GROUPS].view_of()[at..at + 7]
+    Group { layers: span(v, 0), inputs: span(v, 2), listeners: span(v, 4), slide: v[6] }
+}
 
 priv fn span(v: [u32], i: u64) -> prog.Span { prog.Span { at: v[i], len: v[i + 1] } }
 

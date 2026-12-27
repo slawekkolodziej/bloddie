@@ -4,9 +4,10 @@ namespace rive
 /// More places to send shapes to than any real file has.
 priv const MOST_TARGETS: u64 = 1000
 
-/// `all` from the bottom to the top.
-priv fn painted(mut w: Work, f: File, a: Board, all: Vec<u32>) -> Vec<u32> fails { Unfit } {
-    let targets = targets_of(w, f, a)?
+/// The shapes of an artboard, and what shows other artboards, from the bottom to the top.
+priv fn painted(mut w: Work, f: File, a: Board, l: Level) -> Vec<u32> fails { Unfit } {
+    let all = nodes_of(f, l) { n => n.class is .Shape | .Inner }
+    let targets = targets_of(w, f, a, l)?
     if targets.is_empty() { let out = all.clone(); out.reverse(); return out }
     // For each target the shapes that go there, in the order of the file.
     let sent: Vec<Vec<u32>> = [[] for _ in targets]
@@ -36,9 +37,9 @@ priv fn rules_of(w: Work, node: u32) -> u32 { if node == NONE { NONE } else { w.
 
 /// Targets in the order in which shapes go there: what leads to a shape that is itself sent has to wait for that. Of those
 /// that do not have to wait the last ones come first, which shows where two of them lead to the same shape.
-priv fn targets_of(w: Work, f: File, a: Board) -> Vec<u32> fails { Unfit } {
+priv fn targets_of(w: Work, f: File, a: Board, l: Level) -> Vec<u32> fails { Unfit } {
     let all: Vec<u32> = []
-    for o in nodes_of(f, a, { n => n.first != NONE }) {
+    for o in nodes_of(f, l, { n => n.first != NONE }) {
         let r = child(f, o, .Rules)
         if r == NONE { continue }
         let t = f.nodes[r].first

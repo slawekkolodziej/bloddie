@@ -50,6 +50,7 @@ pub fn open(data: [u8]) -> u64 {
         .Ok(f) => (move f, 0i32)
         .Err(e) => (rive.File.empty(), match e { .NotRive => NOT_RIVE, .Newer => NEWER, .Damaged => DAMAGED, .Limits => TOO_BIG })
     }
+    if !file.boards.is_empty() { file.unfold(0) }
     match move std.hot.try_box_new_shared_with_key<Job>(Job { file, problem, part: .None, out: [] }, JOB) { .Ok(h) => h, .Err(_) => 0 }
 }
 
@@ -93,12 +94,14 @@ pub fn part_of(f: rive.File, how: u32, machine: [u8]) -> Part fails { Unfit } {
         }
         if m == NONE { fail Unfit { reason: "it has no state machine \"${std.text.from_utf8_lossy(machine)}\"" } }
     }
+    // Without a machine or this one, things inside of it can still move.
+    if m == NONE && b.plain != NONE { m = b.plain }
     let only: Option<u32> = if m == NONE { if b.anims.len > 0 { .Some(b.anims.at) } else { .None } } else if how == 0 { f.only_animation(m) } else { .None }
     if only is .Some(anim) { return Part { program: translated(f, anim, false)?, table: states.Table.new(), anim: .Some(anim) } }
     if m == NONE { fail Unfit { reason: "it has no animation" } }
     let (p, t) = try { rive.make(f, 0, [], m, false)? } catch { rive.Unfit { reason } => {
         // Without its machine it can still have something else that nobody can play.
-        if translates(f) { fail Unfit { reason: "its state machine: $reason$OTHERWISE" } }
+        if m != b.plain && translates(f) { fail Unfit { reason: "its state machine: $reason$OTHERWISE" } }
         fail Unfit { reason }
     } }
     Part { program: move p, table: move t, anim: .None }
@@ -107,7 +110,9 @@ pub fn part_of(f: rive.File, how: u32, machine: [u8]) -> Part fails { Unfit } {
 priv const OTHERWISE: str = ". Add state-machine=\"false\" to play only the first animation"
 
 priv fn translates(f: rive.File) -> bool {
-    let first = f.boards[0].anims
+    let b = f.boards[0]
+    if b.plain != NONE { return (move try rive.make(f, 0, [], b.plain, false)) is .Ok(_) }
+    let first = b.anims
     if first.len == 0 { return false }
     let it = move try translated(f, first.at, false)
     it is .Ok(_)

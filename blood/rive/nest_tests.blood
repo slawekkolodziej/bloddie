@@ -1,0 +1,173 @@
+/// Artboards inside of artboards, seen from the outside: where things are drawn, and when they move.
+namespace rive
+
+/// A board of 100 by 50 with a square of 10 at (20, 25), which its one animation moves to the right by 40 within a second, over and over.
+priv fn Maker.slider(mut m: Maker) {
+    m.board()
+    m.add(3, [(5, 0)], [(13, 20.0), (14, 25.0)], [])
+    m.add(7, [(5, 1)], [(20, 10.0), (21, 10.0)], [])
+    m.add(20, [(5, 1)], [], [])
+    m.add(18, [(5, 3)], [], [(37, RED)])
+    m.add(31, [(56, 10), (57, 10), (59, 1)], [], [])
+    m.moves(1, 20.0, 60.0)
+}
+/// Keys of an animation for where a node is.
+priv fn Maker.moves(mut m: Maker, node: u32, from: f32, to: f32) {
+    m.add(25, [(51, node)], [], [])
+    m.add(26, [(53, 13)], [], [])
+    m.add(30, [(67, 0), (68, 1)], [(70, from)], [])
+    m.add(30, [(67, 10), (68, 1)], [(70, to)], [])
+}
+priv fn started() -> Maker { let m = Maker.new(); m.add(23, [], [], []); m.board(); m }
+
+/// Its machine and it, as somebody would play them.
+priv struct Played { p: prog.Program, t: states.Table, r: prog.Runner, l: states.Live, list: dlist.List }
+priv fn show(m: Maker) -> Played {
+    let (p, t) = match move program(m.out) { .Some((p, .Some(t))) => (move p, move t), _ => (prog.Program.new(), states.Table.new()) }
+    let r = prog.Runner.new(p)
+    let l = states.Live.new(t, p, mut r)
+    let s = Played { p: move p, t: move t, r: move r, l: move l, list: dlist.List.new() }
+    s.go(0.0)
+    s
+}
+priv fn Played.go(mut s: Played, dt: f32) { s.l.step(s.t, s.p, mut s.r, dt); s.r.run(s.p, geom.IDENTITY, 100, 50, mut s.list) }
+/// The middles of all that is painted.
+priv fn Played.at(s: Played) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for op in s.list.ops.view_of() { if op is .Fill { bounds, .. } { out.push(((bounds.x0 + bounds.x1) * 0.5 * 100.0).round() / 100.0) } }
+    out
+}
+
+test "an artboard is where the one around it shows it, as large and as often" {
+    let m = started()
+    m.add(92, [(5, 0), (197, 1)], [(13, 30.0), (14, 10.0), (16, 0.4), (17, 0.4)], [])
+    m.add(92, [(5, 0), (197, 1)], [], [])
+    m.add(31, [], [], [])
+    m.slider()
+    let at = boxes(m.out, 0.0)
+    assert at.len() == 2 && at[0] == square(20.0)[0] && at[1] == geom.Rect { x0: 36.0, y0: 18.0, x1: 40.0, y1: 22.0 }
+}
+
+test "an animation inside plays by itself, as fast as it is told, or not at all" {
+    let m = started()
+    m.add(92, [(5, 0), (197, 1)], [], [])
+    m.add(96, [(5, 1), (198, 0), (201, 1)], [(199, 2.0)], [])
+    m.add(92, [(5, 0), (197, 1)], [], [])
+    m.add(96, [(5, 3), (198, 0), (201, 0)], [], [])
+    m.add(92, [(5, 0), (197, 1), (895, 1)], [], [])
+    m.add(96, [(5, 5), (198, 0), (201, 1)], [], [])
+    m.slider()
+    let s = show(m)
+    assert s.at() == [20.0, 20.0, 20.0]
+    s.go(0.25)
+    assert s.at() == [20.0, 20.0, 40.0]
+}
+
+test "an animation inside can be at a part that one around it moves" {
+    let m = started()
+    m.add(92, [(5, 0), (197, 1)], [], [])
+    m.add(98, [(5, 1), (198, 0)], [], [])
+    m.add(31, [(56, 10), (57, 10)], [], [])
+    m.add(25, [(51, 2)], [], [])
+    m.add(26, [(53, 202)], [], [])
+    m.add(30, [(67, 0), (68, 1)], [(70, 0.0)], [])
+    m.add(30, [(67, 10)], [(70, 0.5)], [])
+    m.slider()
+    let .Some((p, _)) = move program(m.out) else { assert false; return }
+    let _ = p
+    let at = boxes(m.out, 5.0)
+    assert at.len() == 1 && (at[0].x0 - 25.0).abs() < 0.01
+}
+
+test "what is hidden with its artboard stands still, and goes on from there" {
+    let m = started()
+    // Only one of the two is there: first the empty one, and from half a second on the other.
+    m.add(147, [(5, 0), (296, 2)], [], [])
+    m.add(2, [(5, 1)], [], [])
+    m.add(92, [(5, 1), (197, 1)], [], [])
+    m.add(96, [(5, 3), (198, 0), (201, 1)], [], [])
+    m.add(31, [(56, 10), (57, 100)], [], [])
+    m.add(25, [(51, 1)], [], [])
+    m.add(26, [(53, 296)], [], [])
+    m.add(50, [(67, 0), (122, 2)], [], [])
+    m.add(50, [(67, 5), (122, 3)], [], [])
+    m.slider()
+    let s = show(m)
+    s.go(0.25)
+    assert s.at().is_empty()
+    s.go(0.3)
+    s.go(0.25)
+    let at = s.at()
+    assert at.len() == 1 && at[0] < 45.0
+}
+
+/// A board like [[Maker.slider]] whose machine has the square at 20, or at 50 while its flag is on. A click on the square turns the flag.
+priv fn Maker.door(mut m: Maker) {
+    m.board()
+    m.add(3, [(5, 0)], [(13, 20.0), (14, 25.0)], [])
+    m.add(7, [(5, 1)], [(20, 10.0), (21, 10.0)], [])
+    m.add(20, [(5, 1)], [], [])
+    m.add(18, [(5, 3)], [], [(37, RED)])
+    for x in [20.0f32, 50.0] { m.add(31, [], [], []); m.moves(1, x, x) }
+    m.add(53, [], [], [])
+    m.add(59, [], [], [])
+    m.add(57, [], [], [])
+    m.add(63, [], [], [])
+    m.add(65, [(151, 3)], [], [])
+    m.add(62, [], [], [])
+    m.add(64, [], [], [])
+    m.add(61, [(149, 0)], [], [])
+    m.add(65, [(151, 4)], [], [])
+    m.add(71, [(155, 0), (156, 0)], [], [])
+    m.add(61, [(149, 1)], [], [])
+    m.add(65, [(151, 3)], [], [])
+    m.add(71, [(155, 0), (156, 1)], [], [])
+    m.add(114, [(224, 1), (225, 2)], [], [])
+    m.add(117, [(227, 0), (228, 2)], [], [])
+}
+
+test "each machine inside has inputs of its own, which whoever shows it sets" {
+    let m = started()
+    m.add(92, [(5, 0), (197, 1)], [], [])
+    m.add(95, [(5, 1), (198, 0)], [], [])
+    m.add(123, [(5, 2), (237, 0), (238, 1)], [], [])
+    m.add(92, [(5, 0), (197, 1)], [], [])
+    m.add(95, [(5, 4), (198, 0)], [], [])
+    m.door()
+    let s = show(m)
+    s.go(0.02)
+    assert s.at() == [20.0, 50.0]
+}
+
+test "an animation outside turns an input inside" {
+    let m = started()
+    m.add(92, [(5, 0), (197, 1)], [], [])
+    m.add(95, [(5, 1), (198, 0)], [], [])
+    m.add(123, [(5, 2), (237, 0)], [], [])
+    m.add(31, [(56, 10), (57, 100)], [], [])
+    m.add(25, [(51, 3)], [], [])
+    m.add(26, [(53, 238)], [], [])
+    m.add(84, [(67, 0), (181, 0)], [], [])
+    m.add(84, [(67, 5), (181, 1)], [], [])
+    m.door()
+    let s = show(m)
+    s.go(0.3)
+    assert s.at() == [20.0]
+    s.go(0.3)
+    s.go(0.02)
+    assert s.at() == [50.0]
+}
+
+test "a click finds what is inside, where it is shown" {
+    let m = started()
+    m.add(92, [(5, 0), (197, 1)], [(13, 30.0)], [])
+    m.add(95, [(5, 1), (198, 0)], [], [])
+    m.door()
+    let s = show(m)
+    s.go(0.02)
+    for (x, now) in [(20.0f32, 50.0f32), (50.0, 80.0)] {
+        for kind in [states.DOWN, states.UP] { s.l.point(s.t, s.p, mut s.r, kind, geom.vec2(x, 25.0)) }
+        s.go(0.02)
+        assert s.at() == [now]
+    }
+}

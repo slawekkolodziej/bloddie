@@ -69,6 +69,15 @@ pub const SHIFT: u32 = 0
 pub const SHIFT_PART: u32 = 1
 pub const DRAWABLE: u32 = 0
 pub const PLACEMENT: u32 = 1
+// Artboards inside.
+pub const WHICH: u32 = 8
+pub const PAUSED: u32 = 9
+pub const WHICH_CLIP: u32 = 0
+pub const MUCH: u32 = 1
+/// How fast an animation is, or which part of it is shown.
+pub const RATE: u32 = 2
+pub const PLAYS: u32 = 3
+pub const VALUE: u32 = 1
 // Curves.
 pub const EASE: u32 = 0
 // Bones.
@@ -166,6 +175,17 @@ priv fn slot_of(class: Class, key: u32) -> Option<Slot> {
         (.Artboard, 8) => slot(BOARD_H, 0)
         (.Artboard, 11) => slot(BOARD_X, 0)
         (.Artboard, 12) => slot(BOARD_Y, 0)
+        (.Inner, 23) => slot(BLEND, 3)
+        (.Inner, 129) => slot(DRAW_FLAGS, 0)
+        (.Inner, 197) => slot(WHICH, NONE)
+        (.Inner, 895) => slot(PAUSED, 0)
+        (.InnerClip, 198) | (.InnerSlide, 198) | (.InnerMachine, 198) | (.InnerInput, 237) => slot(WHICH_CLIP, NONE)
+        (.InnerClip, 200) | (.InnerSlide, 200) => slot(MUCH, ONE)
+        (.InnerClip, 199) => slot(RATE, ONE)
+        (.InnerSlide, 202) => slot(RATE, 0)
+        (.InnerClip, 201) => slot(PLAYS, 0)
+        (.InnerInput, 238) | (.InnerInput, 239) => slot(VALUE, 0)
+        (.InnerInput, 401) => slot(VALUE + 1, 0)
         (.Solo, 296) => slot(ACTIVE, 0)
         (.Points, 32) => slot(CLOSED, 0)
         (.Rect, 164) => slot(LINKED, 1)
@@ -267,7 +287,7 @@ priv fn slot_of(class: Class, key: u32) -> Option<Slot> {
 @inline pub fn is_bone(c: Class) -> bool { c is .Bone | .RootBone }
 @inline pub fn is_paint(c: Class) -> bool { c is .Fill | .Stroke }
 /// Whether it has a place that its children share.
-@inline pub fn is_placed(c: Class) -> bool { is_path(c) || c is .Artboard | .Node | .Shape | .Solo | .RootBone | .Bone }
+@inline pub fn is_placed(c: Class) -> bool { is_path(c) || c is .Artboard | .Node | .Shape | .Solo | .RootBone | .Bone | .Inner }
 
 priv fn class_of(type: u32) -> Class {
     match type {
@@ -313,6 +333,11 @@ priv fn class_of(type: u32) -> Class {
         82 => .Far
         165 => .Follow
         81 => .Reach
+        92 => .Inner
+        96 => .InnerClip
+        98 => .InnerSlide
+        95 => .InnerMachine
+        122 | 123 | 124 => .InnerInput
         _ => .Other
     }
 }

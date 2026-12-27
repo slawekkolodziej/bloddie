@@ -48,6 +48,9 @@ priv struct Lane {
     held: Option<(u32, f32)>
     /// What was in the registers when the link began.
     saved: Vec<(u32, u32)>
+    /// Where in the code it says when it goes on, or `NONE`, and whether it is there without that.
+    gate: u32
+    fresh: bool
 }
 
 /// What a pointer has to do with a listener. `phase`: 0 nothing, 1 down, 2 just clicked.
@@ -67,8 +70,12 @@ pub struct Live {
     /// Two for each layer.
     priv runs: Vec<Run>
     priv ears: Vec<Ear>
-    /// Events that listeners have not heard yet.
-    priv news: Vec<u32>
+    /// Events that listeners have not heard yet, and the group that said so. That hears them with its next turn, and so does everybody else.
+    priv news: Vec<(u32, u32)>
+    /// The group that acts now.
+    priv who: u32
+    /// Of each listener.
+    priv owners: Vec<u32>
     priv passed: Vec<(f32, f32, bool)>
     /// What the page has not heard yet.
     pub said: Vec<u32>
@@ -76,21 +83,30 @@ pub struct Live {
     pub awake: bool
     priv touches: Vec<u32>
     priv grips: Vec<u32>
+    /// Where in the code an input gets its value from, and what was there.
+    priv feeds: Vec<(u32, u32)>
+    /// The same for all `SLIDE`.
+    priv slides: Vec<(u32, u32)>
     priv luck: u32
 }
 
 pub fn Live.new(t: Table, p: prog.Program, mut r: prog.Runner) -> Live {
     let l = Live {
         room: ROOM, marks: [], mark: 0
-        values: [], used: Vec.filled<bool>((t.count(LAYERS) * t.count(INPUTS)).to_u64(), false), lanes: [], runs: [], ears: [], news: [], passed: [], said: [], awake: true
-        touches: prog.find(p, prog.TOUCH), grips: prog.find(p, prog.GRIP), luck: 0x9E37_79B9
+        values: [], used: Vec.filled<bool>((t.count(LAYERS) * t.count(INPUTS)).to_u64(), false), lanes: [], runs: [], ears: [], news: [], who: 0, owners: Vec.filled<u32>(t.count(LISTENERS).to_u64(), 0), passed: [], said: [], awake: true
+        touches: prog.find(p, prog.TOUCH), grips: prog.find(p, prog.GRIP), feeds: [], slides: [], luck: 0x9E37_79B9
     }
+    r.led = true
+    for at in prog.find(p, prog.SLIDE) { l.slides.push((at, NONE)) }
     for i in 0..t.count(INPUTS) { let x = t.input(i); l.values.push(if x.kind == .Trigger { 0.0 } else { x.value }) }
     for _ in 0..t.count(LISTENERS) { l.ears.push(Ear { over: false, was: false, phase: 0, last: geom.ORIGIN, done: false }) }
     for i in 0..t.count(LAYERS) {
         for _ in 0..2 { l.runs.push(Run { state: NONE, clocks: [], much: [], base: [] }) }
-        l.lanes.push(Lane { now: i.to_u64() * 2, link: NONE, mix: 1.0, mix_from: 1.0, there: false, still: false, waits: false, held: .None, saved: [] })
+        l.lanes.push(Lane { now: i.to_u64() * 2, link: NONE, mix: 1.0, mix_from: 1.0, there: false, still: false, waits: false, held: .None, saved: [], gate: NONE, fresh: false })
     }
+    for g in 0..t.count(GROUPS) { let s = t.group(g).listeners; for i in s.at..s.at + s.len { l.owners[i] = g } }
+    for at in prog.find(p, prog.WHILE) { let i = p.code[at + 1]; if i < l.lanes.len() { l.lanes[i].gate = at; l.lanes[i].fresh = p.code[at + 2] != 0 } }
+    for at in prog.find(p, prog.FEED) { l.feeds.push((at, r.regs[p.code[at + 2]])) }
     for i in 0..t.count(LAYERS) { let first = t.layer(i).entry; if first != NONE { l.enter(t, p, mut r, i, first) } }
     l
 }
@@ -123,7 +139,7 @@ pub fn Live.set(mut l: Live, t: Table, input: u32, x: f32) {
 }
 
 pub fn Live.tell(mut l: Live, event: u32) {
-    if l.news.len() < MOST_SAID { l.news.push(event) }
+    if l.news.len() < MOST_SAID { l.news.push((event, l.who)) }
     l.awake = true
     l.say(TOLD, event, 0, 0)
 }
@@ -131,35 +147,87 @@ pub fn Live.tell(mut l: Live, event: u32) {
 /// Goes on by `dt` seconds, and writes how everything is then.
 pub fn Live.step(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, dt: f32) {
     let dt = if dt.is_finite() { geom.clamp(dt, 0.0, 1000.0) } else { 0.0 }
-    l.room = ROOM
-    l.hear(t, p, mut r)
     l.awake = false
-    l.advance(t, p, mut r, dt)
+    l.room = ROOM
+    let groups = std.num.max(t.count(GROUPS), 1)
+    for g in 0..groups {
+        l.slide(p, mut r, t.group(g).slide, false)
+        let s = t.group(g).layers
+        if s.len > 0 && l.stands(p, r, s.at) { continue }
+        l.hear(t, p, mut r, g)
+        l.advance(t, p, mut r, g, dt)
+    }
     // A layer can have done something that one before it waits for.
     for _ in 0..5u32 {
         let moved = false
-        for i in 0..l.lanes.len().to_u32() { if l.search(t, p, mut r, i) { moved = true } }
+        for g in 0..groups {
+            l.who = g
+            if l.slide(p, mut r, t.group(g).slide, true) { moved = true }
+            let (s, any) = (t.group(g).layers, false)
+            for i in s.at..s.at + s.len { if !l.stands(p, r, i) && l.search(t, p, mut r, i) { any = true } }
+            if any { moved = true; l.advance(t, p, mut r, g, 0.0) }
+        }
         if !moved { break }
-        l.advance(t, p, mut r, 0.0)
     }
     if !l.news.is_empty() { l.awake = true }
 }
 
-/// Events since the last step, and what they lead to.
-priv fn Live.hear(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner) {
-    for _ in 0..MOST_ROUNDS {
-        if l.news.is_empty() { return }
-        let news: Vec<u32> = []
-        std.mem.swap(mut news, mut l.news)
-        for i in 0..t.count(LISTENERS) { let x = t.listener(i); if x.event != NONE && l.may(news.len()) && news.contains(x.event) { l.act(t, p, mut r, x.acts, false, .None) } }
-    }
-    l.news.clear()
+/// Shows a clip at the part of it that a register says. `again`: only if that has changed since. Answers whether it did.
+priv fn Live.slide(mut l: Live, p: prog.Program, mut r: prog.Runner, which: u32, again: bool) -> bool {
+    if which == 0 || (which - 1) / 2 >= l.slides.len() { return false }
+    let k = (which - 1) / 2
+    let (at, was) = l.slides[k]
+    let now = r.regs[p.code[at + 1]]
+    if again && (which % 2 != 0 || was == now) || !l.may(p.code[at].to_u64() >> 8) { return false }
+    r.slide(p, at)
+    l.slides[k] = (at, now)
+    true
 }
 
-priv fn Live.advance(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, dt: f32) {
-    for i in 0..l.lanes.len().to_u32() { if l.layer(t, p, mut r, i, dt) { l.awake = true } }
-    for i in 0..t.count(INPUTS) { if t.input(i).kind == .Trigger { l.values[i] = 0.0 } }
-    for i in 0..l.used.len() { l.used[i] = false }
+/// Events since the last step, and what they lead to.
+priv fn Live.hear(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, g: u32) {
+    let awake = l.awake
+    for round in 0..=MOST_ROUNDS {
+        if l.news.is_empty() { break }
+        let (news, rest): (Vec<u32>, Vec<(u32, u32)>) = ([], [])
+        for (event, who) in l.news { if who == g { news.push(event) } else { rest.push((event, who)) } }
+        l.news = rest
+        if news.is_empty() || round == MOST_ROUNDS { break }
+        for i in 0..t.count(LISTENERS) { let x = t.listener(i); if x.event != NONE && l.may(news.len()) && news.contains(x.event) { l.who = l.owners[i]; l.act(t, p, mut r, x.acts, false, .None) } }
+    }
+    l.awake = awake
+}
+
+priv fn Live.advance(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, g: u32, dt: f32) {
+    l.who = g
+    let (s, own) = (t.group(g).layers, t.group(g).inputs)
+    for i in s.at..s.at + s.len {
+        l.feed(t, p, r)
+        if l.stands(p, r, i) { continue }
+        let pace = if l.lanes[i].gate == NONE { 1.0 } else { r.f(p.code[l.lanes[i].gate + 3]) }
+        if l.layer(t, p, mut r, i, dt * pace) { l.awake = true }
+    }
+    for i in own.at..own.at + own.len { if t.input(i).kind == .Trigger { l.values[i] = 0.0 } }
+    let all = t.count(INPUTS)
+    for i in s.at * all..(s.at + s.len) * all { l.used[i] = false }
+}
+
+/// Whether something else keeps a layer from going on.
+priv fn Live.stands(l: Live, p: prog.Program, r: prog.Runner, i: u32) -> bool {
+    let (at, fresh) = (l.lanes[i].gate, l.lanes[i].fresh)
+    if at == NONE || fresh { return false }
+    r.differs(p, at + 5, at + 1 + (p.code[at] >> 8))
+}
+
+/// Hands what clips have written on to the inputs that are for it.
+priv fn Live.feed(mut l: Live, t: Table, p: prog.Program, r: prog.Runner) {
+    for i in 0..l.feeds.len() {
+        let (at, last) = l.feeds[i]
+        let (input, now) = (p.code[at + 1], r.regs[p.code[at + 2]])
+        if now == last || input >= t.count(INPUTS) { continue }
+        l.feeds[i] = (at, now)
+        l.set(t, input, if t.input(input).kind == .Number { f32.from_bits(now) } else if now != 0 { 1.0 } else { 0.0 })
+    }
 }
 
 @inline pub fn Live.may(mut l: Live, n: u64) -> bool { geom.take(mut l.room, n) }
@@ -219,7 +287,7 @@ priv fn Live.pass(mut l: Live, t: Table, clip: u32, a: f32, b: f32, first: bool)
     for i in 0..t.count(CALLS) {
         let q = t.call(i)
         if q.clip != clip { continue }
-        if if a < b { (q.t > a || first && q.t == a) && q.t <= b } else { (q.t < a || first && q.t == a) && q.t >= b } { l.tell(q.event) }
+        if if a < b { (q.t > a || first && q.t == a) && q.t <= b } else { (q.t < a || first && q.t == a) && q.t >= b } { if q.event < t.events { l.tell(q.event) } else { l.set(t, q.event - t.events, 1.0) } }
     }
 }
 
@@ -259,11 +327,14 @@ priv fn Live.blend(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i
 priv fn Live.apply(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i: u32) {
     let (link, mix, mix_from, now) = (l.lanes[i].link, l.lanes[i].mix, l.lanes[i].mix_from, l.lanes[i].now)
     for (reg, x) in l.lanes[i].saved { r.regs[reg] = x }
+    l.lanes[i].fresh = false
+    let much = if l.lanes[i].gate == NONE { 1.0 } else { r.f(p.code[l.lanes[i].gate + 4]) }
+    if much == 0.0 { return }
     if l.lanes[i].held is .Some((clip, time)) { r.pose(p, clip, time * p.clips[clip].fps, mix_from) }
     l.lanes[i].held = .None
     let ease = if link == NONE { 1 } else { t.link(link).ease }
     if mix < 1.0 { show(t, p, mut r, l.runs[now ^ 1], if mix_from == 0.0 { 0.0 } else { prog.eased(p, ease, mix_from) }, mut l.room) }
-    show(t, p, mut r, l.runs[now], prog.eased(p, ease, mix), mut l.room)
+    show(t, p, mut r, l.runs[now], prog.eased(p, ease, mix) * much, mut l.room)
 }
 
 priv fn show(t: Table, p: prog.Program, mut r: prog.Runner, x: Run, part: f32, mut room: u64) {

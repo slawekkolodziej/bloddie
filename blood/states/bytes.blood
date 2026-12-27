@@ -73,9 +73,11 @@ pub fn load(data: [u8], p: prog.Program) -> Option<Table> {
     let most: Vec<u32> = []
     for _ in 0..KINDS + 1 { let n = r.num(data); if n > MOST { return .None }; most.push(n) }
     t.events = most[EVENTS]
+    // No letter is for this one.
+    most.push(0)
     most.push(p.clips.len().to_u32())
     most.push(p.eases.len().to_u32() + 2)
-    if most[LAYERS] > MOST_LAYERS || most[LAYERS] * most[INPUTS] > MOST_USED || most[TARGETS] != prog.find(p, prog.TOUCH).len() { return .None }
+    if prog.find(p, prog.FEED).len() > MOST || most[LAYERS] > MOST_LAYERS || most[LAYERS] * most[INPUTS] > MOST_USED || most[TARGETS] != prog.find(p, prog.TOUCH).len() { return .None }
     for kind in 0..KINDS {
         let s = SIGNS[kind]
         for _ in 0..most[kind] {
@@ -95,6 +97,7 @@ pub fn load(data: [u8], p: prog.Program) -> Option<Table> {
             }
             // One without a clip would have no clock.
             if kind == STATES { let q = t.state((t.rows[kind].len() / 10 - 1).to_u32()); if q.play == .Clip && q.parts.len != 1 { r.bad = true } }
+            if kind == CALLS { let q = t.call((t.rows[kind].len() / 3 - 1).to_u32()); if q.event >= most[EVENTS] + most[INPUTS] { r.bad = true } }
             if r.bad { return .None }
         }
     }

@@ -25,6 +25,8 @@ pub enum Class {
     RootBone, Bone, Skin, Tendon, Weight, CubicWeight
     // Constraints: to a place, an angle, a size, all three, a distance, along a path, and bones that reach for something.
     Shift, Turn, Size, Same, Far, Follow, Reach
+    // What shows another artboard, and what goes on in that: an animation, one whose time something else decides, a machine, and inputs of that.
+    Inner, InnerClip, InnerSlide, InnerMachine, InnerInput
 }
 
 /// `type` is the number in the file. `first` and `next` are its first child and the next one of its parent, in the order of the file.
@@ -32,8 +34,13 @@ pub enum Class {
 pub struct Node { pub type: u32, pub class: Class, pub up: u32, pub first: u32, pub next: u32, pub vals: u32 }
 
 /// `order` in `File.orders`: its nodes, parents before children. `start`: the machine that it begins with, counted from its first, or `NONE`.
+/// `own`: how many of the nodes are not from artboards inside. `plain`: the machine for one without any, if something moves in those.
 @derive(Copy, Eq, Show)
-pub struct Board { pub nodes: Span, pub order: Span, pub anims: Span, pub machines: Span, pub start: u32 }
+pub struct Board { pub nodes: Span, pub order: Span, pub anims: Span, pub machines: Span, pub start: u32, pub own: u32, pub plain: u32 }
+
+/// One artboard of all that are in one: the node that shows it, or `NONE`, its first node, and those it has in `File.orders`.
+@derive(Copy, Eq, Show)
+pub struct Level { pub host: u32, pub root: u32, pub own: Span }
 
 @derive(Copy, Eq, Show)
 @repr(u8)
@@ -77,9 +84,9 @@ pub struct Link { pub to: u32, pub flags: u32, pub ms: u32, pub exit: u32, pub e
 pub struct Ask { pub input: u32, pub op: u32, pub value: f32 }
 pub const FIRED: u32 = 99
 
-/// `type` is the number in the file, `what` an input or a node, `value` as the type has it.
+/// `type` is the number in the file, `what` an input or a node, `value` as the type has it. `nested`: instead of `what` a node for an input of an artboard inside.
 @derive(Copy, Eq, Show)
-pub struct Act { pub type: u32, pub late: bool, pub what: u32, pub value: u32 }
+pub struct Act { pub type: u32, pub late: bool, pub what: u32, pub value: u32, pub nested: u32 }
 
 /// `hears`: a bit for each kind. `event`: a node.
 @derive(Copy, Eq, Show)
@@ -89,9 +96,13 @@ pub struct Listener { pub target: u32, pub hears: u32, pub event: u32, pub acts:
 @derive(Copy, Eq, Show)
 pub struct Input { pub name: Span, pub type: u32, pub value: u32 }
 
-/// `strange`: the first type in it that nothing is known about, or 0.
+/// `strange`: the first type in it that nothing is known about, or 0. `crew`: see [[Crew]].
 @derive(Copy, Eq, Show)
-pub struct Machine { pub name: Span, pub layers: Span, pub inputs: Span, pub listeners: Span, pub strange: u32 }
+pub struct Machine { pub name: Span, pub layers: Span, pub inputs: Span, pub listeners: Span, pub strange: u32, pub crew: Span }
+/// The part of a machine that is from one machine of the file, or one animation that plays alone: the first is that of the outermost artboard, and the
+/// others are from those inside. Counted from the first of the machine. `slide`: see `states.Group`.
+@derive(Copy, Eq, Show)
+pub struct Crew { pub layers: Span, pub inputs: Span, pub listeners: Span, pub slide: u32 }
 
 /// Whatever is called something, and what it says: an event, or a property of one.
 @derive(Copy, Eq, Show)
@@ -116,18 +127,31 @@ pub struct File {
     pub acts: Vec<Act>
     pub inputs: Vec<Input>
     pub listeners: Vec<Listener>
+    pub crews: Vec<Crew>
     pub tags: Vec<Tag>
     pub names: Vec<u8>
     /// What the evaluator would leave out: an artboard, and the number of a type, or that of a property above `PROPERTY`.
     pub lacks: Vec<(u32, u32)>
+    // Of the artboard that `unfold` was last asked for.
+    pub whole: u32
+    pub levels: Vec<Level>
+    /// What plays each layer, or `NONE`, as far as there are any from artboards inside.
+    pub players: Vec<u32>
+    /// Animations whose time something else decides: the node for that, and which.
+    pub slides: Vec<(u32, u32)>
+    /// Nodes for inputs of the machines inside, and which those are, counted after the inputs of the outermost.
+    pub feeds: Vec<(u32, u32)>
     /// Rive's runtime plays a watermark before it.
     pub marked: bool
 }
 pub const PROPERTY: u32 = 100_000
 
 pub fn File.empty() -> File {
-    File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], parts: [], links: [], asks: [], acts: [], inputs: [], listeners: [], tags: [], names: [], lacks: [], marked: false }
+    File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], parts: [], links: [], asks: [], acts: [], inputs: [], listeners: [], crews: [], tags: [], names: [], lacks: [], whole: NONE, levels: [], players: [], slides: [], feeds: [], marked: false }
 }
+
+/// What of a machine is from the outermost artboard.
+pub fn File.own(f: File, m: Machine) -> Crew { f.crews[m.crew.at] }
 
 @inline pub fn File.has(f: File, node: u32, class: Class) -> bool { node < f.nodes.len() && f.nodes[node].class == class }
 

@@ -37,12 +37,14 @@ priv fn say(text: str) needs { std.sys.Stdio } fails { Failure } {
 
 priv fn open(path: str) -> rive.File needs { std.sys.Fs } fails { Failure } {
     let data = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => fail Failure { message: "$path: cannot read" } }
-    try { rive.read(data)? } catch {
+    let f = try { rive.read(data)? } catch {
         rive.Error.NotRive => fail Failure { message: "$path: no Rive file" },
         rive.Error.Newer => fail Failure { message: "$path: newer" },
         rive.Error.Damaged => fail Failure { message: "$path: damaged" },
         rive.Error.Limits => fail Failure { message: "$path: too much" },
     }
+    if !f.boards.is_empty() { f.unfold(0) }
+    f
 }
 
 priv const NONE: u32 = 0xFFFF_FFFF
@@ -65,7 +67,7 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } f
     let command = argv[0].clone()
     if command == "info" {
         for path in argv[1..] {
-            let line = try { info(open(path)?) } catch { Failure { message } => "{\"error\":\"$message\"}" }
+            let line = try { let f = open(path)?; info(mut f) } catch { Failure { message } => "{\"error\":\"$message\"}" }
             say("$line\n")?
         }
         return
@@ -130,9 +132,10 @@ priv fn cut(all: Vec<u8>) -> [u8] {
     all.view_of()[i + 1..]
 }
 
-priv fn info(f: rive.File) -> str {
+priv fn info(mut f: rive.File) -> str {
     let s = "{\"boards\":["
     for b in 0..f.boards.len().to_u32() {
+        f.unfold(b)
         let x = f.boards[b]
         if b > 0 { s.push(",") }
         let missing = f.missing(b)
@@ -142,6 +145,9 @@ priv fn info(f: rive.File) -> str {
             let t = f.anims[x.anims.at + a]
             s.push("[${t.fps},${t.start},${t.end},${t.speed},\"${t.loops}\"]")
         }
+        s.push("],\"moved\":[")
+        let known: Set<(u32, u32)> = Set.new()
+        for a in 0..f.anims.len() { let t = f.anims[a].tracks; for k in t.at..t.at + t.len { let q = f.tracks[k]; if q.node != NONE && f.nodes[q.node].type is 92 | 95 | 96 | 98 | 122 | 123 | 124 { if known.insert((f.nodes[q.node].type, q.slot)) { if known.len() > 1 { s.push(",") }; s.push("\"${f.nodes[q.node].type}/${q.slot}\"") } } } }
         s.push("],\"program\":")
         if x.anims.len == 0 { s.push("null") } else {
             match (move try rive.translate(f, b, [x.anims.at], false)) {
@@ -150,6 +156,7 @@ priv fn info(f: rive.File) -> str {
             }
         }
         let m = f.first_machine(b)
+        if m == NONE { m = f.boards[b].plain }
         if m != NONE {
             match (move try rive.make(f, b, [], m, false)) {
                 .Ok((p, t)) => {

@@ -8,6 +8,7 @@ pub fn Maker.board(mut m: Maker) { m.add(1, [], [(7, 100.0), (8, 50.0)], []) }
 /// Why the first artboard cannot be played with its machine, or an empty text.
 priv fn refused(data: [u8]) -> str {
     let f = read(data) catch { Error.NotRive | Error.Newer | Error.Damaged | Error.Limits => return "unread" }
+    f.unfold(0)
     let m = f.first_machine(0)
     let anims: Vec<u32> = if m == NONE && f.boards[0].anims.len > 0 { [f.boards[0].anims.at] } else { [] }
     match move try make(f, 0, anims, m, false) { .Ok(_) => "", .Err(Unfit { reason }) => reason }
@@ -85,4 +86,30 @@ test "keys with very many curves that are all different" {
     m.add(26, [(53, 13)], [], [])
     for i in 0..many { m.add(30, [(67, i), (68, 1), (69, i + 5)], [(70, i.to_f32())], []) }
     assert refused(m.out) == TOO_LARGE
+}
+
+test "artboards that show themselves, or each other over and over" {
+    let m = boarded()
+    m.add(92, [(5, 0), (197, 0)], [], [])
+    m.add(31, [], [], [])
+    assert refused(m.out) == "it has too many artboards inside of each other, which Bloddie can't play yet"
+    let n = boarded()
+    for next in 1..12u32 {
+        for _ in 0..10 { n.add(92, [(5, 0), (197, next)], [], []) }
+        n.board()
+    }
+    n.add(31, [], [], [])
+    assert refused(n.out) == "it has too many artboards inside of each other, which Bloddie can't play yet"
+}
+
+test "many machines around many artboards that play" {
+    let m = boarded()
+    for i in 0..900u32 {
+        m.add(92, [(5, 0), (197, 1)], [], [])
+        m.add(96, [(5, i * 2 + 1), (198, 0), (201, 1)], [], [])
+    }
+    for _ in 0..20_000u32 { m.add(53, [], [], []) }
+    m.board()
+    m.add(31, [], [], [])
+    assert refused(m.out) == "it has too many artboards inside of each other, which Bloddie can't play yet"
 }

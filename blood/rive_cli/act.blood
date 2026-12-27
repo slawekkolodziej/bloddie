@@ -5,8 +5,10 @@
 namespace rive_cli
 
 priv fn answering(f: rive.File) -> (prog.Program, states.Table) fails { Failure } {
-    if f.boards.is_empty() || f.first_machine(0) == NONE { fail Failure { message: "it has no machine" } }
-    let (p, t) = try { rive.make(f, 0, [], f.first_machine(0), false)? } catch { rive.Unfit { reason } => fail Failure { message: reason } }
+    let m = if f.boards.is_empty() { NONE } else { f.first_machine(0) }
+    if m == NONE && !f.boards.is_empty() { m = f.boards[0].plain }
+    if m == NONE { fail Failure { message: "it has no machine" } }
+    let (p, t) = try { rive.make(f, 0, [], m, false)? } catch { rive.Unfit { reason } => fail Failure { message: reason } }
     // Through bytes, as a page would have it.
     let .Some(q) = move prog.load(prog.write(p)) else { fail Failure { message: "what was written cannot be read" } }
     let .Some(u) = move states.load(states.write(t), q) else { fail Failure { message: "the table does not fit" } }

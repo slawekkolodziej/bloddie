@@ -44,12 +44,14 @@ pub struct Runner {
     priv shift: f32
     /// For [[SHEET]].
     pub sheet: Sheet
+    /// A machine does what is not for the picture.
+    pub led: bool
 }
 
 pub fn Runner.new(p: Program) -> Runner {
     let r = Runner {
         regs: p.regs.clone(), shapes: [], kept: [], joints: [], next: geom.Path.new(), work: geom.Scratch.new(), mats: [], dash: [], open: [], clips: []
-        paint: .Solid { color: dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }, plain: false, makers: Map.new(), code: [], seat: 0, shift: 0.0, sheet: Sheet.new()
+        paint: .Solid { color: dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }, plain: false, makers: Map.new(), code: [], seat: 0, shift: 0.0, sheet: Sheet.new(), led: false
     }
     for x in p.paths {
         let path = geom.Path.new()
@@ -136,6 +138,7 @@ pub fn Runner.run(mut r: Runner, p: Program, view: geom.Mat, width: u32, height:
                 let _ = r.clips.pop() ?? WHOLE
                 if r.open.pop() ?? false { if SHEET { r.sheet.words.push(NOTE_END) } else { out.ops.push(.PopClip) } }
             }
+            SLIDE => if !r.led { r.slide(p, r.seat) }
             SKIP => { if r.regs[v[0]] == 0 { at = std.num.min(at + v[1].to_u64(), end) } }
             _ => {}
         }

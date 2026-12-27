@@ -187,7 +187,7 @@ priv fn is_numbered(type: u32) -> bool { type >= 1152 || (NUMBERED[type / 32] >>
 priv fn Reader.take(mut r: Reader, data: [u8], type: u32) {
     if type == 1 {
         let (n, a, m) = (r.file.nodes.len().to_u32(), r.file.anims.len().to_u32(), r.file.machines.len().to_u32())
-        r.file.boards.push(Board { nodes: Span { at: n, len: 0 }, order: Span { at: 0, len: 0 }, anims: Span { at: a, len: 0 }, machines: Span { at: m, len: 0 }, start: r.of(236, NONE) })
+        r.file.boards.push(Board { nodes: Span { at: n, len: 0 }, order: Span { at: 0, len: 0 }, anims: Span { at: a, len: 0 }, machines: Span { at: m, len: 0 }, start: r.of(236, NONE), own: 0, plain: NONE })
     }
     let count = r.file.boards.len()
     if count == 0 { return }
@@ -256,7 +256,7 @@ priv fn Reader.machine(mut r: Reader, data: [u8], type: u32, b: u64) {
     let none = Span { at: 0, len: 0 }
     if type == 53 {
         let name = r.text(data, 55)
-        r.file.machines.push(Machine { name, layers: none, inputs: none, listeners: none, strange: 0 })
+        r.file.machines.push(Machine { name, layers: none, inputs: none, listeners: none, strange: 0, crew: none })
         r.file.boards[b].machines.len += 1
         r.owner = .None
         return
@@ -330,13 +330,12 @@ priv fn Reader.part(mut r: Reader, data: [u8], type: u32) -> bool {
             r.file.links[links - 1].asks = s
         }
         169 | 115 | 117 | 118 | 126 | 168 => {
-            // Inputs of other artboards.
-            if r.of(400, NONE) != NONE { return false }
             let own = type != 169 && (r.of(980, 0) >> 1) & 3 == 0
             let act = Act {
                 type, late: if type == 169 { r.of(393, 0) == 1 } else { !own && r.of(980, 0) & 1 != 0 }
                 what: match type { 169 => r.of(392, NONE), 168 => r.of(389, NONE), 126 => r.of(240, NONE), _ => r.of(227, NONE) }
                 value: match type { 117 => r.of(228, 1), 118 => r.num(229, 0.0).to_bits(), 126 => r.of(541, 0), _ => 0 }
+                nested: r.of(400, NONE)
             }
             r.file.acts.push(act)
             let n = r.file.acts.len()
@@ -412,7 +411,7 @@ priv fn is_silent(type: u32) -> bool {
 }
 
 /// Names, parents and what only editors and applications want to know.
-priv fn is_harmless(key: u32) -> bool { key is 3 | 4 | 5 | 236 | 494 | 583 | 706 | 707 | 1148 }
+priv fn is_harmless(key: u32) -> bool { key is 3 | 4 | 5 | 236 | 494 | 582 | 583 | 706 | 707 | 1014 | 1148 }
 
 /// Those that are not known yet are among what is missing already.
 priv fn is_curve(n: Node) -> bool { n.class is .Ease | .ValueEase | .Elastic || n.type == 972 }
@@ -442,6 +441,7 @@ priv fn connect(mut f: File) {
             while i != NONE { queue.push(i); i = f.nodes[i].next }
             k += 1
         }
+        f.boards[b].own = all.len
         f.boards[b].order = Span { at: f.orders.len().to_u32(), len: queue.len().to_u32() }
         for i in queue { f.orders.push(i); lone[i - all.at] = false }
         for i in 0..all.len { if lone[i] { f.nodes[all.at + i].up = NONE } }
@@ -469,6 +469,9 @@ priv fn connect(mut f: File) {
         }
         let machines = f.boards[b].machines
         for m in machines.at..machines.at + machines.len {
+            let x = f.machines[m]
+            f.machines[m].crew = Span { at: f.crews.len().to_u32(), len: 1 }
+            f.crews.push(Crew { layers: Span { at: 0, len: x.layers.len }, inputs: Span { at: 0, len: x.inputs.len }, listeners: Span { at: 0, len: x.listeners.len }, slide: 0 })
             for l in f.machines[m].layers.at..f.machines[m].layers.at + f.machines[m].layers.len {
                 for s in f.layers[l].at..f.layers[l].at + f.layers[l].len {
                     let a = f.states[s].anim

@@ -53,6 +53,7 @@ priv fn harm(data: [u8], times: u32, mut seed: u64) -> (u32, u32, u64) needs { s
 /// The machine of a damaged file, and what is damaged again after that.
 priv fn act_out(data: [u8], mut seed: u64) {
     let f = rive.read(data) catch { _ => return }
+    if !f.boards.is_empty() { f.unfold(0) }
     let (p, t) = answering(f) catch { _ => return }
     let bytes = states.write(t)
     for i in 0..4 {
@@ -71,6 +72,7 @@ priv fn act_out(data: [u8], mut seed: u64) {
 priv fn whole(data: [u8]) -> prog.Program fails { Failure } {
     let f = try { rive.read(data)? } catch { _ => fail Failure { message: "" } }
     if f.boards.is_empty() { fail Failure { message: "" } }
+    f.unfold(0)
     made(f, 0, ALL, false)?
 }
 

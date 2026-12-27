@@ -33,7 +33,7 @@ priv fn grips(mut w: Work, f: File, a: Board, acts: Span) {
 priv fn is_movable(f: File, a: Board, node: u32) -> bool {
     if node >= a.nodes.len { return false }
     let n = f.nodes[a.nodes.at + node]
-    n.up != NONE && (is_path(n.class) || n.class is .Node | .Shape | .Solo)
+    n.up != NONE && (is_path(n.class) || n.class is .Node | .Shape | .Solo | .Inner)
 }
 
 /// The animation that is all a machine ever plays, if it is one that nobody can do anything to, as editors put next to each animation.
@@ -85,18 +85,20 @@ priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut
         let event = NONE
         if x.hears & 32 != 0 {
             // One that is about another artboard has an event of that.
-            let here = x.target == 0 || x.target >= a.nodes.len || is_event(f, a, x.target)
+            let here = x.target >= a.nodes.len || f.nodes[a.nodes.at + x.target].class == .Artboard || is_event(f, a, x.target)
             if here && is_event(f, a, x.event) { event = index_in(mut k.events, x.event) }
         }
         t.add(states.LISTENERS, [if x.hears & 32 != 0 { 0 } else { x.hears }, event, acts.at, acts.len])
     }
     touched(mut w, f, a, m, mut t)?
+    let fires: Vec<(u32, u32, u32)> = []
     for i in 0..anims.len() {
         let tracks = f.anims[anims[i]].tracks
         for q in tracks.at..tracks.at + tracks.len {
             let x = f.tracks[q]
             if x.blend != .Call || x.node == NONE { continue }
-            w.spend(x.keys.len.to_u64() + 1)?
+            w.spend(f.feeds.len() + x.keys.len.to_u64() + 1)?
+            if fed_by(f, m, x.node) is .Some(input) { for key in x.keys.at..x.keys.at + x.keys.len { fires.push((i.to_u32(), f.keys[key].t.to_bits(), input)) } }
             if !is_event(f, a, x.node - a.nodes.at) { continue }
             quiet(f, a, x.node - a.nodes.at)?
             for key in x.keys.at..x.keys.at + x.keys.len { t.add(states.CALLS, [i.to_u32(), f.keys[key].t.to_bits(), index_in(mut k.events, x.node - a.nodes.at)]) }
@@ -105,9 +107,13 @@ priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut
     for node in k.grips {
         let i = a.nodes.at + node
         let (x, y) = (reg(mut w, f, i, X), reg(mut w, f, i, Y))
-        w.b.draw(prog.GRIP, [x, y, w.mats[f.nodes[i].up - w.first]])
+        let m = whole(mut w, f.nodes[i].up)
+        w.b.draw(prog.GRIP, [x, y, m])
     }
     t.events = k.events.len().to_u32()
+    for (clip, at, input) in fires { t.add(states.CALLS, [clip, at, t.events + input]) }
+    gates(mut w, f, m)
+    if m.crew.len > 1 { for i in m.crew.at..m.crew.at + m.crew.len { let c = f.crews[i]; t.add(states.GROUPS, [c.layers.at, c.layers.len, c.inputs.at, c.inputs.len, c.listeners.at, c.listeners.len, c.slide]) } }
     fits(t)?
     w.spend(k.events.len() * f.tags.len())?
     t.names = names_of(f, a, m, k.events)
@@ -208,54 +214,111 @@ priv fn acts_of(f: File, a: Board, m: Machine, all: Span, mut k: Making, mut t: 
 
 /// What can be touched, from the front to the back. The artboard itself comes before everything, though it is behind it.
 priv fn touched(mut w: Work, f: File, a: Board, m: Machine, mut t: states.Table) fails { Unfit } {
-    let all = nodes_of(f, a) { n => n.class == .Shape }
-    let order = painted(mut w, f, a, all)?
-    order.push(a.nodes.at)
-    order.reverse()
+    let order: Vec<u32> = []
+    targets_in(mut w, f, a, 0, mut order)?
     for s in order {
+        let root = f.nodes[s].class == .Artboard
         w.spend(m.listeners.len.to_u64() * (w.deep[s - w.first] + 1).to_u64())?
         let from = t.count(states.EARS)
         for i in 0..m.listeners.len {
             let x = f.listeners[m.listeners.at + i]
             if x.hears == 0 || x.hears & 32 != 0 || x.target >= a.nodes.len { continue }
             let target = a.nodes.at + x.target
-            if if s == a.nodes.at || target == a.nodes.at { s == target } else { is_in(f, s, target) && within_shape(f, s, target) } { t.add(states.EARS, [i]) }
+            if if root || f.nodes[target].class == .Artboard { s == target } else { is_in(f, s, target) && within_shape(f, s, target) } { t.add(states.EARS, [i]) }
         }
         let len = t.count(states.EARS) - from
         if len == 0 { continue }
-        t.add(states.TARGETS, [if set_in(w, f, s, DRAW_FLAGS) & 8 != 0 { 1 } else { 0 }, from, len])
+        t.add(states.TARGETS, [if !root && set_in(w, f, s, DRAW_FLAGS) & 8 != 0 { 1 } else { 0 }, from, len])
         let words: Vec<u32> = [0]
         if s == a.nodes.at {
             let (wide, high) = (reg(mut w, f, s, BOARD_W), reg(mut w, f, s, BOARD_H))
             let path = box(mut w, w.zero, w.zero, wide, high, [w.zero, w.zero, w.zero, w.zero])
             words = [1, path, w.identity, w.one]
+        } else if root {
+            let (wide, high) = (reg(mut w, f, s, BOARD_W), reg(mut w, f, s, BOARD_H))
+            words = [1, frame(mut w, f, s, wide, high), seat_of(w, s), w.there[s - w.first]]
         } else {
             // Hidden ones too: that is what they are for.
             for i in paths_in(f, s) {
                 let path = path_of(mut w, f, i)?
-                for x in [path, if child(f, i, .Skin) != NONE { w.identity } else { w.mats[i - w.first] }, w.there[i - w.first]] { words.push(x) }
+                let m = if child(f, i, .Skin) != NONE { seat_of(w, i) } else { whole(mut w, i) }
+                for x in [path, m, w.there[i - w.first]] { words.push(x) }
             }
         }
         w.b.draw(prog.TOUCH, words)
     }
 }
+/// From the front to the back. What is hidden is there, but not the artboards in it.
+priv fn targets_in(mut w: Work, f: File, a: Board, level: u64, mut out: Vec<u32>) fails { Unfit } {
+    let l = w.levels[level]
+    out.push(l.root)
+    let order = painted(mut w, f, a, l)?
+    order.reverse()
+    for s in order {
+        if f.nodes[s].class != .Inner { out.push(s); continue }
+        if set_in(w, f, s, DRAW_FLAGS) & 1 != 0 { continue }
+        for k in 1..w.levels.len() { if w.levels[k].host == s { targets_in(mut w, f, a, k, mut out)? } }
+    }
+}
+
+/// While an artboard is not there, or stopped, nothing in it goes on: marks for the layers of which that is so.
+priv fn gates(mut w: Work, f: File, m: Machine) {
+    if m.layers.at.to_u64() + m.layers.len.to_u64() > f.players.len() { return }
+    for k in 0..m.layers.len {
+        let node = f.players[m.layers.at + k]
+        if node == NONE { continue }
+        // An animation is where it begins even if it never plays.
+        let alone = f.nodes[node].class == .InnerClip
+        let (pace, much) = if alone { (reg(mut w, f, node, RATE), reg(mut w, f, node, MUCH)) } else { (w.one, w.one) }
+        let words: Vec<u32> = [k, if alone { 1 } else { 0 }, pace, much]
+        if alone { only_at(mut w, f, node, PLAYS, 1, mut words) }
+        while_there(mut w, f, node, mut words)
+        if words.len() > 4 || pace != w.one || much != w.one { w.b.draw(prog.WHILE, words) }
+    }
+    if m.crew.len < 2 { return }
+    let own = f.own(m).inputs.len
+    for (node, input) in f.feeds { if fixed(w, f, node, VALUE) is .None { let r = reg(mut w, f, node, VALUE); w.b.draw(prog.FEED, [own + input, r]) } }
+}
+/// Asks for all that has to be so for what is in an artboard to go on.
+priv fn while_there(mut w: Work, f: File, node: u32, mut words: Vec<u32>) {
+    let i = f.nodes[node].up
+    while i != NONE {
+        let n = f.nodes[i]
+        if n.class == .Inner { only_at(mut w, f, i, PAUSED, 0, mut words) }
+        if n.up != NONE && f.nodes[n.up].class == .Solo { only_at(mut w, f, n.up, ACTIVE, i - w.first, mut words) }
+        i = n.up
+    }
+}
+/// The input that a node fires, if it is for one.
+priv fn fed_by(f: File, m: Machine, node: u32) -> Option<u32> {
+    if m.crew.len < 2 || f.nodes[node].type != 122 { return .None }
+    for (x, input) in f.feeds { if x == node { return .Some(f.own(m).inputs.len + input) } }
+    .None
+}
+/// Asks for a number of a node to be `x`, unless it always is.
+priv fn only_at(mut w: Work, f: File, node: u32, slot: u32, x: u32, mut words: Vec<u32>) {
+    if fixed(w, f, node, slot) is .Some(y) && x == y { return }
+    words.push(reg(mut w, f, node, slot))
+    words.push(w.b.constant(x))
+}
+
 /// A shape is one thing: what is in it has no listeners of its own, and neither do shapes in it.
 priv fn within_shape(f: File, s: u32, target: u32) -> bool {
     let i = s
-    while i != target && i != NONE { i = f.nodes[i].up; if i != target && i != NONE && f.nodes[i].class == .Shape { return false } }
+    while i != target && i != NONE { i = f.nodes[i].up; if i != target && i != NONE && f.nodes[i].class is .Shape | .Artboard { return false } }
     f.nodes[target].class != .Shape || s == target
 }
 
-/// All names as JSON, for the page.
+/// All names as JSON, for the page. It hears nothing of what is in the artboards inside.
 priv fn names_of(f: File, a: Board, m: Machine, events: Vec<u32>) -> Vec<u8> {
     let o: Vec<u8> = []
     put(mut o, "{\"name\":")
     quote(mut o, f, m.name)
     put(mut o, ",\"inputs\":[")
-    for i in 0..m.inputs.len { if i > 0 { o.push(',') }; quote(mut o, f, f.inputs[m.inputs.at + i].name) }
+    for i in 0..f.own(m).inputs.len { if i > 0 { o.push(',') }; quote(mut o, f, f.inputs[m.inputs.at + i].name) }
     put(mut o, "],\"states\":[")
     let first = true
-    for l in m.layers.at..m.layers.at + m.layers.len {
+    for l in m.layers.at..m.layers.at + f.own(m).layers.len {
         for s in f.layers[l].at..f.layers[l].at + f.layers[l].len {
             if !first { o.push(',') }
             first = false
@@ -271,7 +334,7 @@ priv fn names_of(f: File, a: Board, m: Machine, events: Vec<u32>) -> Vec<u8> {
     put(mut o, "],\"events\":[")
     for i in 0..events.len() {
         if i > 0 { o.push(',') }
-        event_of(f, a.nodes.at + events[i], mut o)
+        if events[i] < a.own { event_of(f, a.nodes.at + events[i], mut o) } else { put(mut o, "0") }
     }
     put(mut o, "]}")
     o

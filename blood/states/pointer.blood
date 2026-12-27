@@ -56,6 +56,7 @@ priv fn Live.heard(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, i
     l.ears[i] = Ear { last: q, done: acts, ..e }
     if !acts { return }
     l.awake = true
+    l.who = l.owners[i]
     l.act(t, p, mut r, t.listener(i).acts, false, .Some((q, e.last)))
 }
 

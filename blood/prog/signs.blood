@@ -32,6 +32,9 @@ priv fn signs(op: u32) -> str {
         SKIP => "rn"
         TOUCH => "n(pmr)"
         GRIP => "rrm"
+        WHILE => "nnrr(cc)"
+        FEED => "nc"
+        SLIDE => "rrn(cc)"
         _ => "drr"
     }
 }

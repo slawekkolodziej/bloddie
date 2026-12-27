@@ -42,6 +42,10 @@ pub struct Work {
     /// Bones that move with the end of their chain.
     reached: Set<u32>
     first: u32
+    /// All artboards in this one. Everything in one of them is worked out in its own space, and `seats` lead from there to the picture.
+    levels: Vec<Level>
+    level_of: Vec<u32>
+    seats: Vec<u32>
     identity: u32
     /// Where the artboard counts from. The matrices have that in them, the numbers of constraints do not.
     origin: u32
@@ -81,10 +85,12 @@ priv fn Work.look(mut w: Work, f: File, a: Board) {
 pub fn program(data: [u8]) -> Option<(prog.Program, Option<states.Table>)> {
     let f = read(data) catch { Error.NotRive | Error.Newer | Error.Damaged | Error.Limits => return .None }
     if f.boards.is_empty() { return .None }
+    f.unfold(0)
     let first = f.boards[0].anims
     let anims: Vec<u32> = if first.len > 0 { [first.at] } else { [] }
-    let m = f.first_machine(0)
-    if m != NONE { match move try make(f, 0, anims, m, false) { .Ok((p, t)) => return .Some((move p, .Some(move t))), .Err(_) => {} } }
+    for m in [f.first_machine(0), f.boards[0].plain] {
+        if m != NONE { match move try make(f, 0, anims, m, false) { .Ok((p, t)) => return .Some((move p, .Some(move t))), .Err(_) => {} } }
+    }
     let p = translate(f, 0, anims, false) catch { Unfit { .. } => return .None }
     .Some((move p, .None))
 }
@@ -105,19 +111,21 @@ pub fn translate(f: File, board: u32, anims: [u32], keep: bool) -> prog.Program 
 pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (prog.Program, states.Table) fails { Unfit } {
     if board >= f.boards.len() { fail Unfit { reason: "there is no such artboard" } }
     if f.marked { fail Unfit { reason: "it needs Rive's watermark, and only Rive's own runtime shows that" } }
+    let a = f.boards[board]
+    if has_inner(f, a) && f.whole != board { fail Unfit { reason: lacking([92]) } }
     let missing = f.missing(board)
     if !missing.is_empty() { fail Unfit { reason: lacking(missing) } }
-    let a = f.boards[board]
     let n = a.nodes.len.to_u64()
     let w = Work {
         left: MOST_WORK, deep: Vec.filled<u32>(n, 0), under: Vec.filled<u32>(n, 1), held: Vec.filled<bool>(n, false), rules: Vec.filled<u32>(n, NONE), clips: Map.new(), eases: Map.new()
         b: prog.Builder.new(keep), driven: Set.new(), regs: Map.new(), mats: Vec.filled<u32>(n, 0), fades: Vec.filled<u32>(n, 0), there: Vec.filled<u32>(n, 0)
-        paths: Map.new(), reached: Set.new(), first: a.nodes.at, identity: 0, origin: 0, one: 0, zero: 0
+        paths: Map.new(), reached: Set.new(), first: a.nodes.at, levels: if f.whole == board { f.levels.clone() } else { [Level { host: NONE, root: a.nodes.at, own: a.order }] }, level_of: Vec.filled<u32>(n, 0), seats: [], identity: 0, origin: 0, one: 0, zero: 0
     }
     w.look(f, a)
     let all: Vec<u32> = []
     for i in anims { if i < f.anims.len() { if w.clips.lookup(i) is .None { w.clips.insert(i, all.len().to_u32()) }; all.push(i) } }
     if machine != NONE { gather(mut w, f, a, f.machines[machine], mut all)? }
+    if f.whole == board { for (_, anim) in f.slides { w.plays(anim, mut all) } }
     for i in all {
         let s = f.anims[i].tracks
         for t in s.at..s.at + s.len { if f.tracks[t].slot != NONE { let _ = w.driven.insert(f.nodes[f.tracks[t].node].vals + f.tracks[t].slot) } }
@@ -125,6 +133,8 @@ pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (pro
     w.identity = w.b.matrix(geom.IDENTITY)
     w.one = w.b.number(1.0)
     w.zero = w.b.number(0.0)
+    for k in 0..w.levels.len() { let l = w.levels[k]; w.seats.push(w.identity); for i in l.own.at..l.own.at + l.own.len { w.level_of[f.orders[i] - w.first] = k.to_u32() } }
+    if f.whole == board { slides(mut w, f, all)? }
     let root = a.nodes.at
     let (wide, high) = (reg(mut w, f, root, BOARD_W), reg(mut w, f, root, BOARD_H))
     w.b.p.width = w.b.first(wide)
@@ -134,7 +144,7 @@ pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (pro
     let clips = set_in(w, f, root, CLIPS) != 0
     if clips { w.b.draw(prog.FRAME, [wide, high]) }
     background(mut w, f, root, wide, high)?
-    pictures(mut w, f, a)?
+    pictures(mut w, f, a, 0)?
     if clips { w.b.draw(prog.UNCLIP, []) }
     let t = states.Table.new()
     if machine != NONE { t.cut = clips; answers(mut w, f, a, f.machines[machine], all, mut t)? }
@@ -176,6 +186,7 @@ priv fn places(mut w: Work, f: File, a: Board) fails { Unfit } {
     for i in waiting(mut w, f, a)? {
         let n = f.nodes[i]
         let at = i - w.first
+        if n.up != NONE && n.class == .Artboard { seat(mut w, f, i); continue }
         if i == w.first {
             // What artboards have as their own place is only where they are in the editor.
             let (x, y) = (reg(mut w, f, i, BOARD_X), reg(mut w, f, i, BOARD_Y))
@@ -211,6 +222,32 @@ priv fn places(mut w: Work, f: File, a: Board) fails { Unfit } {
     }
 }
 
+/// An artboard in another one counts from the place of what shows it, and is as opaque as that.
+priv fn seat(mut w: Work, f: File, i: u32) {
+    let (at, host) = (i - w.first, f.nodes[i].up - w.first)
+    let around = w.seats[w.level_of[host]]
+    w.seats[w.level_of[at]] = w.b.times(around, w.mats[host])
+    let (turn, sx, sy) = (reg(mut w, f, i, TURN), reg(mut w, f, i, SCALE_X), reg(mut w, f, i, SCALE_Y))
+    let all = w.b.place(w.identity, w.zero, w.zero, turn, sx, sy)
+    w.mats[at] = if w.b.first_mat(all) == geom.IDENTITY && w.b.is_still(all) { w.identity } else { all }
+    let own = reg(mut w, f, i, OPACITY)
+    w.fades[at] = w.b.math(prog.MUL, w.fades[host], own)
+    w.there[at] = w.there[host]
+}
+/// The way from the artboard of a node to the picture, and that from the node itself.
+priv fn seat_of(w: Work, i: u32) -> u32 { w.seats[w.level_of[i - w.first]] }
+priv fn whole(mut w: Work, i: u32) -> u32 { let m = seat_of(w, i); w.b.times(m, w.mats[i - w.first]) }
+
+/// Animations whose time is a number of a node: they are shown before anything else is worked out.
+priv fn slides(mut w: Work, f: File, anims: Vec<u32>) fails { Unfit } {
+    for (node, anim) in f.slides {
+        let (part, much) = (reg(mut w, f, node, RATE), reg(mut w, f, node, MUCH))
+        let words: Vec<u32> = [part, much, w.clips.lookup(anim) ?? anims.len().to_u32()]
+        while_there(mut w, f, node, mut words)
+        w.b.draw(prog.SLIDE, words)
+    }
+}
+
 /// The way from the space of a node to that of something it is in, without going around by the artboard.
 priv fn within(mut w: Work, f: File, node: u32, outer: u32) -> u32 {
     let up: Vec<u32> = []
@@ -228,10 +265,10 @@ priv fn within(mut w: Work, f: File, node: u32, outer: u32) -> u32 {
     m
 }
 
-/// The nodes in the order of the artboard.
-priv fn nodes_of(f: File, a: Board, want: |Node| -> bool) -> Vec<u32> {
+/// The nodes of an artboard in the order of the file.
+priv fn nodes_of(f: File, l: Level, want: |Node| -> bool) -> Vec<u32> {
     let all: Vec<u32> = []
-    for k in 0..a.order.len { all.push(f.orders[a.order.at + k]) }
+    for k in 0..l.own.len { all.push(f.orders[l.own.at + k]) }
     all.sort()
     let out: Vec<u32> = []
     for i in all { if want(f.nodes[i]) { out.push(i) } }
@@ -240,14 +277,15 @@ priv fn nodes_of(f: File, a: Board, want: |Node| -> bool) -> Vec<u32> {
 
 priv fn is_in(f: File, node: u32, outer: u32) -> bool {
     let i = node
-    while i != NONE { if i == outer { return true }; i = f.nodes[i].up }
+    // What is in an artboard inside is nobody else's.
+    while i != NONE { if i == outer { return true }; if f.nodes[i].class == .Artboard { return false }; i = f.nodes[i].up }
     false
 }
 
-priv fn pictures(mut w: Work, f: File, a: Board) fails { Unfit } {
-    let all = nodes_of(f, a) { n => n.class == .Shape }
-    let clips = nodes_of(f, a) { n => n.class == .Clip && n.up != NONE }
-    let order = painted(mut w, f, a, all)?
+priv fn pictures(mut w: Work, f: File, a: Board, level: u64) fails { Unfit } {
+    let l = w.levels[level]
+    let clips = nodes_of(f, l) { n => n.class == .Clip && n.up != NONE }
+    let order = painted(mut w, f, a, l)?
     // The clips that are open, which those that follow share as far as they have the same.
     let open: Vec<u32> = []
     for s in order {
@@ -263,26 +301,41 @@ priv fn pictures(mut w: Work, f: File, a: Board) fails { Unfit } {
             if open.contains(c) { continue }
             let .Some(on) = fixed(w, f, c, CLIP_ON) else { fail Unfit { reason: "an animation turns clipping on and off, which Bloddie can't play yet" } }
             if on == 0 { continue }
-            clip_to(mut w, f, a, c)?
+            clip_to(mut w, f, a, l, c)?
             open.push(c)
         }
-        shape(mut w, f, s)?
+        if f.nodes[s].class == .Inner { inner(mut w, f, a, s)? } else { shape(mut w, f, s)? }
     }
     for _ in 0..open.len() { w.b.draw(prog.UNCLIP, []) }
 }
 
+/// What another artboard has to show.
+priv fn inner(mut w: Work, f: File, a: Board, host: u32) fails { Unfit } {
+    if w.b.is_never(w.there[host - w.first]) { return }
+    for k in 1..w.levels.len() {
+        let l = w.levels[k]
+        if l.host != host { continue }
+        let (wide, high) = (reg(mut w, f, l.root, BOARD_W), reg(mut w, f, l.root, BOARD_H))
+        let clips = set_in(w, f, l.root, CLIPS) != 0
+        if clips { let path = frame(mut w, f, l.root, wide, high); w.b.draw(prog.CLIP, [path, seat_of(w, l.root), 0]) }
+        background(mut w, f, l.root, wide, high)?
+        pictures(mut w, f, a, k)?
+        if clips { w.b.draw(prog.UNCLIP, []) }
+    }
+}
+
 /// The path of all shapes in a clip's source, cut to.
-priv fn clip_to(mut w: Work, f: File, a: Board, c: u32) fails { Unfit } {
+priv fn clip_to(mut w: Work, f: File, a: Board, l: Level, c: u32) fails { Unfit } {
     let source = set_in(w, f, c, SOURCE)
     let rule = set_in(w, f, c, CLIP_RULE)
     let parts: Vec<prog.Part> = []
     if source < a.nodes.len {
         let from = w.first + source
-        w.spend(a.nodes.len.to_u64())?
-        for s in nodes_of(f, a, { n => n.class == .Shape }) { w.spend(w.deep[s - w.first].to_u64())?; if is_in(f, s, from) { parts_of(mut w, f, s, rule == 2, NONE, mut parts)? } }
+        w.spend(l.own.len.to_u64())?
+        for s in nodes_of(f, l, { n => n.class == .Shape }) { w.spend(w.deep[s - w.first].to_u64())?; if is_in(f, s, from) { parts_of(mut w, f, s, rule == 2, NONE, mut parts)? } }
     }
     let path = w.b.gather(parts)
-    w.b.draw(prog.CLIP, [path, w.identity, if rule == 1 { 1 } else { 0 }])
+    w.b.draw(prog.CLIP, [path, seat_of(w, c), if rule == 1 { 1 } else { 0 }])
 }
 
 /// The paths of a shape, in its space, or in that of the artboard if that is `NONE`.
@@ -306,11 +359,15 @@ priv fn parts_of(mut w: Work, f: File, s: u32, clockwise: bool, space: u32, mut 
 }
 
 priv fn background(mut w: Work, f: File, root: u32, wide: u32, high: u32) fails { Unfit } {
+    let path = frame(mut w, f, root, wide, high)
+    paints(mut w, f, root, [path, path, path])
+}
+/// The edge of an artboard.
+priv fn frame(mut w: Work, f: File, root: u32, wide: u32, high: u32) -> u32 {
     let across = Side { len: wide, origin: reg(mut w, f, root, BOARD_X) }
     let down = Side { len: high, origin: reg(mut w, f, root, BOARD_Y) }
     let (x0, y0, x1, y1) = (across.to(mut w, 0.0), down.to(mut w, 0.0), across.to(mut w, 1.0), down.to(mut w, 1.0))
-    let path = box(mut w, x0, y0, x1, y1, [w.zero, w.zero, w.zero, w.zero])
-    paints(mut w, f, root, [path, path, path])
+    box(mut w, x0, y0, x1, y1, [w.zero, w.zero, w.zero, w.zero])
 }
 
 priv fn shape(mut w: Work, f: File, s: u32) fails { Unfit } {
@@ -366,7 +423,7 @@ priv fn paints(mut w: Work, f: File, s: u32, paths: [u32]) {
             }
             e = f.nodes[e].next
         }
-        let mat = if free { w.identity } else { w.mats[at] }
+        let mat = if free { seat_of(w, s) } else { whole(mut w, s) }
         let words = color(mut w, f, ink, w.fades[at], if free { w.mats[at] } else { NONE })
         let width = if line { reg(mut w, f, me, THICKNESS) } else { w.zero }
         let seen = reg(mut w, f, me, ON)
