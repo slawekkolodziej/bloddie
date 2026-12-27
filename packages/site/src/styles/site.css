@@ -271,12 +271,18 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .versions button:not([disabled]):hover { color: var(--bone) }
 .versions [disabled] { cursor: default; opacity: .7 }
 .versions small { display: inline-block; min-width: 9ch; height: 24px; vertical-align: top; margin-left: 1ch; font-size: 13px; text-transform: none; letter-spacing: 0; text-align: left }
-.ward #build { min-height: 430px; overflow-wrap: anywhere }
-.ward #parts { width: 100%; margin: 0; border-collapse: collapse; color: var(--grey); font-size: 14px; line-height: 26px }
-.ward #parts td { padding: 0 }
-.ward #parts td:last-child { text-align: right; white-space: nowrap }
-.ward #parts tr:last-child:not(:first-child) { color: var(--bone) }
+.ward #build { min-height: 560px; overflow-wrap: anywhere }
+.ward #sizes { width: 100%; margin: 0; border-collapse: collapse; color: var(--grey); font-size: 14px; line-height: 26px }
+.ward #sizes :is(th, td) { padding: 0; font-weight: 400; text-align: left; white-space: nowrap }
+.ward #sizes :is(th, td):nth-child(n+2) { width: 11ch; text-align: right }
+.ward #sizes thead { font-size: 13px }
+.ward #sizes .part th { padding-left: 2ch }
+.ward #sizes tbody tr:not(.part) { color: var(--bone) }
+.ward #sizes tbody td:last-child { color: var(--red) }
+.ward #sizes .total :is(th, td) { padding-top: 10px; font-weight: 700 }
+.ward #sizes del { text-decoration-color: color-mix(in srgb, var(--red) 75%, transparent); text-decoration-thickness: 1px; color: var(--grey); font-weight: 400 }
 .ward #note, .ward #first { margin: 14px 0 0; color: var(--grey); font-size: 14px; line-height: 21px }
+.ward #note { white-space: pre-line }
 .ward #note:empty { display: none }
 .ward #first img { display: block; width: 100%; height: 130px; object-fit: contain; background: var(--box); margin-bottom: 10px }
 .ward #save:not([hidden]) { display: inline-block; margin-top: 16px; font-size: 14px }

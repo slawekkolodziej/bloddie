@@ -27,18 +27,35 @@ function tell(name: Name, version: Version) {
   Object.assign(versions[name], version)
   tabs[name].querySelector('small')!.textContent = version.parts ? kb(total(version.parts)) : name === 'optimized' && !version.note ? 'preparing' : ''
   if (name === 'optimized') tabs.optimized.disabled = !version.parts && !version.note
-  if (name === shown) panel()
+  panel()
+}
+
+/** What both versions load, side by side. What the optimized one replaces is crossed out. */
+function rows(before: Parts, after?: Parts) {
+  const names = new Set([...before.slice(1), ...after?.slice(1) ?? []].map(([name]) => name))
+  const of = (parts: Parts | undefined, name: string) => parts?.slice(1).find(([it]) => it === name)?.[1]
+  return [
+    ['your file', before[0]![1], after?.[0]![1], ''],
+    ['Bloddie player', total(before.slice(1)), after && total(after.slice(1)), ''],
+    ...[...names].map((name) => [name, of(before, name), of(after, name), 'part'] as const),
+    ['in total', total(before), after && total(after), 'total'],
+  ] as const
 }
 
 function panel() {
-  const { parts = [], note = '', first, save: file } = versions[shown]
+  const { original: { parts: before, note = '' }, optimized: { parts: after, note: more = '', first, save: file } } = versions
   for (const name of ['original', 'optimized'] as const) tabs[name].ariaPressed = `${name === shown}`
-  by('parts').replaceChildren(...[...parts, ...(parts.length > 1 ? [['together', total(parts)] as const] : [])].map(([name, bytes]) => {
-    const row = document.createElement('tr')
-    row.append(...[name, kb(bytes)].map(text => Object.assign(document.createElement('td'), { textContent: text })))
+  by('sizes').hidden = !before
+  by('parts').replaceChildren(...(before ? rows(before, after) : []).map(([name, was, is, kind]) => {
+    const row = document.createElement('tr'), old = document.createElement('td'), now = document.createElement('td')
+    row.className = kind
+    const text = was ? kb(was) : '–', next = after && (is ? kb(is) : '–')
+    old.append(next && next !== text && was ? Object.assign(document.createElement('del'), { textContent: text }) : text)
+    now.append(next ?? '')
+    row.append(Object.assign(document.createElement('th'), { scope: 'row', textContent: name }), old, now)
     return row
   }))
-  by('note').textContent = note
+  by('note').textContent = [more, note].filter(Boolean).join('\n')
   by('first').hidden = !first
   if (first) {
     by('first').querySelector('img')!.src = first.src
@@ -162,7 +179,7 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   const variant = player === 'compiled' ? report.build! : /\.((?:acts|reel)-[\w-]+)\.bin$/.exec(src)?.[1] ?? player
   const engine: Parts = [...players.engine!, ...chosen(modules, report.modules | (archive ? zip : 0))]
   const [name, bytes] = others[preview ? (preview.mask & 3 ? 'rive' : 'riveLite') : /\.lottie$/i.test(file.name) ? 'dotLottie' : report.modules & rich ? 'lottie' : 'light']
-  tell('original', { parts: [source, ...(preview ? needs : engine)], note: `For comparison, the player of ${name} is ${kb(bytes)}.` })
+  tell('original', { parts: [source, ...(preview ? needs : engine)], note: `For comparison, the ${name} player is ${kb(bytes)}.` })
   const now = player === 'engine' ? engine : players[variant] ?? []
   let html = ''
   let blob: Blob
@@ -191,8 +208,8 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
     swap(original)
   }
   tell('optimized', {
-    parts: [[html ? 'HTML and CSS' : 'your file', after], ...now],
-    note: [html ? 'The browser plays it by itself. It needs no player.' : '', explain(result.problem)].filter(Boolean).join(' '),
+    parts: [['your file', after], ...now],
+    note: [html ? 'The optimized version is HTML and CSS. The browser plays it without a player.' : '', explain(result.problem)].filter(Boolean).join(' '),
     first, save: { url, name: file.name.replace(/\.[^.]+$/, '') + ext },
     async play() {
       if (!html) {
