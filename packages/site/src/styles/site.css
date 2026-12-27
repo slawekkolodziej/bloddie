@@ -246,12 +246,12 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } .js .egg, .js .trial, .js .about .hint { display: none } .calm { display: block } }
 
 /* The other page */
-.ward { max-width: 1360px; margin: 60px auto 90px; padding: 0 48px; display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 56px }
+.ward { max-width: 1360px; margin: 60px auto 90px; padding: 0 48px; display: grid; grid-template-columns: 330px minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 24px 56px }
 .ward h1 { font-size: 19px; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 14px }
 .ward .home { width: 170px; display: block; margin: 0 0 34px -8px }
 .ward nav { grid-column: 1 / -1 }
 .ward dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(270px, 34%), 1fr)); gap: 0 24px; margin-top: 26px }
-.ward dd { font-size: 17px; line-height: 24px }
+.ward dd { font-size: 17px; line-height: 24px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
 .bed { height: min(620px, 70vh); background: var(--box); position: relative }
 .bed.paper { background: var(--bone) }
 .bed.over { box-shadow: inset 0 0 0 3px var(--red) }
@@ -261,8 +261,27 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .pick { display: inline-block; cursor: pointer }
 .pick input { position: absolute; opacity: 0; width: 1px; height: 1px }
 .pick:focus-within { outline: 2px solid var(--bone); outline-offset: 4px }
-.ward [role=status] { color: var(--red); min-height: 50px; overflow-wrap: anywhere }
-@media (max-width: 860px) { .ward { grid-template-columns: minmax(0, 1fr); padding: 0 20px; margin-top: 0; gap: 24px } .bed { height: 60vh } }
+.ward [role=status] { color: var(--red); height: 50px; overflow: auto; overflow-wrap: anywhere }
+.ward .preview { grid-column: 2; grid-row: 2 / span 2 }
+.ward .about { align-self: start }
+.ward #build { min-height: 290px; overflow-wrap: anywhere }
+.ward #build h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; margin: 0 0 12px }
+.ward #build p { margin: 0 0 12px }
+.ward #why { color: var(--grey) }
+.ward #summary { white-space: pre-line }
+.ward #actions:not([hidden]) { display: flex; align-items: center; gap: 20px; flex-wrap: wrap }
+.ward #actions a { font-size: 14px }
+.ward #switch { min-width: 13ch; text-align: left }
+.bed iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0 }
+@media (max-width: 860px) {
+  .ward .preview { display: contents }
+  .ward { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; padding: 0 20px; margin-top: 0; gap: 14px }
+  .ward dl { order: 1; margin-top: 6px }
+  .ward .controls { margin: 0 0 12px; gap: 12px }
+  .ward .bed { height: min(42vh, 65vw) }
+  .ward .about { position: relative; padding-bottom: 36px }
+  .ward #said { position: absolute; bottom: 0; margin: 0; font-size: 13px; line-height: 16px }
+}
 
 /* A page that loads: its text as lines, and the drop as soon as it is seen. */
 .film { table-layout: fixed; margin-top: 40px }

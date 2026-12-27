@@ -24,6 +24,9 @@ node scripts/relative.ts FOLDER   # builds it for any folder, with relative URLs
 - `src/data/links.ts` has the addresses that the page links to. `src/data/snippets.ts` has all examples, written for the package `bloddie`.
 - `src/data/guides.ts` lists the guides for language models. The build writes `llms.txt`, which links to them, and a copy of each guide into `docs/`.
 - `src/pages/try.astro` plays files of visitors, so it is the only page with the full engine. Nothing is uploaded.
+  Try gives the compiler two minutes. Choosing another file stops it.
+  The sizes compare one animation on an empty page. They include the scripts and wasm the build chooses, compressed with gzip.
+  The Rive preview also counts the translator and the modules it used.
 - `src/pages/inside.astro` is what visitors see if they hold the drop in the name. The page loads it into a frame only then, because a page can only have one kind of player for Lottie files.
 
 ## How to write the texts
@@ -151,7 +154,7 @@ Any other host for static files works, too. `scripts/serve.ts` is an example wit
 - Send the headers below. `'unsafe-inline'` is there for the inline scripts and styles. The page shows no input from anybody.
 
 ```
-content-security-policy: default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; worker-src 'self'; connect-src 'self' https://cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'
+content-security-policy: default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; worker-src 'self'; connect-src 'self' blob: https://cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'
 strict-transport-security: max-age=63072000; includeSubDomains
 x-content-type-options: nosniff
 referrer-policy: strict-origin-when-cross-origin

@@ -2,6 +2,9 @@
 import Bloddie from 'bloddie/astro/Bloddie.astro'
 import mark from '../anim/logo.json?bloddie'
 import Page from '../components/Page.astro'
+import { playerSizes } from '../../scripts/player-sizes.ts'
+import { workerOf } from '../../../tiny/parts.ts'
+import { workerFor } from '../../../core/src/program.ts'
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
 ---
@@ -11,11 +14,11 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
     <div class="about">
       <h1>your file, please</h1>
       <p>Drop a <code>.json</code>, <code>.lottie</code>, <code>.tgs</code> or <code>.riv</code> file here. It stays in your browser.</p>
-      <p>This page plays Lottie files with the full engine and compiles Rive files in your browser. A build can make the download smaller.</p>
+      <p>Watch the original while Bloddie prepares the file your visitors would get.</p>
       <p><label class="push pick"><input type="file" id="file" accept=".json,.lottie,.tgs,.riv,application/json" />Pick a file</label></p>
       <p id="said" role="status"></p>
     </div>
-    <div>
+    <div class="preview">
       <div class="bed" id="bed"><Bloddie src={mark} render="engine" id="patient" autoplay loop role="img" aria-label="Your animation" width={700} height={420} /></div>
       <div class="controls">
         <button type="button" class="push" id="toggle">pause</button>
@@ -25,9 +28,18 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
       <dl>
         <div><dt>patient</dt><dd id="name">our logo, for practice</dd></div>
         <div><dt>size, length</dt><dd id="info">–</dd></div>
-        <div><dt>worker, ms per frame</dt><dd id="busy">–</dd></div>
-        <div><dt>new pictures per second</dt><dd id="rate">–</dd></div>
+        <div><dt>original, ms per frame</dt><dd id="busy">–</dd></div>
+        <div><dt>original, frames per second</dt><dd id="rate">–</dd></div>
       </dl>
+    </div>
+    <div id="build" data-sizes={JSON.stringify(playerSizes(workerOf, workerFor))} aria-live="polite">
+      <h2>What visitors get</h2>
+      <p id="summary"></p>
+      <p id="why"></p>
+      <div id="actions" hidden>
+        <button class="push quiet" id="switch" type="button">Play result</button>
+        <a id="save" download>Download the result</a>
+      </div>
     </div>
   </main>
   <script src="../scripts/try.ts"></script>

@@ -68,7 +68,7 @@ async function translate(module: WebAssembly.Module, source: Uint8Array, machine
     index: Number(index), bytes: source.slice(Number(pos), Number(pos) + Number(len)),
   }))
   const data = bytes.slice(at + 1)
-  return { build, album, data, warnings, loops, speed, bounce }
+  return { build, mask, album, data, warnings, loops, speed, bounce }
 }
 
 type Program = Awaited<ReturnType<typeof translate>>
@@ -86,6 +86,7 @@ class Reader extends Player {
     return {
       h, names, said: new Set<string>(),
       info: { width, height, frameRate, firstFrame, lastFrame, duration: (lastFrame - firstFrame) / frameRate,
+        preview: { build: program.build, mask: program.mask },
         markers: [], themes: [], warnings, background: undefined, ...(images.length && { images }),
         settings: { autoplay: false, loop: !loops, speed: 1, direction: speed! < 0 ? -1 : 1, bounce: !!bounce, stateMachine: !!names } },
       file: { part: async (i: number) => album[i]!.bytes, stop: () => {}, got: 0, since: 0 },

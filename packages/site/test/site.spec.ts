@@ -1,6 +1,7 @@
 /** The built site, with the headers that README.md asks for. `pnpm build` first. */
 import { expect, test as base, type Locator, type Page } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
 import { sizes, type Measured } from '../scripts/measure.ts'
 import { serve } from '../scripts/serve.ts'
 import { slide } from '../../rive/test/make.ts'
@@ -221,6 +222,93 @@ for (const width of [320, 360, 402, 600, 768, 861, 1024, 1241, 1280, 1760, 1920,
 }
 
 test.describe('the page for own files', () => {
+  for (const width of [1280, 390]) test(`plays and saves results at ${width}px`, async ({ page, browserName }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    const requests: string[] = []
+    page.on('request', request => requests.push(request.url()))
+    await page.goto('/try.html')
+    await expect(page.locator('#info')).toHaveText(/700/)
+    expect(requests.some(url => /optimize-worker|precompile|rive-compile/.test(url))).toBe(false)
+    const bed = page.locator('#bed')
+    const top = await bed.evaluate(it => it.getBoundingClientRect().top + scrollY)
+    for (const [file, format] of [['logo.json', 'compiled file'], ['sea.riv', 'compiled file'], ['hop.json', 'HTML and CSS']] as const) {
+      await page.locator('#file').setInputFiles(new URL(`../src/anim/${file}`, import.meta.url).pathname)
+      await expect(page.locator('#why')).toContainText(format, { timeout: 15000 })
+      await expect(page.locator('#summary')).toContainText('After a build:')
+      await expect(page.locator('#summary')).not.toContainText('NaN')
+      if (file === 'logo.json') {
+        const bytes = ['page.js', 'raster.js', 'lines.wasm'].reduce((sum, name) =>
+          sum + gzipSync(readFileSync(new URL(`../../player/dist/plugins/compiled/${name}`, import.meta.url)), { level: 9 }).length, 0)
+        await expect(page.locator('#summary')).toContainText(`plus ${(bytes / 1024).toFixed(1)} KB for the player.`)
+        await expect(page.locator('#why')).toContainText(/Bloddie skipped CSS because it would add [\d.]+ KB to the page\./)
+      }
+      if (file === 'sea.riv') await expect(page.locator('#summary')).toContainText('preview player and translator')
+      await expect(page.locator('#save')).toHaveText('Download the result')
+      expect(await bed.evaluate(it => it.getBoundingClientRect().top + scrollY)).toBeCloseTo(top, 0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      const saved = page.waitForEvent('download')
+      await page.locator('#save').click()
+      const download = await saved
+      expect(download.suggestedFilename()).toMatch(format === 'HTML and CSS' ? /\.html$/ : /\.bin$/)
+      expect(readFileSync(await download.path()).length).toBeGreaterThan(100)
+      await page.locator('#switch').click()
+      await expect(page.locator('#switch')).toHaveText('Play original')
+      if (file === 'hop.json') await expect(page.frameLocator('#bed iframe').locator('bloddie-player')).toBeVisible()
+      else {
+        // A state machine can wait for input after its first frame.
+        await page.waitForFunction(() => {
+          const it = document.querySelector('bloddie-player')!
+          return String(it.src).startsWith('blob:') && !!it.player?.info
+        })
+        if (file === 'logo.json') await draws(page.locator('#patient'))
+      }
+      if (process.env.SHOTS && browserName === 'chromium' && file !== 'hop.json') {
+        await page.evaluate(() => window.scrollTo(0, 0))
+        await page.screenshot({ fullPage: true, path: `${process.env.SHOTS}/${file.split('.')[0]}-${width}.png` })
+      }
+      await page.locator('#switch').click()
+      await page.waitForFunction(() => {
+        const it = document.querySelector('bloddie-player')!
+        return it.src instanceof ArrayBuffer && !!it.player?.info
+      })
+    }
+  })
+
+  for (const width of [1280, 390]) test(`a new file stops a busy compiler at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.addInitScript(() => {
+      const Native = Worker
+      window.Worker = class extends Native {
+        compiler: boolean
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options)
+          this.compiler = String(url).includes('optimize-worker')
+        }
+        override terminate() {
+          if (this.compiler) document.body.dataset.stopped = 'yes'
+          super.terminate()
+        }
+      }
+    })
+    let first = true
+    await page.route(/optimize-worker.*\.js$/, async route => {
+      if (!first) return route.continue()
+      first = false
+      const response = await route.fetch()
+      await route.fulfill({ response, body: `console.log('compiler busy'); const end = Date.now()+10000; while(Date.now()<end){};\n${await response.text()}` })
+    })
+    await page.goto('/try.html')
+    const pick = (name: string) => page.locator('#file').setInputFiles(new URL(`../src/anim/${name}`, import.meta.url).pathname)
+    const started = page.waitForEvent('console', message => message.text() === 'compiler busy')
+    await pick('logo.json')
+    await started
+    await page.locator('#toggle').click({ timeout: 2000 })
+    await expect(page.locator('#toggle')).toHaveText('play')
+    await expect(page.locator('#summary')).toContainText('Large files take a while', { timeout: 7000 })
+    await pick('hop.json')
+    await expect(page.locator('body')).toHaveAttribute('data-stopped', 'yes', { timeout: 2000 })
+    await expect(page.locator('#why')).toContainText('HTML and CSS', { timeout: 7000 })
+  })
   test('plays them with the engine', async ({ page }) => {
     await page.goto('/try.html')
     await page.locator('#file').setInputFiles(new URL('../src/anim/hop.json', import.meta.url).pathname)
