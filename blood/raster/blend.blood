@@ -51,6 +51,8 @@ priv fn overlay_half(a: simd<u16, 16>, b: simd<u16, 16>, aa: simd<u16, 16>, ba: 
     sum + (sum >> std.simd.u16x16.splat(8u16))
 }
 
+priv const UNPACK_4: [u8; 16] = [0, 255, 255, 255, 1, 255, 255, 255, 2, 255, 255, 255, 3, 255, 255, 255]
+
 /// Blends premultiplied `src` onto `dst`, a row of the same length.
 @inline(never)
 @overflow(wrap)
@@ -59,39 +61,52 @@ priv fn mix_row(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
     let last_d: u32 = 0
     let last_s: u32 = 0
     let answer: u32 = 0
-    for i in 0..dst.len / 4 {
-        let d = std.bytes.load_u32_le(dst, i * 4)
-        let s = std.bytes.load_u32_le(src, i * 4)
-        if s == 0 { continue }
-        if s != last_s || d != last_d {
-            last_d = d
-            last_s = s
-            answer = blend_px(mode, d, s)
+    let n = std.num.min(dst.len, src.len)
+    if n < 4 { return }
+    let end = n - 4
+    let i: u64 = 0
+    while i <= end {
+        let s = std.bytes.load_u32_le(src, i)
+        if s != 0 {
+            let d = std.bytes.load_u32_le(dst, i)
+            if s != last_s || d != last_d {
+                last_d = d
+                last_s = s
+                answer = blend_px(mode, d, s)
+            }
+            std.bytes.store_u32_le_slice(mut dst, i, answer)
         }
-        std.bytes.store_u32_le_slice(mut dst, i * 4, answer)
+        i += 4
     }
 }
 
 @overflow(wrap)
 priv fn blend_px(mode: dlist.Blend, dst: u32, src: u32) -> u32 {
     let one = all_4(1.0)
-    let zero = all_4(0.0)
     let d = unpack(dst)
     let s = unpack(src)
-    let da = all_4(std.simd.f32x4.lane(d, 3))
-    let sa = all_4(std.simd.f32x4.lane(s, 3))
-    let cb = std.simd.f32x4.select(da > zero, d / da, zero)
-    let cs = s / sa
-    if mode is .Unfade { return pack(d / sa) }
+    let da = std.simd.f32x4.lane(d, 3)
+    let sa = std.simd.f32x4.lane(s, 3)
+    let inv_da = if da > 0.0 { 1.0 / da } else { 0.0 }
+    let inv_sa = 1.0 / sa
+    let cb = d * all_4(inv_da)
+    let cs = s * all_4(inv_sa)
+    if mode is .Unfade { return pack(d * all_4(inv_sa)) }
     let mixed = match mode {
         .Darken => std.simd.f32x4.min(cb, cs)
         .Lighten => std.simd.f32x4.max(cb, cs)
         .Difference => std.simd.f32x4.max(cb - cs, cs - cb)
         .Exclusion => cb + cs - (cs + cs) * cb
+        .SoftLight => {
+            let twice = cs + cs
+            let curve = ((all_4(16.0) * cb - all_4(12.0)) * cb + all_4(4.0)) * cb
+            let lift = std.simd.f32x4.select(cb <= all_4(0.25), curve, std.simd.f32x4.sqrt(cb))
+            cb + (twice - one) * std.simd.f32x4.select(twice <= one, cb * (one - cb), lift - cb)
+        }
         _ => if mode.is_rare() { mix_rare(mode, cb, cs) } else { cs }
     }
     // With 1 for the mixed alpha, the formula gives the alpha as well.
-    pack(s * (one - da) + d * (one - sa) + with_alpha(mixed, 1.0) * sa * da)
+    pack(s * all_4(1.0 - da) + d * all_4(1.0 - sa) + with_alpha(mixed, 1.0) * all_4(sa * da))
 }
 
 /// `B(cb, cs)` for the modes that `is_rare` is about.
@@ -105,11 +120,6 @@ priv fn mix_rare(mode: dlist.Blend, cb: simd<f32, 4>, cs: simd<f32, 4>) -> simd<
         // A zero divisor gives infinity, which `min` turns into 1; only 0/0 needs its own case.
         .ColorDodge => std.simd.f32x4.select(cb > zero, std.simd.f32x4.min(cb / (one - cs), one), zero)
         .ColorBurn => std.simd.f32x4.select(cb < one, one - std.simd.f32x4.min((one - cb) / cs, one), one)
-        .SoftLight => {
-            let curve = ((all_4(16.0) * cb - all_4(12.0)) * cb + all_4(4.0)) * cb
-            let lift = std.simd.f32x4.select(cb <= all_4(0.25), curve, std.simd.f32x4.sqrt(cb))
-            cb + (twice - one) * std.simd.f32x4.select(twice <= one, cb * (one - cb), lift - cb)
-        }
         .HardMix => std.simd.f32x4.select(cb + cs >= all_4(0.9999), one, zero)
         .Hue => with_luma(with_saturation(cs, saturation(cb)), luma(cb))
         .Saturation => with_luma(with_saturation(cb, saturation(cs)), luma(cb))
@@ -119,12 +129,14 @@ priv fn mix_rare(mode: dlist.Blend, cb: simd<f32, 4>, cs: simd<f32, 4>) -> simd<
 }
 
 /// Channels as lanes r, g, b, a of 0..1.
-@inline
+@inline(always)
 @overflow(wrap)
 priv fn unpack(px: u32) -> simd<f32, 4> {
-    std.simd.f32x4.from_array([
-        (px & 255).to_f32(), ((px >> 8u32) & 255).to_f32(), ((px >> 16u32) & 255).to_f32(), (px >> 24u32).to_f32(),
-    ]) * all_4(1.0 / 255.0)
+    let b: [u8; 16] = [0u8; 16]
+    std.bytes.store_u32_le_slice(mut b, 0, px)
+    let w = std.simd.u8x16.swizzle(std.simd.u8x16.load(b, 0), std.simd.u8x16.from_array(UNPACK_4))
+    std.simd.u8x16.store(w, mut b, 0)
+    std.simd.i32x4.to_f32(std.simd.i32x4.load(b, 0)) * all_4(1.0 / 255.0)
 }
 
 priv fn luma(c: simd<f32, 4>) -> f32 {
