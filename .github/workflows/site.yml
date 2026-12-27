@@ -28,7 +28,8 @@ jobs:
       # Node, pnpm, and an LLVM that knows wasm
       - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
       - name: Install the version of Blood that workspace.blood names
-        run: curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version "$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' workspace.blood)"
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version "$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' workspace.blood)"
       - run: mise exec -- pnpm install --frozen-lockfile
       - run: mise exec -- pnpm build
       - run: mise exec -- pnpm build:plugins
