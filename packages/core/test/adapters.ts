@@ -286,8 +286,8 @@ function esbuild(all: Pages = cases, folder = 'esbuild'): Adapter {
 export default ${JSON.stringify(html({ ...it, items: [] }, `${style}<script type="module" src="./${page}.js"></script>`))}.replace('<body>', () => '<body>' + ${['""', ...tags].join(' + ')})`)
   }
   const names = Object.keys(pages)
-  const both = { absWorkingDir: root, bundle: true, format: 'esm', outdir: 'dist', publicPath: '/', write: true, define: { 'process.env.NODE_ENV': '"production"', __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false' } }
-  async function start(logLevel: 'info' | 'error', hot = false) {
+  const both = { absWorkingDir: root, bundle: true, format: 'esm', publicPath: '/', write: true, define: { 'process.env.NODE_ENV': '"production"', __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false' } }
+  async function start(out: 'dist' | 'dev', logLevel: 'info' | 'error', hot = false) {
     const { default: bloddie } = await import('bloddie/esbuild')
     const found = await load('esbuild', 'esbuild')
     let times = 0
@@ -296,29 +296,29 @@ export default ${JSON.stringify(html({ ...it, items: [] }, `${style}<script type
       setup: (build: any) =>
         build.onEnd(async ({ errors }: { errors: unknown[] }) => {
           if (errors.length) return
-          await found.build({ ...both, entryPoints: names.map((page) => `server/${page}.js`), outdir: 'made', platform: 'node', plugins: [bloddie()], logLevel })
+          await found.build({ ...both, entryPoints: names.map((page) => `server/${page}.js`), outdir: `made/${out}`, platform: 'node', plugins: [bloddie()], logLevel })
           times++
-          for (const page of names) write(`dist/${page}.html`, (await import(`${root}made/${page}.js?${times}`)).default)
+          for (const page of names) write(`${out}/${page}.html`, (await import(`${root}made/${out}/${page}.js?${times}`)).default)
         }),
     }
-    return { found, options: { ...both, entryPoints: names.map((page) => `browser/${page}.js`), entryNames: '[name]', splitting: true, plugins: [bloddie(), html], ...(hot && { banner: { js: `new EventSource('/esbuild').addEventListener('change', () => location.reload())` } }) } }
+    return { found, options: { ...both, outdir: out, entryPoints: names.map((page) => `browser/${page}.js`), entryNames: '[name]', splitting: true, plugins: [bloddie(), html], ...(hot && { banner: { js: `new EventSource('/esbuild').addEventListener('change', () => location.reload())` } }) } }
   }
   return {
     name: 'esbuild', files: root, path: (page) => `${page}.html`,
     async build() {
-      const { found, options } = await start('info')
+      const { found, options } = await start('dist', 'info')
       const [, said] = await listen(() => found.build(options))
       return { folder: `${root}dist/`, said }
     },
     async dev(hot) {
-      // Its server builds again whenever somebody asks for a page, also while the next tool builds, whose report would have this one in it.
-      const { found, options } = await start('error', hot)
+      // Its server builds again whenever somebody asks for a page. So it has a folder of its own, as tests read the finished site then, and says nothing, as the next tool may be building, whose report would have this one in it.
+      const { found, options } = await start('dev', 'error', hot)
       const context = await found.context({ ...options, logLevel: 'error' })
       const [{ port }] = await listen(async () => {
         // It tells of the first time, too.
         await context.rebuild()
         if (hot) await context.watch()
-        return context.serve({ host: '127.0.0.1', servedir: `${root}dist` })
+        return context.serve({ host: '127.0.0.1', servedir: `${root}dev` })
       })
       return { url: `http://127.0.0.1:${port}/`, close: () => context.dispose() }
     },
