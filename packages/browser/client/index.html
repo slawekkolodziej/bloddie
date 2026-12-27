@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Lottie and Rive files</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%23d33'/%3E%3Cpath d='M6 5l5 3-5 3z' fill='%23fff'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <div id="browse">
+      <header>
+        <input id="q" type="search" placeholder="Search names and sites" aria-label="Search names and sites" autocomplete="off" spellcheck="false" enterkeyhint="search" />
+        <button id="filters-open" type="button" aria-controls="filters" aria-expanded="false">Filters</button>
+        <label><span>Format</span><select id="format"></select></label>
+        <label><span>Player</span><select id="player"></select></label>
+        <label><span>Order</span><select id="sort"></select></label>
+        <button id="shuffle" type="button">Shuffle</button>
+        <button id="still" type="button" aria-pressed="false">Pause</button>
+        <p id="status"><span id="count" role="status"></span> <span id="speed"></span></p>
+      </header>
+      <aside id="filters" aria-label="Filters">
+        <div class="fields">
+          <label>Category<select id="category"></select></label>
+          <label>Exporter<select id="exporter"></select></label>
+          <div class="pair">
+            <label>Size from<select id="from"></select></label>
+            <label>up to<select id="to"></select></label>
+          </div>
+          <label>Mark<select id="mark"></select></label>
+          <div class="pair">
+            <label>Cells<select id="cell"></select></label>
+            <label>Background<select id="bg"></select></label>
+          </div>
+          <label id="machines"><input type="checkbox" name="machines" /><span>Has a state machine</span><small></small></label>
+          <button id="reset" type="button">Reset filters</button>
+        </div>
+        <fieldset>
+          <legend>What is in it</legend>
+          <input id="find-tag" type="search" placeholder="Find a feature" aria-label="Find a feature" autocomplete="off" />
+          <div id="tags"></div>
+        </fieldset>
+        <div id="exam"></div>
+        <p id="version"></p>
+        <button id="filters-close" type="button">Show files</button>
+      </aside>
+      <main>
+        <div id="none" hidden>
+          <p>Only Bloddie's own files are here. To download the others, run this in the repository, and then start the browser again:</p>
+          <pre>scripts/fetch-corpus.sh --sample 200</pre>
+          <p>These are 200 Lottie and 200 Rive files. Without <code>--sample</code> you get all, about 6 GB.</p>
+        </div>
+        <ul id="grid" role="list" aria-label="Files"></ul>
+        <p id="empty" hidden>No file is like that. <button id="reset-too" type="button">Reset filters</button></p>
+      </main>
+    </div>
+    <div id="view" hidden></div>
+  </body>
+</html>

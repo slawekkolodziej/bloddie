@@ -32,7 +32,7 @@ jobs:
           path: |
             packages/*/dist
             !packages/site/dist
-          key: players-${{ hashFiles('blood/**', 'scripts/**', 'packages/**', '!packages/site/**', '!packages/visual/**', '!packages/*/test/**', '!packages/**/*.md', 'workspace.blood', 'package.lock', 'package.json', 'pnpm-*.yaml', 'mise.toml', '.github/workflows/site.yml') }}
+          key: players-${{ hashFiles('blood/**', 'scripts/**', 'packages/**', '!packages/site/**', '!packages/visual/**', '!packages/browser/**', '!scripts/*corpus*', '!packages/*/test/**', '!packages/**/*.md', 'workspace.blood', 'package.lock', 'package.json', 'pnpm-*.yaml', 'mise.toml', '.github/workflows/site.yml') }}
       # Node, pnpm, and an LLVM that knows wasm
       - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
       - name: Install the version of Blood that workspace.blood names

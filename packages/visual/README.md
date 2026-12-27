@@ -1,6 +1,6 @@
 # Visual and performance comparison
 
-This package is for development only. It shows for each file how faithful the engine is, and what a frame costs compared with other players. Nothing here ships. The players it compares with are dev
+This package is for development only. To look at the files yourself, use [packages/browser](../browser). It shows for each file how faithful the engine is, and what a frame costs compared with other players. Nothing here ships. The players it compares with are dev
 dependencies.
 
 ```sh

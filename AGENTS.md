@@ -34,6 +34,7 @@ pnpm build:plugins      # packages/core and the plugins for Vite, Rspack, webpac
 pnpm release            # builds all, packs `bloddie` as npm gets it, and tests that file in projects outside of here (packages/release)
 pnpm test               # browser tests
 pnpm visual [FILTER]    # corpus files against lottie-web, Skottie and After Effects (packages/visual); --quick for 210
+pnpm browser            # all files of the corpus in a grid, next to other players (packages/browser). `scripts/fetch-corpus.sh --sample 200` downloads some
 node scripts/check-links.ts # links and headings between the Markdown files, and from code to them
 pnpm bench              # frame cost and page load next to other players
 ```

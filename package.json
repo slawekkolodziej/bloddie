@@ -8,6 +8,7 @@
     "build:wasm": "scripts/build-wasm.sh",
     "visual": "pnpm --filter @bloddie/visual -s visual",
     "bench": "pnpm --filter @bloddie/visual -s bench",
+    "browser": "pnpm --filter @bloddie/browser -s start",
     "build:precompile": "scripts/build-precompile.sh",
     "build": "pnpm build:wasm && pnpm --filter bloddie build && pnpm --filter @bloddie/components build && pnpm --filter @bloddie/rive build && pnpm --filter @bloddie/rive live",
     "build:plugins": "pnpm build:precompile && pnpm --filter @bloddie/tiny build && pnpm --filter @bloddie/core build && pnpm --filter @bloddie/release build",
