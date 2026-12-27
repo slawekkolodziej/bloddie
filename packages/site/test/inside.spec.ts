@@ -177,7 +177,7 @@ test('a push makes it jump, and the higher the longer it was held', async ({ pag
   }
   await expect(page.locator('iframe')).toHaveCount(0)
   await expect(page.locator('html')).not.toHaveClass(/holding/)
-  await expect(page.locator('.egg')).toContainText('Do not hold the drop')
+  await expect(page.locator('.egg')).toContainText('feed the shark')
   // Its picture goes on above the letters, but what is there can still be clicked.
   expect(await page.locator('nav a').evaluateAll((all) => all.every((it) => { const { x, y, width, height } = it.getBoundingClientRect(); return document.elementFromPoint(x + width / 2, y + height / 2) === it }))).toBe(true)
 })

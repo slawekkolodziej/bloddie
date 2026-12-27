@@ -344,8 +344,8 @@ test('a finger on a link follows that, and one that stays selects text: no shark
   await page.waitForTimeout(1500)
   expect(await states()).not.toContain('lurk')
   // What is selected when it bites stays.
-  await page.locator('.more p').tap()
-  await until(page, 'lurk')
+  // First listen, then call it.
+  await Promise.all([until(page, 'lurk'), page.locator('.more p').tap()])
   await page.evaluate(() => getSelection()!.selectAllChildren(document.querySelector('.more p')!))
   expect(await until(page, 'gulp', 'huh')).toBe('huh')
   expect(await words(page)).toEqual(before)

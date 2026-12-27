@@ -251,7 +251,7 @@ if (!still.matches) {
   addEventListener('pointercancel', () => release('undo'))
   addEventListener('keydown', (event) => { if (event.key === 'b' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) { from = undefined; voice.wake(true); press() } })
   addEventListener('keyup', ({ key }) => { if (key === 'b') release('release') })
-  console.log('%cdo not hold the drop in the name. if you have no mouse, do not hold b.', 'color:#ea2a44')
+  console.log('%cdo not feed the shark.', 'color:#ea2a44')
 }
 
 // The sea has the pointer, and gives it back. Its player loads itself when it is as near.

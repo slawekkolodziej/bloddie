@@ -1,6 +1,7 @@
 ---
 import Bloddie from 'bloddie/astro/Bloddie.astro'
 import mark from '../anim/logo.json?bloddie'
+import logo from '../../../../docs/logo/logo-moves.svg?url'
 import Page from '../components/Page.astro'
 import { playerSizes } from '../../scripts/player-sizes.ts'
 import { workerOf } from '../../../tiny/parts.ts'
@@ -10,7 +11,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
 ---
 <Page title="Try your Lottie or Rive file with Bloddie" description="Preview a Lottie or Rive file. The file stays in your browser.">
   <main id="main" class="ward">
-    <nav aria-label="Pages"><a href={`${base}/`}>back to the front</a></nav>
+    <nav aria-label="Pages"><a class="home" href={`${base}/`}><img src={logo} width={670} height={236} alt="bloddie" /></a><a href={`${base}/`}>back to the front</a></nav>
     <div class="about">
       <h1>your file, please</h1>
       <p>Drop a <code>.json</code>, <code>.lottie</code>, <code>.tgs</code> or <code>.riv</code> file here. It stays in your browser.</p>
