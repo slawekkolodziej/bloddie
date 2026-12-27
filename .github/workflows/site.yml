@@ -30,6 +30,7 @@ jobs:
       - name: Install the version of Blood that workspace.blood names
         run: |
           curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version "$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' workspace.blood)"
+      - run: mise exec -- blood pkg fetch
       - run: mise exec -- pnpm install --frozen-lockfile
       - run: mise exec -- pnpm build
       - run: mise exec -- pnpm build:plugins

@@ -21,7 +21,7 @@ is pinned in `workspace.blood`.
 ## Setup
 
 `blood` installs to `~/.blood` with its official installer; `mise install` provides node, pnpm and
-an LLVM with a wasm target. Run commands through mise (`mise exec -- pnpm test`) or an activated shell.
+an LLVM with a wasm target. `blood pkg fetch` once per machine gets what the workspace depends on. Run commands through mise (`mise exec -- pnpm test`) or an activated shell.
 
 ## Commands
 

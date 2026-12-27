@@ -107,6 +107,7 @@ The engine is written in [Blood](https://blood-lang.org), a language about as ne
 
 ```sh
 mise install
+mise exec -- blood pkg fetch
 mise exec -- pnpm install
 mise exec -- pnpm build
 mise exec -- pnpm build:plugins
