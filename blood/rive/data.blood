@@ -5,12 +5,12 @@ namespace rive
 /// A number of a [[Ref]] in the place of that of an input.
 pub const REF: u32 = 1 << 30
 
-/// A kind of things, and what one of them has.
+/// A kind of things, and what one of them has. `shared`: one is there for the whole file.
 @derive(Copy)
-pub struct Model { pub fields: Span }
+pub struct Model { pub fields: Span, pub shared: bool }
 /// `type` is the number in the file, `about` another model, or the list that a choice is from.
 @derive(Copy)
-pub struct Field { pub name: Span, pub type: u32, pub about: u32 }
+pub struct Field { pub name: Span, pub type: u32, pub about: u32, pub symbol: u32 }
 /// One of them, and its values.
 @derive(Copy)
 pub struct Thing { pub model: u32, pub facts: Span }
@@ -79,12 +79,12 @@ priv fn is_held_type(type: u32) -> bool { type is 471 | 472 | 473 | 474 | 475 | 
 /// Whether an object is about data and nothing else, and then keeps it.
 pub fn Reader.learn(mut r: Reader, data: [u8], type: u32) -> bool {
     let none = Span { at: 0, len: 0 }
-    if type == 435 { r.file.models.push(Model { fields: none }); return true }
+    if type == 435 { r.file.models.push(Model { fields: none, shared: r.of(981, 0) == 2 }); return true }
     if is_field(type) {
         let m = r.file.models.len()
         if m == 0 { return true }
         let name = r.text(data, 557)
-        r.file.fields.push(Field { name, type, about: r.of(if type == 436 { 565 } else { 574 }, 0) })
+        r.file.fields.push(Field { name, type, about: r.of(if type == 436 { 565 } else { 574 }, 0), symbol: r.of(875, 0) })
         if grow(r.file.models[m - 1].fields, r.file.fields.len()) is .Some(s) { r.file.models[m - 1].fields = s }
         return true
     }
@@ -101,10 +101,18 @@ pub fn Reader.learn(mut r: Reader, data: [u8], type: u32) -> bool {
             444 => r.of(577, 0)
             586 | 587 | 1035 | 1044 => r.of(824, NONE)
             599 => r.of(846, NONE)
+            441 => { r.file.lists.push(Span { at: r.file.items.len().to_u32(), len: 0 }); r.file.lists.len().to_u32() - 1 }
             _ => 0
         }
         r.file.facts.push(Fact { field: r.of(554, 0), type, value })
         if grow(r.file.things[n - 1].facts, r.file.facts.len()) is .Some(s) { r.file.things[n - 1].facts = s }
+        return true
+    }
+    if type == 427 {
+        let n = r.file.lists.len()
+        if n == 0 { return true }
+        r.file.items.push((r.of(549, NONE), r.of(550, NONE)))
+        if grow(r.file.lists[n - 1], r.file.items.len()) is .Some(s) { r.file.lists[n - 1] = s }
         return true
     }
     if type is 438 | 512 { r.file.choices.push(none); return true }
@@ -121,9 +129,11 @@ pub fn Reader.learn(mut r: Reader, data: [u8], type: u32) -> bool {
             519 => [r.num(716, 1.0), r.num(717, 1.0), r.num(718, 1.0), r.num(719, 1.0)]
             489 => [r.of(669, 0).to_f32(), 0.0, 0.0, 0.0]
             534 => [r.num(756, 1.0), 0.0, 0.0, 0.0]
+            490 => [r.of(765, 0).to_f32(), 0.0, 0.0, 0.0]
+            530 => [r.of(743, 1).to_f32(), r.of(745, 0).to_f32(), f32.from_bits(r.say(data, 744)), 0.0]
             _ => [r.num(681, 1.0), 0.0, 0.0, 0.0]
         }
-        let flags = match type { 519 => r.of(715, 0) | if r.of(713, 1) == 0 { 256 } else { 0 }, 536 => r.of(887, 0), _ => r.of(682, 0) }
+        let flags = match type { 519 => r.of(715, 0) | if r.of(713, 1) == 0 { 256 } else { 0 }, 536 => r.of(887, 0), 490 => r.of(764, 0), 568 => r.of(816, NONE), _ => r.of(682, 0) }
         r.last = .Conv(r.file.convs.len())
         r.file.convs.push(Conv { type, flags, v, curve: r.of(if type == 519 { 714 } else { 758 }, NONE), parts: none, strange: false })
         return true
@@ -205,13 +215,22 @@ pub fn Reader.side(mut r: Reader, data: [u8], type: u32) -> bool {
     r.sides += 1
     let q = r.file.asks[n - 1]
     if type == 479 {
-        // Two values next to each other.
-        if r.sides == 2 { return false }
         let h = r.held
+        // One of a list knows its number there, which is a number like any other.
+        let (kind, value) = if h.type == 567 { (473u32, h.value.to_f32()) } else { (h.type, f32.from_bits(h.value)) }
+        if r.sides == 2 {
+            // Two values next to each other.
+            if kind != q.kind { q.op = NEVER }
+            q.to = if h.to == NONE { NONE } else { REF | h.to }
+            q.other = q.value
+            q.value = value
+            r.file.asks[n - 1] = q
+            return true
+        }
         if h.to == NONE { return false }
-        q.kind = h.type
+        q.kind = kind
         q.input = REF | h.to
-        q.value = f32.from_bits(h.value)
+        q.value = value
     } else {
         if r.sides == 1 { return false }
         let (kind, value): (u32, f32) = match type {
@@ -244,8 +263,8 @@ priv fn settle_data(mut f: File) {
         let (s, at) = (f.models[m].fields, f.facts.len().to_u32())
         for k in 0..s.len {
             let type = f.fields[s.at + k].type
-            let fact: u32 = match type { 431 => 442, 448 => 449, 440 => 426, 439 | 511 => 432, 443 => 433, 502 => 501, 436 => 444, _ => 441 }
-            f.facts.push(Fact { field: k, type: fact, value: match fact { 426 => 0xFF00_0000, 433 => bits_of(f.names.view_of()[0..0]), _ => 0 } })
+            let fact: u32 = match type { 431 => 442, 448 => 449, 440 => 426, 439 | 511 => 432, 443 => 433, 502 => 501, 436 => 444, 564 => 566, _ => 441 }
+            f.facts.push(Fact { field: k, type: fact, value: match fact { 426 => 0xFF00_0000, 433 => bits_of(f.names.view_of()[0..0]), 441 => NONE, _ => 0 } })
         }
         f.things.push(Thing { model: m.to_u32(), facts: Span { at, len: s.len } })
     }

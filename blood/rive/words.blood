@@ -6,14 +6,14 @@ priv const SCRIPTS: str = "scripts, which only Rive's own runtime can run"
 /// What the number of a type or property means, by what somebody who makes such a file calls it.
 priv fn word(n: u32) -> str {
     match n {
-        110 | 199 | 603 | 611 | 612 | 618 | 621 | 626 | 627 | 631 | 637 | 640 | 644 | 645 | 646 | 972 => SCRIPTS
-        92 | 95 | 96 | 98 | 122 | 123 | 124 | 451 | 559 | 606 | 648 | 1039 | 100_907 | 100_908 => "nested artboards"
+        110 | 199 | 603 | 611 | 612 | 618 | 621 | 626 | 627 | 631 | 637 | 640 | 646 | 972 => SCRIPTS
+        92 | 95 | 96 | 98 | 122 | 123 | 124 | 451 | 606 | 1039 | 100_907 | 100_908 => "nested artboards"
+        559 | 625 => "lists of artboards"
         ENDLESS => "too many artboards inside of each other"
         113 => "images"
         446 | 447 | 482 => "data binding"
-        162 | 164 | 207 | 547 | 569 | 571 | 572 | 573 | 574 | 1069 | 1101 | 100_932 | 101_026 => "special text features"
+        162 | 207 | 547 | 569 | 571 | 572 | 573 | 574 | 1069 | 1101 | 100_932 | 101_026 => "special text features"
         409 | 452 | 491 | 493 | 494 | 495 | 508 | 513 | 521 | 522 | 1058 | 1066 | 1068 | 100_007 | 100_008 => "layouts"
-        148 => "joysticks"
         406 | 422 => "sounds"
         _ => ""
     }
@@ -38,13 +38,20 @@ pub fn lacking(what: Vec<u32>) -> str {
     s
 }
 
-/// Why [[program]] has nothing for a file, or leaves out its machine. Empty if it plays as it should.
-/// Whether a file has texts anywhere, so that [[text]] has to be there.
-pub fn has_text(data: [u8]) -> bool {
-    let f = read(data) catch { _ => return false }
-    f.nodes.any({ n => n.class == .Text })
+/// Which parts of `bloddie/riv` a file needs that are files of their own: 1 if there are texts anywhere, 2 for layouts, 4 for data, and 8 for artboards inside of others.
+/// In `scripts/riv-modules.txt` is what is in each.
+pub fn parts_for(data: [u8]) -> u32 {
+    let f = read(data) catch { _ => return 0 }
+    let all: u32 = if f.refs.is_empty() { 0 } else { 4 }
+    for n in f.nodes {
+        if n.class == .Text { all |= 1 }
+        if n.class == .Box || n.type is 451 | 452 | 559 { all |= 2 }
+        if n.class is .Inner | .Box | .Stick || n.type == 559 { all |= 8 }
+    }
+    all
 }
 
+/// Why [[program]] has nothing for a file, or leaves out its machine. Empty if it plays as it should.
 pub fn why(data: [u8]) -> str {
     let f = read(data) catch {
         Error.NotRive => return "it is not a .riv file"
@@ -57,7 +64,7 @@ pub fn why(data: [u8]) -> str {
     let m = f.first_machine(0)
     if m == NONE { m = f.boards[0].plain }
     let first = f.boards[0].anims
-    match move try make(f, 0, [], m, false) { .Ok(_) => return if m == NONE && first.len == 0 { "it has no animation" } else { "" }, .Err(Unfit { reason }) => {
+    match move try make(f, 0, [], m, false) { .Ok(_) => return "", .Err(Unfit { reason }) => {
         let anims: Vec<u32> = if first.len > 0 { [first.at] } else { [] }
         let rest = move try translate(f, 0, anims, false)
         if m != NONE && rest is .Ok(_) { return "$reason, so only its first animation plays" }

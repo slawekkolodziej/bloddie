@@ -25,7 +25,7 @@ priv struct Spot { id: u32, piece: u32, size: f32, x: f32, y: f32, wide: f32, at
 
 /// `scale`, `dx` and `dy`: from its letters to the space of the text. `sign`: what is different when letters are in other lines or not there.
 /// `width` and `height`: of its box; its origin, a share of that, is not in the rest. `lines`: which characters are in each. `cut`: what is shown of it.
-priv struct Laid { spots: Vec<Spot>, pieces: Vec<Piece>, scale: f32, dx: f32, dy: f32, width: f32, height: f32, sign: Vec<u32>, lines: Vec<(u32, u32)>, cut: Option<geom.Rect>, chars: Vec<u32> }
+priv struct Laid { spots: Vec<Spot>, pieces: Vec<Piece>, scale: f32, dx: f32, dy: f32, width: f32, height: f32, widest: f32, sign: Vec<u32>, lines: Vec<(u32, u32)>, cut: Option<geom.Rect>, chars: Vec<u32> }
 
 /// What of the numbers of the file is something else for now, by its place in `File.vals`.
 priv struct Say { bits: Map<u32, u32> }
@@ -52,6 +52,12 @@ priv fn hand_of(c: u32) -> u32 {
     0
 }
 
+/// A text by its mark, from the file or from the build.
+pub fn Work.said_as(w: Work, f: File, mark: u32) -> Vec<u8> {
+    if w.wrote.get_cloned(mark) is .Some(t) { return t }
+    match f.words.lookup(mark) { .Some(s) => f.letters.view_of()[s.at.to_u64()..s.at.to_u64() + s.len.to_u64()].to_vec(), .None => [] }
+}
+
 /// The styles of a text and its runs, with what they say. Nothing for runs without letters or without a font, as in Rive.
 priv fn is_style(f: File, text: u32, node: u32) -> bool { f.nodes[node].class == .Letters && f.nodes[node].up == text }
 
@@ -65,12 +71,13 @@ priv fn pieces_of(mut w: Work, f: File, a: Board, text: u32, q: Say, mut chars: 
             let of = q.of(w, f, i, STYLE)
             let style = if of < a.nodes.len { a.nodes.at + of } else { NONE }
             let from = chars.len().to_u32()
-            if style != NONE && is_style(f, text, style) && f.words.lookup(q.of(w, f, i, SAYS)) is .Some(s) {
+            let says = q.of(w, f, i, SAYS)
+            if style != NONE && is_style(f, text, style) && (f.words.contains(says) || w.wrote.contains(says)) {
                 let which = q.of(w, f, style, FONT)
-                let bytes = f.letters.view_of()[s.at.to_u64()..s.at.to_u64() + s.len.to_u64()]
-                w.spend(s.len.to_u64() + 1)?
-                if s.len > 0 && which < f.assets.len().to_u32() {
-                    if f.fonts.lookup(which) is .None { fail Unfit { reason: UNKNOWN_FONT } }
+                let bytes = w.said_as(f, says)
+                w.spend(bytes.len() + 1)?
+                if bytes.len() > 0 && which < f.assets.len().to_u32() {
+                    if !f.fonts.contains(which) { fail Unfit { reason: UNKNOWN_FONT } }
                     let at: u64 = 0
                     while at < bytes.len() {
                         if (try std.bytes.decode_utf8_at(bytes, at)).ok() is .Some(d) { let c: u32 = d.c; chars.push(c); at += d.len } else { chars.push(0xFFFD); at += 1 }
@@ -109,10 +116,8 @@ priv fn paragraphs(mut w: Work, f: File, pieces: Vec<Piece>, chars: Vec<u32>) ->
     if chars.is_empty() { return out }
     w.spend(chars.len() * 8)?
     let now = Para { spots: [], xs: [], words: [] }
-    let start: u32 = 0
     for k in 0..pieces.len() {
         let p = pieces[k]
-        if k == 0 { start = p.from }
         let from = p.from
         while from < p.to {
             // As far as the script stays the same, and no further than the paragraph.
@@ -315,7 +320,7 @@ priv fn laid_at(mut w: Work, f: File, a: Board, text: u32, q: Say, grow: f32) ->
     let total = y + least
     let box = geom.Rect { x0: 0.0, y0: least, x1: if sizing == 0 { widest } else { wide }, y1: if hold { least + high } else { geom.max(least, total - apart) } }
     let (width, height) = (box.x1 - box.x0, box.y1 - box.y0)
-    let out = Laid { spots: [], pieces: [], scale: 1.0, dx: 0.0, dy: 0.0, width, height, sign, lines: [], cut: .None, chars: [] }
+    let out = Laid { spots: [], pieces: [], scale: 1.0, dx: 0.0, dy: 0.0, width, height, widest, sign, lines: [], cut: .None, chars: [] }
     if over == 2 {
         let skew = match up { 2 => (total - height) / 2.0, 1 => total - height, _ => 0.0 }
         out.cut = .Some(geom.Rect { x0: 0.0, y0: least + skew, x1: width, y1: least + height + skew })
@@ -366,14 +371,31 @@ priv fn laid_at(mut w: Work, f: File, a: Board, text: u32, q: Say, grow: f32) ->
 /// The fonts of a file as this needs them.
 priv struct Type { faces: Map<u32, font.Face>, chosen: Map<u32, u32>, made: Map<u64, Vec<font.Glyph>>, left: u32, dots: u32 }
 priv fn no_type() -> Type { Type { faces: Map.new(), chosen: Map.new(), made: Map.new(), left: MOST_JOINS, dots: MOST_DOTS } }
-priv fn Type.heights(q: Type, which: u32) -> (f32, f32) { if q.faces.lookup(which) is .Some(x) { x.heights() } else { (0.0, 0.0) } }
+priv fn Type.heights(q: Type, which: u32) -> (f32, f32) { if q.faces.get_view(which) is .Some(x) { x.heights() } else { (0.0, 0.0) } }
+
+/// What a style turns on and off in its font.
+priv fn features_of(w: Work, f: File, style: u32) -> (Vec<str>, Vec<str>) fails { Unfit } {
+    let (on, off): (Vec<str>, Vec<str>) = ([], [])
+    let i = f.nodes[style].first
+    while i != NONE {
+        let me = i
+        i = f.nodes[i].next
+        if f.nodes[me].class != .Feature { continue }
+        let (.Some(tag), .Some(much)) = (fixed(w, f, me, FEATURE), fixed(w, f, me, FEATURE_VALUE)) else { fail Unfit { reason: TOO_FREE } }
+        let name: Vec<u8> = [(tag >> 24).to_u8(), (tag >> 16 & 255).to_u8(), (tag >> 8 & 255).to_u8(), (tag & 255).to_u8()]
+        if !name.all({ c => c >= 32 && c < 127 }) { continue }
+        let s = std.text.from_utf8(name) ?? ""
+        if much == 0 { off.push(s) } else { on.push(s) }
+    }
+    (on, off)
+}
 
 /// Has the font of a style as the style wants it.
 priv fn ready(mut w: Work, f: File, style: u32, which: u32) fails { Unfit } {
     if !w.type.faces.contains(which) {
-        let .Some(data) = f.fonts.lookup(which) else { fail Unfit { reason: UNKNOWN_FONT } }
+        let .Some(data) = f.fonts.get_view(which) else { fail Unfit { reason: UNKNOWN_FONT } }
         w.spend(data.len())?
-        let x = match move try font.open(data.clone(), [], 0) { .Ok(x) => move x, .Err(_) => fail Unfit { reason: "it has a font that Bloddie can't read yet" } }
+        let x = match move try font.open(data.to_owned(), [], 0) { .Ok(x) => move x, .Err(_) => fail Unfit { reason: "it has a font that Bloddie can't read yet" } }
         w.type.faces.insert(which, move x)
     }
     if w.type.chosen.lookup(which) == .Some(style) { return }
@@ -391,11 +413,12 @@ priv fn hash(style: u32, text: [u32]) -> u64 { let h = (0xCBF2_9CE4_8422_2325 ^ 
 priv fn shaped(mut w: Work, f: File, p: Piece, text: [u32]) -> Vec<font.Glyph> fails { Unfit } {
     let key = hash(p.style, text)
     w.spend(text.len * 4)?
-    if w.type.made.lookup(key) is .Some(x) { return x.clone() }
+    if w.type.made.get_view(key) is .Some(x) { return x.to_owned() }
     ready(mut w, f, p.style, p.font)?
-    let .Some(x) = w.type.faces.lookup(p.font) else { return [] }
+    let .Some(x) = w.type.faces.get_view(p.font) else { return [] }
     let left = w.type.left
-    let out = x.shape(text, mut left)
+    let (on, off) = features_of(w, f, p.style)?
+    let out = x.shape(text, on, off, mut left)
     w.type.left = left
     if left == 0 { fail Unfit { reason: TOO_LARGE } }
     w.type.made.insert(key, out.clone())
@@ -447,8 +470,8 @@ priv fn Look.root(k: Look, mut w: Work, f: File, text: u32, free: Vec<Free>) -> 
 priv fn free_of(mut w: Work, f: File, node: u32, slot: u32) -> Option<Free> fails { Unfit } {
     if fixed(w, f, node, slot) is .Some(_) { return .None }
     let at = f.nodes[node].vals + slot
-    let .Some(bits) = w.ranges.lookup(at) else { fail Unfit { reason: TOO_FREE } }
-    let bits = bits.clone()
+    let .Some(bits) = w.ranges.get_view(at) else { fail Unfit { reason: TOO_FREE } }
+    let bits = bits.to_owned()
     bits.sort()
     bits.dedup()
     .Some(Free { at, reg: reg(mut w, f, node, slot), bits })
@@ -594,7 +617,7 @@ priv fn letter(mut w: Work, f: File, k: Look, i: u64, m: geom.Mat, mut out: geom
     ready(mut w, f, p.style, p.font)?
     w.spend(16)?
     let left = w.type.dots
-    let .Some(x) = w.type.faces.lookup(p.font) else { return }
+    let .Some(x) = w.type.faces.get_view(p.font) else { return }
     match try x.draw(k.laid.spots[i].id, m, mut left, mut out) { .Ok(_) => {}, .Err(_) => fail Unfit { reason: if left < 1000 { TOO_LARGE } else { "it has a font that Bloddie can't read yet" } } }
     w.spend((w.type.dots - left).to_u64())?
     w.type.dots = left
@@ -607,7 +630,7 @@ priv fn way_around(p: geom.Path) -> f32 {
     sum
 }
 
-/// Writes a text. In `bloddie/riv` this and all that only this needs is a file of its own, which may not be there: see [[has_text]].
+/// Writes a text. In `bloddie/riv` this and all that only this needs is a file of its own, which may not be there: see [[parts_for]].
 @inline(never)
 priv fn text(mut w: Work, f: File, a: Board, t: u32) fails { Unfit } {
     if w.b.is_never(w.there[t - w.first]) { return }
@@ -676,10 +699,22 @@ priv fn text(mut w: Work, f: File, a: Board, t: u32) fails { Unfit } {
                 parts.push(prog.Part { path: w.b.shape(path), mat, turned, on: k.on })
             }
         }
-        if !parts.is_empty() { styled(mut w, f, t, s, parts) }
+        if !parts.is_empty() { styled(mut w, f, t, s, parts)? }
+        // Rive goes along the lines of all letters together.
+        if !alone.is_empty() {
+            let c = f.nodes[s].first
+            while c != NONE {
+                let i = c
+                c = f.nodes[c].next
+                if !is_paint(f.nodes[i].class) { continue }
+                let cuts: Vec<u32> = []
+                effects_of(mut w, f, i, 0, mut cuts)?
+                if !cuts.is_empty() { fail Unfit { reason: TOO_FREE } }
+            }
+        }
         for (part, fade) in alone {
             w.fades[s - w.first] = w.b.math(prog.MUL, own, fade)
-            styled(mut w, f, t, s, [part])
+            styled(mut w, f, t, s, [part])?
         }
         w.fades[s - w.first] = own
     }
@@ -687,7 +722,7 @@ priv fn text(mut w: Work, f: File, a: Board, t: u32) fails { Unfit } {
 }
 
 /// Paints letters as their style says. `parts` are in the space of the text.
-priv fn styled(mut w: Work, f: File, t: u32, s: u32, parts: Vec<prog.Part>) {
+priv fn styled(mut w: Work, f: File, t: u32, s: u32, parts: Vec<prog.Part>) fails { Unfit } {
     let paths = [NONE, NONE, NONE]
     let i = f.nodes[s].first
     while i != NONE {
@@ -700,5 +735,5 @@ priv fn styled(mut w: Work, f: File, t: u32, s: u32, parts: Vec<prog.Part>) {
         }
         i = n.next
     }
-    paints(mut w, f, s, paths)
+    paints(mut w, f, s, paths)?
 }

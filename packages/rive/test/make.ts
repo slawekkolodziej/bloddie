@@ -142,3 +142,14 @@ export const lamp = () => riv([
   [Plays, { 149: 1 }], [Link, { 151: 3 }], [482, { 650: 1 }], [474], [Tied, { [FROM]: 637, [PATH]: Buffer.from([0, 1]) }], [479], [485, { 653: 1 }],
   [Listener, { 224: 1, 225: 2 }], [474, { 637: 1 }], [Tied, { [FROM]: 637, [FLAGS]: 1, [PATH]: Buffer.from([0, 1]) }], [487],
 ])
+const Box = 409, Style = 420, STYLE = 494
+/** A row of two boxes: a red one of 150, and a green one that takes what is left. A click on the red one makes it 50 wide. */
+export const row = () => riv([
+  [23], [Artboard, { [NAME]: 'Board', [WIDTH]: f(200), [HEIGHT]: f(200), [STYLE]: 1 }], [Style, { [UP]: 0 }],
+  [Box, { [UP]: 0, [WIDTH]: f(150), [HEIGHT]: f(200), [STYLE]: 3 }], [Style, { [UP]: 2 }], [Fill, { [UP]: 2 }], [SolidColor, { [UP]: 4, [COLOR]: argb(red) }],
+  [Box, { [UP]: 0, [HEIGHT]: f(200), [STYLE]: 7 }], [Style, { [UP]: 6, 655: 1 }], [Fill, { [UP]: 6 }], [SolidColor, { [UP]: 8, [COLOR]: argb(green) }],
+  ...[150, 50].flatMap((to): Parameters<typeof riv>[0] => [[Animation, { 55: `${to}`, 56: 60, 57: 1 }], [Object_, { 51: 2 }], [Property, { 53: WIDTH }], [Number_, { 67: 0, 68: 1, 70: f(to) }]]),
+  [Machine, { 55: 'Row' }], [Bool, { 138: 'narrow', 141: 0 }], [Layer], [Any], [Exit], [Entry], [Link, { 151: 3 }],
+  [Plays, { 149: 0 }], [Link, { 151: 4 }], [IfBool, { 155: 0, 156: 0 }], [Plays, { 149: 1 }], [Link, { 151: 3 }], [IfBool, { 155: 0, 156: 1 }],
+  [Listener, { 224: 2, 225: 2 }], [SetsBool, { 227: 0, 228: 2 }],
+])

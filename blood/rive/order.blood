@@ -4,26 +4,84 @@ namespace rive
 /// More places to send shapes to than any real file has.
 priv const MOST_TARGETS: u64 = 1000
 
-/// The shapes of an artboard, and what shows other artboards, from the bottom to the top.
-priv fn painted(mut w: Work, f: File, a: Board, l: Level) -> Vec<u32> fails { Unfit } {
-    let all = nodes_of(f, l) { n => n.class is .Shape | .Inner | .Picture | .Text }
+/// The shapes of an artboard, and what shows other artboards, from the bottom to the top. Each comes with a register that is 0 while it is not at that place:
+/// one that animations send around is there once for every place.
+priv fn painted(mut w: Work, f: File, a: Board, l: Level) -> Vec<(u32, u32)> fails { Unfit } {
+    let all = nodes_of(f, l) { n => n.class is .Shape | .Inner | .Picture | .Text | .Box | .Front && n.up != NONE }
+    if all.any({ i => f.nodes[i].class is .Box | .Front }) { all = boxes_after(mut w, f, all)? }
     let targets = targets_of(w, f, a, l)?
-    if targets.is_empty() { let out = all.clone(); out.reverse(); return out }
-    // For each target the shapes that go there, in the order of the file.
-    let sent: Vec<Vec<u32>> = [[] for _ in targets]
     // From the top to the bottom.
-    let out: Vec<u32> = []
+    let out: Vec<(u32, u32)> = []
+    // For each target the shapes that go there, in the order of the file.
+    let sent: Vec<Vec<(u32, u32)>> = [[] for _ in targets]
+    let boxed = false
     for s in all {
-        let t = target_of(w, f, a, s)?
-        if index_of(targets, t) is .Some(k) { sent[k].push(s) } else { out.push(s) }
+        let r = rules_of(w, s)
+        let rest = w.one
+        if r != NONE && !targets.is_empty() {
+            let (at, now) = (f.nodes[r].vals + DRAWABLE, reg(mut w, f, r, DRAWABLE))
+            let ways: Vec<u32> = []
+            if fixed(w, f, r, DRAWABLE) is .Some(to) { ways.push(to) } else if w.ranges.lookup(at) is .Some(known) { ways = known.clone() } else { fail Unfit { reason: "an animation changes its draw order rules in a way that Bloddie can't play yet" } }
+            w.spend(ways.len() * targets.len())?
+            for to in ways {
+                let .Some(k) = index_of(targets, if to < a.nodes.len { a.nodes.at + to } else { NONE }) else { continue }
+                let me = w.b.constant(to)
+                let on = w.b.math(prog.SAME, now, me)
+                rest = w.sub(rest, on)
+                sent[k].push((s, on))
+                boxed = boxed || has_box(w, f, s)
+            }
+        }
+        if !w.b.is_never(rest) { out.push((s, rest)) }
     }
+    let most = all.len() * 4 + 1000
     for k in 0..targets.len() {
-        let .Some(i) = index_of(out, drawable_of(w, f, a, targets[k])) else { continue }
-        let place = if set_in(w, f, targets[k], PLACEMENT) == 0 { i } else { i + 1 }
-        w.spend(sent[k].len() * out.len())?
-        for j in 0..sent[k].len() { out.insert(place + j, sent[k][j]) ?? () }
+        if sent[k].is_empty() { continue }
+        let to = drawable_of(w, f, a, targets[k])
+        // Boxes cut what is painted between them, wherever that is in the file.
+        if to != NONE && (boxed || has_box(w, f, to)) { fail Unfit { reason: "it has draw order rules between layouts, which Bloddie can't play yet" } }
+        let .Some(place) = fixed(w, f, targets[k], PLACEMENT) else { fail Unfit { reason: "an animation changes its draw order rules in a way that Bloddie can't play yet" } }
+        w.spend(out.len())?
+        let next: Vec<(u32, u32)> = []
+        for (s, on) in out {
+            if s != to { next.push((s, on)); continue }
+            if place != 0 { next.push((s, on)) }
+            w.spend(sent[k].len())?
+            for (x, if_so) in sent[k] { let both = w.mul(on, if_so); if !w.b.is_never(both) { next.push((x, both)) } }
+            if place == 0 { next.push((s, on)) }
+            if next.len() > most { fail Unfit { reason: "it has too many draw order rules" } }
+        }
+        out = move next
     }
     out.reverse()
+    out
+}
+
+/// Whether something is a box, or in one that cuts it.
+priv fn has_box(w: Work, f: File, node: u32) -> bool {
+    if f.nodes[node].class is .Box | .Front { return true }
+    let i = f.nodes[node].up
+    while i != NONE && i > w.first { if f.nodes[i].class == .Box && set_in(w, f, i, CLIPS) != 0 { return true }; i = f.nodes[i].up }
+    false
+}
+
+/// What is in a box is on top of it, though it comes later in the file.
+priv fn boxes_after(mut w: Work, f: File, all: Vec<u32>) -> Vec<u32> fails { Unfit } {
+    let (out, open): (Vec<u32>, Vec<u32>) = ([], [])
+    for s in all { if f.nodes[s].class == .Front && f.nodes[f.nodes[s].up].class == .Artboard { out.push(s) } }
+    for s in all {
+        if f.nodes[s].class == .Front { continue }
+        while !open.is_empty() {
+            w.spend(w.deep[s - w.first].to_u64() + 1)?
+            if is_in(f, s, open[open.len() - 1]) { break }
+            out.push(open.pop() ?? s)
+        }
+        if f.nodes[s].class != .Box { out.push(s); continue }
+        open.push(s)
+        let c = f.nodes[s].first
+        while c != NONE { w.spend(1)?; if f.nodes[c].class == .Front { out.push(c) }; c = f.nodes[c].next }
+    }
+    while !open.is_empty() { out.push(open.pop() ?? 0) }
     out
 }
 
@@ -71,12 +129,4 @@ priv fn targets_of(w: Work, f: File, a: Board, l: Level) -> Vec<u32> fails { Unf
 priv fn index_of(all: Vec<u32>, x: u32) -> Option<u64> {
     for i in 0..all.len() { if all[i] == x { return .Some(i) } }
     .None
-}
-
-/// Where the nearest rule around a shape sends it.
-priv fn target_of(w: Work, f: File, a: Board, s: u32) -> u32 fails { Unfit } {
-    let r = rules_of(w, s)
-    if r == NONE { return NONE }
-    let .Some(to) = fixed(w, f, r, DRAWABLE) else { fail Unfit { reason: "an animation changes its draw order rules, which Bloddie can't play yet" } }
-    if to < a.nodes.len { a.nodes.at + to } else { NONE }
 }

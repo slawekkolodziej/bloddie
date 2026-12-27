@@ -1,0 +1,422 @@
+/// Boxes in rows and columns, as flexbox has them: how large each is and where. This follows what Yoga does, which Rive has for it, and that is not
+/// always what CSS says. Everything goes by axis: 0 is across, 1 is down. Of four sides, those two come first, and the opposite ones after them.
+namespace rive
+
+@derive(Copy, Eq)
+pub enum Unit { None, Point, Part, Auto }
+/// A length, or a percentage of what is around it.
+@derive(Copy)
+pub struct Len { x: f32, unit: Unit }
+priv const NO_LEN: Len = Len { x: 0.0, unit: .None }
+
+/// How a size that somebody offers is meant.
+@derive(Copy, Eq)
+pub enum Offer { Free, Exactly, AtMost }
+
+/// `main`: 0 to 2 put the children at the start, in the middle or at the end, and 3 spreads them. `cross`: the same without the last. `fills`: as large as its
+/// line. `leaf`: what is in it says how large it is.
+pub struct Flex {
+    kids: Vec<u32>
+    down: bool
+    wraps: bool
+    away: bool
+    hidden: bool
+    fills: bool
+    leaf: bool
+    size: [Len; 2]
+    least: [Len; 2]
+    most: [Len; 2]
+    gap: [Len; 2]
+    margin: [Len; 4]
+    pad: [Len; 4]
+    border: [Len; 4]
+    place: [Len; 4]
+    basis: Len
+    grow: f32
+    main: u32
+    cross: u32
+    // What comes of it: how large it would be, and how large and where it is.
+    now: [f32; 2]
+    done: [f32; 2]
+    at: [f32; 2]
+    flex: f32
+    line: u32
+    known: Vec<Known>
+}
+/// What has been worked out before, for the same question.
+@derive(Copy, Eq)
+pub struct Asked { size: [u32; 2], how: [Offer; 2], around: [u32; 2], places: bool }
+@derive(Copy)
+pub struct Known { asked: Asked, now: [f32; 2] }
+priv const MOST_KNOWN: u64 = 16
+priv const MOST_IN_EACH_OTHER: u32 = 64
+
+pub fn Flex.new() -> Flex {
+    let (two, four) = ([NO_LEN; 2], [NO_LEN; 4])
+    Flex { kids: [], down: false, wraps: false, away: false, hidden: false, fills: false, leaf: false, size: two, least: two, most: two, gap: two, margin: four, pad: four, border: four, place: four
+        basis: NO_LEN, grow: 0.0, main: 0, cross: 0, now: [0.0; 2], done: [0.0; 2], at: [0.0; 2], flex: 0.0, line: 0, known: [] }
+}
+
+/// The larger one, and the one that is a number if the other is none.
+priv fn top(a: f32, b: f32) -> f32 { if a.is_nan() { b } else if b.is_nan() || a >= b { a } else { b } }
+priv fn low(a: f32, b: f32) -> f32 { if a.is_nan() { b } else if b.is_nan() || a <= b { a } else { b } }
+
+/// Not a number if there is none.
+pub fn Len.of(q: Len, around: f32) -> f32 { match q.unit { .Point => q.x, .Part => q.x * around * 0.01, _ => std.f32.NAN } }
+pub fn Len.or_none(q: Len, around: f32) -> f32 { if q.unit is .None | .Auto { 0.0 } else { q.of(around) } }
+
+pub fn Flex.margins(q: Flex, k: u64, wide: f32) -> f32 { q.margin[k].or_none(wide) + q.margin[k + 2].or_none(wide) }
+pub fn Flex.inset(q: Flex, side: u64, wide: f32) -> f32 { top(q.pad[side].or_none(wide), 0.0) + top(q.border[side].x, 0.0) }
+pub fn Flex.insets(q: Flex, k: u64, wide: f32) -> f32 { q.inset(k, wide) + q.inset(k + 2, wide) }
+/// Its size, unless its limits leave only one.
+pub fn Flex.own(q: Flex, k: u64) -> Len { if q.most[k].unit != .None && q.most[k].unit == q.least[k].unit && q.most[k].x == q.least[k].x { q.most[k] } else { q.size[k] } }
+pub fn Flex.has(q: Flex, k: u64, around: f32) -> bool {
+    let s = q.own(k)
+    match s.unit { .Point => s.x >= 0.0, .Part => s.x >= 0.0 && !around.is_nan(), _ => false }
+}
+pub fn Flex.within(q: Flex, k: u64, x: f32, around: f32) -> f32 {
+    let (lo, hi) = (q.least[k].of(around), q.most[k].of(around))
+    if hi >= 0.0 && x > hi { hi } else if lo >= 0.0 && x < lo { lo } else { x }
+}
+pub fn Flex.bound(q: Flex, k: u64, x: f32, around: f32, wide: f32) -> f32 { top(q.within(k, x, around), q.insets(k, wide)) }
+/// Its place compared to where it would be.
+pub fn Flex.shifted(q: Flex, k: u64, around: f32) -> f32 { if q.place[k].unit != .None { q.place[k].or_none(around) } else { -q.place[k + 2].or_none(around) } }
+/// No more than its largest size.
+pub fn Flex.offered(q: Flex, k: u64, around: f32, wide: f32, x: f32, how: Offer) -> (f32, Offer) {
+    let most = q.most[k].of(around) + q.margins(k, wide)
+    if most.is_nan() { (x, how) } else if how == .Free { (most, .AtMost) } else { (if x < most { x } else { most }, how) }
+}
+
+/// All boxes of an artboard. `asks`: what is left of the questions that a file may lead to.
+priv struct Boxes { all: Vec<Flex>, nodes: Vec<u32> }
+
+/// How large a box is if it gets `size`, with its margins, and with `places` also where everything in it is.
+priv fn solve(mut b: Boxes, mut w: Work, f: File, a: Board, i: u32, size: [f32; 2], how: [Offer; 2], around: [f32; 2], places: bool, deep: u32) fails { Unfit } {
+    w.spend(16)?
+    if deep > MOST_IN_EACH_OTHER { fail Unfit { reason: TOO_LARGE } }
+    let asked = Asked { size: [size[0].to_bits(), size[1].to_bits()], how, around: [around[0].to_bits(), around[1].to_bits()], places }
+    for q in b.all[i].known { if q.asked == asked { b.all[i].now = q.now; return } }
+    fresh(mut b, mut w, f, a, i, size, how, around, places, deep)?
+    if places {
+        b.all[i].done = b.all[i].now
+        // Where things in it are is only known for the last question.
+        let kept: Vec<Known> = []
+        for q in b.all[i].known { if !q.asked.places { kept.push(q) } }
+        b.all[i].known = move kept
+    }
+    if b.all[i].known.len() < MOST_KNOWN { let now = b.all[i].now; b.all[i].known.push(Known { asked, now }) }
+}
+
+priv fn fresh(mut b: Boxes, mut w: Work, f: File, a: Board, i: u32, size: [f32; 2], how: [Offer; 2], around: [f32; 2], places: bool, deep: u32) fails { Unfit } {
+    let wide = around[0]
+    let given = [size[0] - b.all[i].margins(0, wide), size[1] - b.all[i].margins(1, wide)]
+    let edge = [b.all[i].insets(0, wide), b.all[i].insets(1, wide)]
+    let exact = how[0] == .Exactly && how[1] == .Exactly
+    if b.all[i].leaf || b.all[i].kids.is_empty() {
+        let inner = [0.0f32; 2]
+        if b.all[i].leaf && !exact { inner = content(mut w, f, a, b.nodes[i], [if how[0] == .Free { std.f32.INFINITY } else { top(0.0, given[0] - edge[0]) }, if how[1] == .Free { std.f32.INFINITY } else { top(0.0, given[1] - edge[1]) }], how)? }
+        for k in 0..2u64 { b.all[i].now[k] = b.all[i].bound(k, if how[k] == .Exactly { given[k] } else { inner[k] + edge[k] }, around[k], wide) }
+        return
+    }
+    if !places && (exact || how[0] == .AtMost && given[0] <= 0.0 || how[1] == .AtMost && given[1] <= 0.0) {
+        for k in 0..2u64 { b.all[i].now[k] = b.all[i].bound(k, if given[k].is_nan() || how[k] == .AtMost && given[k] < 0.0 { 0.0 } else { given[k] }, around[k], wide) }
+        return
+    }
+    let (m, c): (u64, u64) = if b.all[i].down { (1, 0) } else { (0, 1) }
+    let inner = [0.0f32; 2]
+    for k in 0..2u64 {
+        inner[k] = given[k] - edge[k]
+        if !inner[k].is_nan() {
+            let (lo, hi) = (b.all[i].least[k].of(around[k]) - edge[k], b.all[i].most[k].of(around[k]) - edge[k])
+            inner[k] = top(low(inner[k], hi), if lo.is_nan() { 0.0 } else { lo })
+        }
+    }
+    let kids = b.all[i].kids.clone()
+    let total = bases(mut b, mut w, f, a, i, inner, how, places, deep)?
+    if kids.len() > 1 { total += b.all[i].gap[m].or_none(inner[c]) * (kids.len() - 1).to_f32() }
+    let over = how[m] != .Free && total > inner[m]
+    let wraps = b.all[i].wraps
+    let how_main = if wraps && over && how[m] == .AtMost { Offer.Exactly } else { how[m] }
+    let room = inner[m]
+    let (from, lines, down, widest): (u64, u32, f32, f32) = (0, 0, 0.0, 0.0)
+    let between = b.all[i].gap[c].or_none(inner[c])
+    while from < kids.len() {
+        w.spend(kids.len() + 1)?
+        let l = line_from(mut b, i, m, kids, from, lines, around[m], inner, room)
+        let quick = !places && how[c] == .Exactly
+        let by_content = false
+        if how_main != .Exactly {
+            let (lo, hi) = (b.all[i].least[m].of(around[m]) - edge[m], b.all[i].most[m].of(around[m]) - edge[m])
+            if l.used < lo { room = lo } else if l.used > hi { room = hi } else {
+                if l.grow == 0.0 || i == 0 || b.all[i].grow == 0.0 { room = l.used }
+                by_content = true
+            }
+        }
+        if !by_content && !room.is_nan() { l.free = room - l.used } else if l.used < 0.0 { l.free = -l.used }
+        if !quick { stretched(mut b, mut w, f, a, i, kids, mut l, m, around[m], room, inner, over, how[c], places, deep)? }
+        spread(mut b, i, kids, mut l, m, how_main, how[c], around[m], wide, room, inner, places)
+        // Across the line.
+        let box = if how[c] == .Exactly { inner[c] } else { b.all[i].bound(c, l.tall + edge[c], around[c], wide) - edge[c] }
+        if !wraps && how[c] == .Exactly { l.tall = inner[c] }
+        l.tall = b.all[i].bound(c, l.tall + edge[c], around[c], wide) - edge[c]
+        if places {
+            for at in l.from..l.to {
+                let k = kids[at]
+                if b.all[k].hidden { continue }
+                let lead = b.all[k].margin[c].or_none(inner[0])
+                if b.all[k].away {
+                    let x = if b.all[k].place[c].unit != .None { b.all[k].place[c].or_none(inner[c]) } else { 0.0 }
+                    if x.is_nan() { x = 0.0 }
+                    b.all[k].at[c] = x + top(b.all[i].border[c].x, 0.0) + lead
+                    continue
+                }
+                let x = b.all[i].inset(c, wide)
+                if b.all[k].fills {
+                    if !b.all[k].has(c, inner[c]) {
+                        let (ask, mode) = ([0.0f32; 2], [Offer.Exactly; 2])
+                        ask[m] = b.all[k].now[m] + b.all[k].margins(m, inner[0])
+                        ask[c] = l.tall
+                        for n in 0..2u64 { let (s, q) = b.all[k].offered(n, if n == m { room } else { inner[n] }, inner[0], ask[n], mode[n]); ask[n] = s; mode[n] = q }
+                        for n in 0..2u64 { mode[n] = if ask[n].is_nan() || n == c && wraps { .Free } else { .Exactly } }
+                        solve(mut b, mut w, f, a, k, ask, mode, inner, true, deep + 1)?
+                    }
+                } else {
+                    let rest = box - b.all[k].now[c] - b.all[k].margins(c, inner[0])
+                    x += match b.all[i].cross { 0 => 0.0, 1 => rest / 2.0, _ => rest }
+                }
+                b.all[k].at[c] += down + x
+            }
+        }
+        down += l.tall + if lines != 0 { between } else { 0.0 }
+        widest = top(widest, l.long)
+        lines += 1
+        from = l.to
+    }
+    if places && wraps {
+        let lead = b.all[i].inset(c, wide)
+        if !inner[c].is_nan() { lead += match b.all[i].cross { 0 => 0.0, 1 => (inner[c] - down) / 2.0, _ => inner[c] - down } }
+        let at: u64 = 0
+        for n in 0..lines {
+            let (first, tall) = (at, 0.0f32)
+            while at < kids.len() {
+                let k = kids[at]
+                if !b.all[k].hidden && !b.all[k].away {
+                    if b.all[k].line != n { break }
+                    if b.all[k].now[c] >= 0.0 { tall = top(tall, b.all[k].now[c] + b.all[k].margins(c, inner[0])) }
+                }
+                at += 1
+            }
+            if n != 0 { lead += between }
+            for j in first..at {
+                let k = kids[j]
+                if b.all[k].hidden || b.all[k].away { continue }
+                let (before, after, own) = (b.all[k].margin[c].or_none(inner[0]), b.all[k].margin[c + 2].or_none(inner[0]), b.all[k].now[c])
+                if !b.all[k].fills {
+                    b.all[k].at[c] = match b.all[i].cross { 0 => lead + before, 1 => lead + (tall - own) / 2.0, _ => lead + tall - after - own }
+                    continue
+                }
+                b.all[k].at[c] = lead + before
+                if b.all[k].has(c, inner[c]) { continue }
+                let ask = [tall; 2]
+                ask[m] = b.all[k].now[m] + b.all[k].margins(m, inner[0])
+                if (ask[0] - b.all[k].now[0]).abs() < 0.0001 && (ask[1] - b.all[k].now[1]).abs() < 0.0001 { continue }
+                solve(mut b, mut w, f, a, k, ask, [.Exactly, .Exactly], inner, true, deep + 1)?
+            }
+            lead += tall
+        }
+    }
+    b.all[i].now[m] = if how_main == .Exactly { b.all[i].bound(m, given[m], around[m], wide) } else { b.all[i].bound(m, widest, around[m], wide) }
+    b.all[i].now[c] = if how[c] == .Exactly { b.all[i].bound(c, given[c], around[c], wide) } else { b.all[i].bound(c, down + edge[c], around[c], wide) }
+    if !places { return }
+    for k in kids { if !b.all[k].hidden && b.all[k].away { away(mut b, mut w, f, a, i, k, m, inner, if m == 0 { how_main } else { how[c] }, deep)? } }
+}
+
+/// How large each child is along the line before there is anything to share. Answers what they need together.
+priv fn bases(mut b: Boxes, mut w: Work, f: File, a: Board, i: u32, inner: [f32; 2], how: [Offer; 2], places: bool, deep: u32) -> f32 fails { Unfit } {
+    let (m, c): (u64, u64) = if b.all[i].down { (1, 0) } else { (0, 1) }
+    let kids = b.all[i].kids.clone()
+    w.spend(kids.len())?
+    // One that gets all the room need not be asked.
+    let only = NONE
+    if how[m] == .Exactly {
+        for k in kids {
+            if b.all[k].away || b.all[k].grow == 0.0 { continue }
+            if only != NONE || b.all[k].grow.abs() < 0.0001 { only = NONE; break }
+            only = k
+        }
+    }
+    let total: f32 = 0.0
+    for k in kids {
+        if b.all[k].hidden { hide(mut b, mut w, k, deep)?; continue }
+        if places { for n in 0..2u64 { b.all[k].at[n] = b.all[k].margin[n].or_none(inner[0]) + b.all[k].shifted(n, inner[n]) } }
+        if b.all[k].away { continue }
+        if k == only { b.all[k].flex = 0.0 } else {
+            let (basis, edge) = (b.all[k].basis.of(inner[m]), b.all[k].insets(m, inner[0]))
+            if !basis.is_nan() && !inner[m].is_nan() { b.all[k].flex = top(basis, edge) } else if b.all[k].has(m, inner[m]) { b.all[k].flex = top(b.all[k].own(m).of(inner[m]), edge) } else {
+                let (ask, mode) = ([std.f32.NAN; 2], [Offer.Free; 2])
+                for n in 0..2u64 {
+                    if b.all[k].has(n, inner[n]) { ask[n] = b.all[k].own(n).of(inner[n]) + b.all[k].margins(n, inner[0]); mode[n] = .Exactly } else if !inner[n].is_nan() { ask[n] = inner[n]; mode[n] = .AtMost }
+                }
+                if b.all[k].fills && mode[c] != .Exactly && !inner[c].is_nan() && how[c] == .Exactly { ask[c] = inner[c]; mode[c] = .Exactly }
+                for n in 0..2u64 { let (s, q) = b.all[k].offered(n, inner[n], inner[0], ask[n], mode[n]); ask[n] = s; mode[n] = q }
+                solve(mut b, mut w, f, a, k, ask, mode, inner, false, deep + 1)?
+                b.all[k].flex = top(b.all[k].now[m], edge)
+            }
+        }
+        total += b.all[k].flex + b.all[k].margins(m, inner[0])
+    }
+    total
+}
+
+/// Nothing in something hidden has a size.
+priv fn hide(mut b: Boxes, mut w: Work, i: u32, deep: u32) fails { Unfit } {
+    w.spend(1)?
+    if deep > MOST_IN_EACH_OTHER { fail Unfit { reason: TOO_LARGE } }
+    b.all[i].now = [0.0; 2]
+    b.all[i].done = [0.0; 2]
+    b.all[i].at = [0.0; 2]
+    for k in b.all[i].kids.clone() { hide(mut b, mut w, k, deep + 1)? }
+}
+
+/// One line: which children, how much they need, how they share, how much is left, and how long and how tall it has become.
+priv struct Row { from: u64, to: u64, count: u32, used: f32, grow: f32, shrink: f32, free: f32, long: f32, tall: f32 }
+
+priv fn line_from(mut b: Boxes, i: u32, m: u64, kids: Vec<u32>, from: u64, line: u32, around: f32, inner: [f32; 2], room: f32) -> Row {
+    let l = Row { from, to: from, count: 0, used: 0.0, grow: 0.0, shrink: 0.0, free: 0.0, long: 0.0, tall: 0.0 }
+    let gap = b.all[i].gap[m].or_none(inner[0])
+    while l.to < kids.len() {
+        let k = kids[l.to]
+        if !b.all[k].hidden && !b.all[k].away {
+            b.all[k].line = line
+            let needs = b.all[k].within(m, b.all[k].flex, around) + b.all[k].margins(m, inner[0]) + if l.count == 0 { 0.0 } else { gap }
+            if l.used + needs > room && b.all[i].wraps && l.count > 0 { break }
+            l.used += needs
+            l.count += 1
+            l.grow += b.all[k].grow
+            l.shrink -= b.all[k].grow * b.all[k].flex
+        }
+        l.to += 1
+    }
+    if l.grow > 0.0 && l.grow < 1.0 { l.grow = 1.0 }
+    l
+}
+
+/// Gives what is left to the children that grow, or takes it from them.
+priv fn stretched(mut b: Boxes, mut w: Work, f: File, a: Board, i: u32, kids: Vec<u32>, mut l: Row, m: u64, around: f32, room: f32, inner: [f32; 2], over: bool, how_cross: Offer, places: bool, deep: u32) fails { Unfit } {
+    let (c, before) = (1 - m, l.free)
+    // Those that meet a limit take no more part.
+    let taken: f32 = 0.0
+    for at in l.from..l.to {
+        let k = kids[at]
+        if b.all[k].hidden || b.all[k].away || b.all[k].grow == 0.0 { continue }
+        let basis = b.all[k].within(m, b.all[k].flex, around)
+        if l.free < 0.0 {
+            let part = -b.all[k].grow * basis
+            if part == 0.0 { continue }
+            let want = basis + l.free / l.shrink * part
+            let gets = b.all[k].bound(m, want, room, inner[0])
+            if !want.is_nan() && !gets.is_nan() && want != gets { taken += gets - basis; l.shrink += b.all[k].grow * b.all[k].flex }
+        } else if l.free > 0.0 {
+            let want = basis + l.free / l.grow * b.all[k].grow
+            let gets = b.all[k].bound(m, want, room, inner[0])
+            if !want.is_nan() && !gets.is_nan() && want != gets { taken += gets - basis; l.grow -= b.all[k].grow }
+        }
+    }
+    l.free -= taken
+    let shared: f32 = 0.0
+    for at in l.from..l.to {
+        let k = kids[at]
+        if b.all[k].hidden || b.all[k].away { continue }
+        let basis = b.all[k].within(m, b.all[k].flex, around)
+        let (gets, grow) = (basis, b.all[k].grow)
+        if l.free < 0.0 && grow * basis != 0.0 { gets = b.all[k].bound(m, basis + (if l.shrink == 0.0 { 1.0 } else { l.free / l.shrink }) * (-grow * basis), room, inner[0]) } else if l.free > 0.0 && grow != 0.0 { gets = b.all[k].bound(m, basis + l.free / l.grow * grow, room, inner[0]) }
+        shared += gets - basis
+        let (ask, mode) = ([0.0f32; 2], [Offer.Exactly; 2])
+        ask[m] = gets + b.all[k].margins(m, inner[0])
+        let own = b.all[k].has(c, inner[c])
+        if own {
+            ask[c] = b.all[k].own(c).of(inner[c]) + b.all[k].margins(c, inner[0])
+            if ask[c].is_nan() || b.all[k].own(c).unit == .Part && how_cross != .Exactly { mode[c] = .Free }
+        } else {
+            ask[c] = inner[c]
+            if inner[c].is_nan() { mode[c] = .Free } else if !(how_cross == .Exactly && !(b.all[i].wraps && over) && b.all[k].fills) { mode[c] = .AtMost }
+        }
+        for n in 0..2u64 { let (s, q) = b.all[k].offered(n, if n == m { room } else { inner[n] }, inner[0], ask[n], mode[n]); ask[n] = s; mode[n] = q }
+        solve(mut b, mut w, f, a, k, ask, mode, inner, places && (own || !b.all[k].fills), deep + 1)?
+    }
+    l.free = before - shared
+}
+
+/// Puts the children of a line one after the other.
+priv fn spread(mut b: Boxes, i: u32, kids: Vec<u32>, mut l: Row, m: u64, how_main: Offer, how_cross: Offer, around: f32, wide: f32, room: f32, inner: [f32; 2], places: bool) {
+    let c = 1 - m
+    let gap = b.all[i].gap[m].or_none(wide)
+    if how_main == .AtMost && l.free > 0.0 {
+        let least = b.all[i].least[m].of(around)
+        l.free = if least.is_nan() { 0.0 } else { top(0.0, least - b.all[i].insets(m, wide) - (room - l.free)) }
+    }
+    let (lead, between) = (0.0f32, gap)
+    match b.all[i].main { 0 => {}, 1 => { lead = l.free / 2.0 }, 2 => { lead = l.free }, _ => { if l.count > 1 { between += top(l.free, 0.0) / (l.count - 1).to_f32() } } }
+    l.long = b.all[i].inset(m, wide) + lead
+    let last: u64 = 0
+    for at in l.from..l.to { if !b.all[kids[at]].hidden { last = at } }
+    for at in l.from..l.to {
+        let k = kids[at]
+        if at == last { between -= gap }
+        if b.all[k].hidden { continue }
+        let border = top(b.all[i].border[m].x, 0.0)
+        if b.all[k].away {
+            if places { b.all[k].at[m] = if b.all[k].place[m].unit != .None { b.all[k].place[m].or_none(room) + border + b.all[k].margin[m].or_none(inner[0]) } else { b.all[k].at[m] + border + lead } }
+            continue
+        }
+        if places { b.all[k].at[m] += l.long }
+        if !places && how_cross == .Exactly {
+            l.long += between + b.all[k].margins(m, inner[0]) + b.all[k].flex
+            l.tall = inner[c]
+        } else {
+            l.long += between + b.all[k].now[m] + b.all[k].margins(m, inner[0])
+            l.tall = top(l.tall, b.all[k].now[c] + b.all[k].margins(c, inner[0]))
+        }
+    }
+    l.long += b.all[i].inset(m + 2, wide)
+}
+
+/// A child that is out of the line, and says where it is in the box.
+priv fn away(mut b: Boxes, mut w: Work, f: File, a: Board, i: u32, k: u32, m: u64, inner: [f32; 2], how_wide: Offer, deep: u32) fails { Unfit } {
+    let (ask, mode) = ([std.f32.NAN; 2], [Offer.Exactly; 2])
+    let far = [b.all[k].margins(0, inner[0]), b.all[k].margins(1, inner[0])]
+    for n in 0..2u64 {
+        if b.all[k].has(n, inner[n]) { ask[n] = b.all[k].own(n).of(inner[n]) + far[n] } else if b.all[k].place[n].unit != .None && b.all[k].place[n + 2].unit != .None {
+            let room = b.all[i].now[n] - (top(b.all[i].border[n].x, 0.0) + top(b.all[i].border[n + 2].x, 0.0)) - (b.all[k].place[n].or_none(inner[n]) + b.all[k].place[n + 2].or_none(inner[n]))
+            ask[n] = b.all[k].bound(n, room, inner[n], inner[0])
+        }
+    }
+    if ask[0].is_nan() || ask[1].is_nan() {
+        for n in 0..2u64 { if ask[n].is_nan() { mode[n] = .Free } }
+        if m == 1 && ask[0].is_nan() && how_wide != .Free && inner[0] > 0.0 { ask[0] = inner[0]; mode[0] = .AtMost }
+        solve(mut b, mut w, f, a, k, ask, mode, ask, false, deep + 1)?
+        ask = [b.all[k].now[0] + far[0], b.all[k].now[1] + far[1]]
+    }
+    solve(mut b, mut w, f, a, k, ask, [.Exactly, .Exactly], ask, true, deep + 1)?
+    for n in 0..2u64 {
+        if b.all[k].place[n].unit != .None { continue }
+        let rest = b.all[i].now[n] - b.all[k].now[n]
+        if b.all[k].place[n + 2].unit != .None {
+            b.all[k].at[n] = rest - top(b.all[i].border[n + 2].x, 0.0) - b.all[k].margin[n + 2].or_none(inner[n]) - b.all[k].place[n + 2].or_none(inner[n])
+            continue
+        }
+        let how = if n == m { b.all[i].main } else if b.all[k].fills { 0 } else { b.all[i].cross }
+        if how == 1 { b.all[k].at[n] = rest / 2.0 }
+        if how == 2 { b.all[k].at[n] = rest }
+    }
+}
+
+/// Everything, from the outermost.
+priv fn solve_all(mut b: Boxes, mut w: Work, f: File, a: Board, i: u32, room: [f32; 2]) fails { Unfit } {
+    let (ask, mode) = ([0.0f32; 2], [Offer.Exactly; 2])
+    for n in 0..2u64 {
+        let most = b.all[i].most[n].of(room[n])
+        if b.all[i].has(n, room[n]) { ask[n] = b.all[i].own(n).of(room[n]) + b.all[i].margins(n, room[0]) } else if !most.is_nan() { ask[n] = most; mode[n] = .AtMost } else { ask[n] = room[n]; if room[n].is_nan() { mode[n] = .Free } }
+    }
+    solve(mut b, mut w, f, a, i, ask, mode, room, true, 0)?
+}

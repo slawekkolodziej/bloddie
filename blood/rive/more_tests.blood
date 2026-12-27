@@ -1,0 +1,123 @@
+/// What the build works out so that the player has less to do: joysticks, a draw order that changes, numbers as texts, and switches of constraints.
+namespace rive
+
+/// A square of 10 with a color, which is nodes `me` to `me` + 3.
+priv fn Maker.tile(mut m: Maker, me: u32, up: u32, x: f32, color: u32) {
+    m.add(3, [(5, up)], [(13, x), (14, 25.0)], [])
+    m.add(7, [(5, me)], [(20, 10.0), (21, 10.0)], [])
+    m.add(20, [(5, me)], [], [])
+    m.add(18, [(5, me + 2)], [], [(37, color)])
+}
+priv fn middles(m: Maker, frame: f32) -> str { let s = ""; for b in boxes(m.out, frame) { s.push("${(b.x0 + b.x1) * 0.5} ") }; s }
+
+test "a joystick shows an animation at the part that it is at" {
+    for (x, want) in [(-1.0f32, "20.0 "), (0.0, "40.0 "), (1.0, "60.0 ")] {
+        let m = boarded()
+        m.tile(1, 0, 20.0, RED)
+        m.add(148, [(5, 0), (301, 1)], [(299, x)], [])
+        m.still()
+        m.add(31, [(56, 10), (57, 10)], [], [])
+        m.moves(1, 20.0, 60.0)
+        let s = middles(m, 0.0)
+        assert s == want
+    }
+}
+
+test "an animation of a joystick moves what the joystick shows" {
+    let m = boarded()
+    m.tile(1, 0, 20.0, RED)
+    m.add(148, [(5, 0), (301, 1)], [], [])
+    m.keyed(5, 299, [(0, -1.0), (10, 1.0)])
+    m.add(31, [(56, 10), (57, 10)], [], [])
+    m.moves(1, 20.0, 60.0)
+    let s = middles(m, 5.0)
+    assert s == "40.0 "
+}
+
+test "an animation can send a shape in front of another one, and back" {
+    let m = boarded()
+    m.tile(1, 0, 20.0, RED)
+    m.tile(5, 0, 30.0, GREEN)
+    // The first of the file is on top; from the tenth frame on it is behind the second.
+    m.add(49, [(5, 1)], [], [])
+    m.add(48, [(5, 9), (119, 5), (120, 1)], [], [])
+    m.add(31, [(56, 10), (57, 20)], [], [])
+    m.add(25, [(51, 9)], [], [])
+    m.add(26, [(53, 121)], [], [])
+    m.add(50, [(67, 0)], [], [])
+    m.add(50, [(67, 10), (122, 10)], [], [])
+    let (a, b) = (middles(m, 0.0), middles(m, 12.0))
+    assert a == "30.0 20.0 "
+    assert b == "20.0 30.0 "
+}
+
+/// A number as a converter to text writes it, with so many digits after the point.
+priv fn numbered(x: f32, places: u32) -> str {
+    let c = Conv { type: 490, flags: if places == NONE { 0 } else { 1 }, v: [if places == NONE { 0.0 } else { places.to_f32() }, 0.0, 0.0, 0.0], curve: NONE, parts: Span { at: 0, len: 0 }, strange: false }
+    let text = digits(x, c) catch { Unfit { reason } => return reason }
+    std.text.from_utf8(text) ?? ""
+}
+
+test "numbers become texts with six digits, or as many as the file wants" {
+    assert numbered(2.5, NONE) == "2.500000" && numbered(-0.1, NONE) == "-0.100000"
+    assert numbered(2.5, 0) == "2" && numbered(3.5, 0) == "4" && numbered(1234.567, 2) == "1234.57" && numbered(0.05, 1) == "0.1"
+    assert numbered(std.f32.NAN, 0) != "" && numbered(1.0e30, 6) == UNFIT
+}
+
+test "zeros at the end of a number can be left out, and only those" {
+    assert without_zeros(['1', '.', '5', '0', '0']) == ['1', '.', '5'] && without_zeros(['1', '0', '.', '0']) == ['1', '0'] && without_zeros(['1', '0', '0']) == ['1', '0', '0']
+}
+
+test "a line can stand on or beside the edge of a square, inside or outside of it" {
+    for (side, want) in [(0u32, "clip 40.0 60.0 whole "), (1, "38.0 62.0 "), (2, "clip 36.0 64.0 whole ")] {
+        let m = Maker.new()
+        m.add(23, [], [], [])
+        m.board()
+        m.add(3, [(5, 0)], [(13, 50.0), (14, 25.0)], [])
+        m.add(7, [(5, 1)], [(20, 20.0), (21, 20.0)], [])
+        m.add(24, [(5, 1), (470, side)], [(47, 4.0)], [])
+        m.add(18, [(5, 3)], [], [(37, RED)])
+        m.still()
+        let s = layers_of(m)
+        assert s == want
+    }
+}
+
+/// The square of `tile` on a path to the right, 30 of whose 40 it has gone, turned with it or not.
+test "an animation can decide whether a part turns along its path" {
+    let m = boarded()
+    m.add(3, [(5, 0)], [(13, 30.0), (14, 5.0)], [])
+    m.add(16, [(5, 1)], [], [])
+    m.add(5, [(5, 2)], [], [])
+    m.add(5, [(5, 2)], [(25, 40.0)], [])
+    m.add(3, [(5, 0)], [], [])
+    m.add(7, [(5, 5)], [(20, 20.0), (21, 4.0)], [])
+    m.add(20, [(5, 5)], [], [])
+    m.add(18, [(5, 7)], [], [(37, RED)])
+    m.add(165, [(5, 5), (173, 1)], [(363, 0.5)], [])
+    m.add(31, [(56, 10), (57, 20)], [], [])
+    m.add(25, [(51, 9)], [], [])
+    m.add(26, [(53, 364)], [], [])
+    m.add(84, [(67, 0), (181, 1)], [], [])
+    m.add(84, [(67, 10), (181, 0)], [], [])
+    let (a, b) = (at_frame(m, 0.0), at_frame(m, 12.0))
+    assert a == "28 15 32 35, " && b == "20 23 40 27, "
+}
+
+test "lines can share their dashes, and are whole without them" {
+    for shares in [false, true] {
+        let m = boarded()
+        m.add(645, [(5, 0)], [], [])
+        m.add(506, [(5, 1)], [], [])
+        m.add(507, [(5, 2)], [(692, 5.0)], [])
+        m.add(3, [(5, 0)], [(13, 50.0), (14, 25.0)], [])
+        m.add(7, [(5, 4)], [(20, 20.0), (21, 20.0)], [])
+        m.add(24, [(5, 4)], [(47, 2.0)], [])
+        m.add(18, [(5, 6)], [], [(37, RED)])
+        if shares { m.add(644, [(5, 6), (922, 1)], [], []) }
+        m.still()
+        let points = count_of(m)
+        assert if shares { points > 30 } else { points == 10 }
+    }
+}
+priv fn count_of(m: Maker) -> u64 { let .Some((p, _)) = move program(m.out) else { return 0 }; shown(p, 0.0).path.pts.len() }

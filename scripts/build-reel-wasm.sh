@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds blood/reel into FILE with some parts of the rasterizer, as build-tiny-wasm.sh does blood/tiny:
 # build-reel-wasm.sh FILE [sheet] [live] [acts] [PART...]. With `sheet` the browser draws, and nothing here does. With `live` it takes .riv
-# files and translates them itself, and with `acts` it has state machines. Then there is a second file next to it, FILE-text.wasm, for those that have texts.
+# files and translates them itself, and with `acts` it has state machines. Then there are more files next to it, such as FILE-text.wasm
+# for those that have texts: see riv-modules.txt.
 set -eu
 out=$(realpath -m "$1"); shift
 cd "$(dirname "$0")/.."
@@ -34,9 +35,12 @@ pub fn tn_why(data: [u8], mut out: [u8]) -> i32 {
     n.to_i32()
 }
 
-/// As `tn_load`, but answers 1 for a file with texts if the module for them is not there yet.
+/// As `tn_load`, but answers what is missing if it needs parts that are not among those that are `there`: see `rive.parts_for`.
 @export("tn_open")
-pub fn tn_open(data: [u8], texts: u32) -> u64 { if texts == 0 && rive.has_text(data) { 1 } else { tn_load(data) } }
+pub fn tn_open(data: [u8], there: u32) -> u64 {
+    let missing = if there == 15 { 0 } else { rive.parts_for(data) & (there ^ 15) }
+    if missing != 0 { missing.to_u64() } else { tn_load(data) }
+}
 
 /// Which images its program shows, and where in the file they are: a number, a place and a length for each. Answers how many there are.
 @export("tn_album")
@@ -67,7 +71,7 @@ strip="--strip-debug --strip-producers --strip-target-features"
 if [ $live ]; then
   scripts/split-wasm.sh scripts/riv-modules.txt "$tmp/raw.wasm" "$tmp" core
   wasm-opt $features --enable-reference-types $strip "$tmp/core.wasm" -o "$out"
-  wasm-opt $features --enable-reference-types $strip "$tmp/riv-text.wasm" -o "${out%.wasm}-text.wasm"
+  for part in text layouts data nested; do wasm-opt $features --enable-reference-types $strip "$tmp/riv-$part.wasm" -o "${out%.wasm}-$part.wasm"; done
   printf '\000\016\005build%s' "$(sha256sum "$tmp/whole.wasm" | cut -c1-8)" >> "$out"
 else
   wasm-opt $features -O3 --converge --low-memory-unused --reorder-functions-by-name --reorder-locals $strip "$tmp/raw.wasm" -o "$out"

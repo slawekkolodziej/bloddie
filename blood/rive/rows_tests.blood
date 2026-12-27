@@ -1,0 +1,172 @@
+/// Lists of artboards: how many there are, where, which data each has, and what each knows of its place in the list.
+namespace rive
+
+/// Data with a list of two things, whose `x` are 30 and 60, and a number `n`, which is 1.
+priv fn listed() -> Maker {
+    let m = Maker.new()
+    m.out[5] = 3
+    m.add(23, [], [], [])
+    m.add(568, [(816, 1)], [], [])
+    m.add(435, [], [], [])
+    m.thing(434, [], 557, ['l'])
+    m.thing(431, [], 557, ['n'])
+    m.add(437, [(566, 0)], [], [])
+    m.add(441, [(554, 0)], [], [])
+    m.add(427, [(549, 1), (550, 0)], [], [])
+    m.add(427, [(549, 1), (550, 1)], [], [])
+    m.add(442, [(554, 1)], [(575, 1.0)], [])
+    m.add(435, [], [], [])
+    m.thing(431, [], 557, ['x'])
+    m.thing(564, [], 557, ['i'])
+    for x in [30.0f32, 60.0] {
+        m.add(437, [(566, 1)], [], [])
+        m.add(442, [(554, 0)], [(575, x)], [])
+        m.add(566, [(554, 1)], [], [])
+    }
+    m
+}
+/// The artboard of one thing: 20 by 10, with a red square of 10 at its left.
+priv fn Maker.row(mut m: Maker, moves: bool) {
+    m.add(1, [(583, 1), (494, 1), (196, 0)], [(7, 20.0), (8, 10.0)], [])
+    if moves { m.thing(447, [(586, 13)], 588, [1, 0]) }
+    m.style(0, [], [])
+    m.add(3, [(5, 0)], [(13, 5.0), (14, 5.0)], [])
+    m.add(7, [(5, 2)], [(20, 10.0), (21, 10.0)], [])
+    m.add(20, [(5, 2)], [], [])
+    m.add(18, [(5, 4)], [], [(37, RED)])
+}
+priv fn Maker.outer(mut m: Maker, inside: bool, conv: u32) {
+    m.add(1, [(583, 0), (494, 1)], [(7, 100.0), (8, 50.0)], [])
+    m.style(0, [], [])
+    m.add(2, [(5, 0)], [(14, 20.0)], [])
+    m.add(559, [(5, if inside { 0 } else { 2 })], [], [])
+    m.tied(800, if conv == NONE { 0 } else { 1 }, 0, conv)
+    m.still()
+}
+
+test "each thing of a list has an artboard, one after the other in a layout" {
+    let m = listed()
+    m.outer(true, NONE)
+    m.row(false)
+    let s = at_frame(m, 0.0)
+    assert s == "0 0 10 10, 20 0 30 10, "
+}
+
+test "outside of a layout each has its place itself, which its data can say" {
+    let m = listed()
+    m.outer(false, NONE)
+    m.row(true)
+    let s = at_frame(m, 0.0)
+    assert s == "30 20 40 30, 60 20 70 30, "
+}
+
+test "a number can say how many there are, as long as nothing changes it" {
+    let m = listed()
+    m.outer(true, 0)
+    m.row(false)
+    let s = at_frame(m, 0.0)
+    assert s == "0 0 10 10, "
+}
+
+test "one of a list knows its number, and asks whether another value is the same" {
+    let m = listed()
+    m.outer(true, NONE)
+    m.begins()
+    m.row(false)
+    m.keyed(2, 14, [(0, 5.0)])
+    m.add(31, [], [], [])
+    m.add(25, [(51, 2)], [], [])
+    m.add(26, [(53, 14)], [], [])
+    m.add(30, [], [(70, 30.0)], [])
+    m.begins()
+    for (at, other) in [(2u32, 0u32), (1, 1)] {
+        m.add(65, [(151, at)], [], [])
+        m.add(482, [(650, other)], [], [])
+        m.add(567, [], [], [])
+        m.thing(447, [(586, 686)], 588, [1, 1])
+        m.add(479, [], [], [])
+        m.add(473, [], [], [])
+        m.thing(447, [(586, 636)], 588, [0, 1])
+        m.add(479, [], [], [])
+        if at == 2 { m.add(61, [(149, 1)], [], []) }
+    }
+    let s = show(m)
+    s.go(0.1)
+    // The second one is chosen, then the first one.
+    let first = s.downs()
+    s.l.set(s.t, 1, 0.0)
+    s.go(0.1)
+    let then = s.downs()
+    assert first == "5.0 30.0 "
+    assert then == "30.0 5.0 "
+}
+priv fn Played.downs(s: Played) -> str { let t = ""; for op in s.list.ops.view_of() { if op is .Fill { bounds, .. } { t.push("${((bounds.y0 + bounds.y1) * 0.5).round()} ") } }; t }
+
+test "a list that holds itself is refused" {
+    // The artboard of a thing has the list that it is in.
+    let m = listed()
+    m.outer(false, NONE)
+    m.add(1, [(583, 1), (494, 1)], [(7, 20.0), (8, 10.0)], [])
+    m.style(0, [], [])
+    m.add(559, [(5, 0)], [], [])
+    m.tied(800, 0, 0, NONE)
+    let s = refused(m.out)
+    assert s == "it has too many artboards inside of each other, which Bloddie can't play yet"
+}
+
+test "the number of one in a list is whole when a text says it" {
+    let wide: Vec<f32> = []
+    for symbol in [false, true] {
+        let m = Maker.new()
+        m.add(23, [], [], [])
+        // A text with less than four signs gets an A for each that is missing.
+        m.add(490, [], [], [])
+        m.thing(530, [(743, 4), (745, 1)], 744, ['A'])
+        m.add(499, [], [], [])
+        m.add(498, [(679, 0)], [], [])
+        m.add(498, [(679, 1)], [], [])
+        m.add(141, [], [], [])
+        m.thing(106, [], 212, font.sample())
+        m.add(435, [], [], [])
+        m.thing(434, [], 557, ['l'])
+        m.add(437, [(566, 0)], [], [])
+        m.add(441, [(554, 0)], [], [])
+        m.add(427, [(549, 1), (550, 0)], [], [])
+        m.add(435, [], [], [])
+        m.thing(if symbol { 564 } else { 431 }, [], 557, ['i'])
+        m.add(437, [(566, 1)], [], [])
+        m.add(if symbol { 566 } else { 442 }, [(554, 0)], [], [])
+        m.add(1, [(583, 0)], [(7, 100.0), (8, 50.0)], [])
+        m.add(2, [(5, 0)], [], [])
+        m.add(559, [(5, 1)], [], [])
+        m.tied(800, 0, 0, NONE)
+        m.still()
+        m.add(1, [(583, 1), (196, 0)], [(7, 100.0), (8, 50.0)], [])
+        m.add(134, [(5, 0)], [(14, 40.0)], [])
+        m.add(137, [(5, 1), (279, 0)], [(274, 10.0)], [])
+        m.add(20, [(5, 2)], [], [])
+        m.add(18, [(5, 3)], [], [(37, RED)])
+        m.thing(135, [(5, 1), (272, 2)], 268, [])
+        m.thing(447, [(586, 268), (660, 2)], 588, [1, 0])
+        let s = boxes(m.out, 0.0)
+        wide.push(if s.is_empty() { 0.0 } else { s[0].x1 - s[0].x0 })
+    }
+    let (a, b) = (wide[0], wide[1])
+    assert "${a} ${b}" == "0.0 11.0"
+}
+
+test "whatever is wrong with a file that has a list, it plays or it is refused" {
+    let good = listed()
+    good.outer(true, NONE)
+    good.begins()
+    good.row(true)
+    let played: u32 = 0
+    for i in 5..good.out.len() {
+        for bad in [0u8, 1, 2, 7, 127, 255] {
+            let data = good.out.clone()
+            data[i] = bad
+            if move program(data) is .Some(_) { played += 1 }
+        }
+    }
+    assert played > 100
+}

@@ -164,6 +164,7 @@ pub fn Runner.run(mut r: Runner, p: Program, view: geom.Mat, width: u32, height:
             IMAGE => { if dlist.built(dlist.IMAGES) { r.image(view, v, mut out) } }
             MESH => { if dlist.built(dlist.MESH) { r.mesh(view, v, mut out) } }
             SLIDE => if !r.led { r.slide(p, r.seat) }
+            STEER => r.slide(p, r.seat)
             SKIP => { if r.regs[v[0]] == 0 { at = std.num.min(at + v[1].to_u64(), end) } }
             _ => {}
         }
@@ -476,6 +477,9 @@ priv fn Runner.stroke(mut r: Runner, view: geom.Mat, v: [u32], index: u64, mut o
     let width = r.f(v[2])
     if !(width > 0.0) && !r.plain { return }
     let pen = geom.Pen { width: geom.max(width, 0.0), cap: match v[3] { 1 => .Round, 2 => .Square, _ => .Butt }, join: match v[4] { 1 => .Round, 2 => .Bevel, _ => .Miter }, miter: 4.0 }
+    // Soft lines are always round, whatever else they are said to be.
+    let as_kept = width
+    if dlist.built(dlist.SOFT) && r.soft != geom.ORIGIN { pen.cap = .Round; pen.join = .Round; as_kept = -width }
     let m = view.mul(r.mat(v[1]))
     if r.plain { r.explain_line(v, pen, mut out); return }
     let stretch = geom.clamp(geom.max(geom.vec2(m.a, m.b).len(), geom.vec2(m.c, m.d).len()), 1e-6, 1e6)
@@ -486,11 +490,11 @@ priv fn Runner.stroke(mut r: Runner, view: geom.Mat, v: [u32], index: u64, mut o
     let tol = TOLERANCE / step
     while r.kept.len() <= index { r.kept.push(Kept { of: 0, stamp: 0, width: 0.0, tol: 0.0, path: geom.Path.new() }) }
     let stamp = r.shapes[v[0]].stamp
-    if r.kept[index].of != v[0] || r.kept[index].stamp != stamp || r.kept[index].width != width || r.kept[index].tol != tol {
+    if r.kept[index].of != v[0] || r.kept[index].stamp != stamp || r.kept[index].width != as_kept || r.kept[index].tol != tol {
         geom.stroke(r.shapes[v[0]].path, pen, tol, mut r.work, mut r.kept[index].path)
         r.kept[index].of = v[0]
         r.kept[index].stamp = stamp
-        r.kept[index].width = width
+        r.kept[index].width = as_kept
         r.kept[index].tol = tol
     }
     if !geom.take(mut r.work.room, r.kept[index].path.pts.len()) { return }

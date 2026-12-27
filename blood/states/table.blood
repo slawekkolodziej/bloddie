@@ -66,7 +66,7 @@ pub struct Link { pub to: u32, pub flags: u32, pub long: u32, pub wait: u32, pub
 pub enum Is { Same, Other, UpTo, From, Below, Above, Fired }
 
 @derive(Copy, Eq, Show)
-pub struct Ask { pub input: u32, pub how: Is, pub value: f32 }
+pub struct Ask { pub input: u32, pub how: Is, pub value: f32, pub both: bool }
 
 @derive(Copy, Eq, Show)
 @repr(u8)
@@ -171,7 +171,7 @@ pub fn Table.link(t: Table, i: u32) -> Link {
 pub fn Table.ask(t: Table, i: u32) -> Ask {
     let at = i.to_u64() * 3
     let v = t.rows[ASKS].view_of()[at..at + 3]
-    Ask { input: v[0], how: match v[1] { 0 => .Same, 1 => .Other, 2 => .UpTo, 3 => .From, 4 => .Below, 5 => .Above, _ => .Fired }, value: f32.from_bits(v[2]) }
+    Ask { input: v[0], how: match v[1] & 7 { 0 => .Same, 1 => .Other, 2 => .UpTo, 3 => .From, 4 => .Below, 5 => .Above, _ => .Fired }, value: f32.from_bits(v[2]), both: v[1] > 7 }
 }
 pub fn Table.act(t: Table, i: u32) -> Act { let at = i.to_u64() * 4; let v = t.rows[ACTS].view_of()[at..at + 4]; Act { does: match v[0] { 0 => .Set, 1 => .Flip, 2 => .Tell, 3 => .Bring, 4 => .Drag, _ => .Copy }, late: v[1] != 0, what: v[2], value: f32.from_bits(v[3]) } }
 pub fn Table.listener(t: Table, i: u32) -> Listener { let at = i.to_u64() * 4; let v = t.rows[LISTENERS].view_of()[at..at + 4]; Listener { hears: v[0], event: v[1], acts: span(v, 2) } }
@@ -201,7 +201,7 @@ pub fn Table.add_state(mut t: Table, x: State) {
 }
 pub fn Table.add_link(mut t: Table, x: Link) { t.add(LINKS, [x.to, x.flags, x.long, x.wait, x.ease, x.weight, x.part, x.asks.at, x.asks.len, x.acts.at, x.acts.len]) }
 pub fn Table.add_ask(mut t: Table, x: Ask) {
-    t.add(ASKS, [x.input, match x.how { .Same => 0, .Other => 1, .UpTo => 2, .From => 3, .Below => 4, .Above => 5, .Fired => 6 }, x.value.to_bits()])
+    t.add(ASKS, [x.input, match x.how { .Same => 0, .Other => 1, .UpTo => 2, .From => 3, .Below => 4, .Above => 5, .Fired => 6 } | if x.both { 8 } else { 0 }, x.value.to_bits()])
 }
 pub fn Table.add_act(mut t: Table, x: Act) { t.add(ACTS, [match x.does { .Set => 0, .Flip => 1, .Tell => 2, .Bring => 3, .Drag => 4, .Copy => 5 }, if x.late { 1 } else { 0 }, x.what, x.value.to_bits()]) }
 pub fn Table.add_input(mut t: Table, x: Input) { t.add(INPUTS, [match x.kind { .Flag => 0, .Number => 1, .Trigger => 2, .Cue => 3, .Color => 4, .Word => 5 }, x.value.to_bits()]) }

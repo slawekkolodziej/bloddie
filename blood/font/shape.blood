@@ -24,8 +24,9 @@ priv fn Face.even(f: Face, x: f32) -> f32 { (x * GRID / f.units).round() / GRID 
 /// Whether a text can be made of glyphs next to each other at all.
 pub fn is_plain(c: u32) -> bool { is_simple(c) }
 
-/// The glyphs for characters of one kind of writing. Those that the font does not have are its glyph 0. `left` is what may be done for all of them.
-pub fn Face.shape(f: Face, chars: [u32], mut left: u32) -> Vec<Glyph> {
+/// The glyphs for characters of one kind of writing. Those that the font does not have are its glyph 0. `on` and `off`: features of the font by their
+/// names, besides the usual ones. `left` is what may be done for all of them.
+pub fn Face.shape(f: Face, chars: [u32], on: [str], off: [str], mut left: u32) -> Vec<Glyph> {
     let run = Run { ids: [], from: [] }
     let all: Vec<u32> = []
     for i in 0..chars.len {
@@ -37,8 +38,11 @@ pub fn Face.shape(f: Face, chars: [u32], mut left: u32) -> Vec<Glyph> {
         run.from.push(i.to_u32())
     }
     let script = script_of(all)
-    substitute(table(f, T_GSUB), script, FEATURES, mut run, mut left)
-    let pairs = lookups(table(f, T_GPOS), script, ["kern"])
+    let all: Vec<str> = []
+    for x in FEATURES { if !off.any({ y => y == x }) { all.push(x.clone()) } }
+    for x in on { all.push(x.clone()) }
+    substitute(table(f, T_GSUB), script, all, mut run, mut left)
+    let pairs = if off.any({ y => y == "kern" }) { [] } else { lookups(table(f, T_GPOS), script, ["kern"]) }
     let out: Vec<Glyph> = []
     for i in 0..run.ids.len() {
         let id = run.ids[i]

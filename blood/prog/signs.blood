@@ -35,7 +35,7 @@ priv fn signs(op: u32) -> str {
         GRIP => "rrm"
         WHILE => "nnrr(cc)"
         FEED | GIVE => "nc"
-        SLIDE => "rrn(cc)"
+        SLIDE | STEER => "rrn(cc)"
         IMAGE => "nnnmrn"
         MESH => "ppmnnnrn(n)"
         SOFT => "rm"

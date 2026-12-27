@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { build } from 'vite'
-import { bent, curtain, door, glow, GREEN, gate, inside, lamp, letter, photo, RED, slide, words } from '../../rive/test/make.ts'
+import { bent, curtain, door, glow, GREEN, gate, inside, lamp, letter, photo, RED, row, slide, words } from '../../rive/test/make.ts'
 import { colorAt, middle, watch } from './page.ts'
 import { serve } from './serve.ts'
 
@@ -24,6 +24,8 @@ const pages: Record<string, [script: string, body: string]> = {
   'text-built': ['', tag('letter', './letter.riv')],
   soft: [`import 'bloddie/riv'`, tag('glow', './files/glow.riv')],
   'soft-built': ['', tag('glow', './glow.riv')],
+  row: [`import 'bloddie/riv'`, tag('row', './files/row.riv')],
+  'row-built': ['', tag('row', './row.riv')],
   photo: ['', tag('photo', './photo.riv')],
   pictures: ['', tag('photo', './photo.riv', 'render="raster"') + tag('bent', './bent.riv') + tag('curtain', './curtain.riv')],
   // The page of a build, with a file that it could not know.
@@ -40,7 +42,7 @@ document.body.append(window.other.canvas)`,
   ],
 }
 
-const BUILT = ['compiled', 'data-built', 'text-built', 'soft-built', 'photo', 'pictures']
+const BUILT = ['compiled', 'data-built', 'text-built', 'soft-built', 'row-built', 'photo', 'pictures']
 
 let host: Awaited<ReturnType<typeof serve>>
 test.describe.configure({ mode: 'serial' })
@@ -48,9 +50,9 @@ test.beforeAll(async ({ browserName }) => {
   const at = `${root}${browserName}/`
   rmSync(at, { recursive: true, force: true })
   mkdirSync(`${at}public/files`, { recursive: true })
-  for (const [name, data] of Object.entries({ photo: photo(), bent: bent(), curtain: curtain(), door: door(), gate: gate(), glow: glow(), inside: inside(), lamp: lamp(), letter: letter(), slide: slide(), words: words(), damaged: door().subarray(0, 90) })) writeFileSync(`${at}public/files/${name}.riv`, data)
+  for (const [name, data] of Object.entries({ photo: photo(), row: row(), bent: bent(), curtain: curtain(), door: door(), gate: gate(), glow: glow(), inside: inside(), lamp: lamp(), letter: letter(), slide: slide(), words: words(), damaged: door().subarray(0, 90) })) writeFileSync(`${at}public/files/${name}.riv`, data)
   writeFileSync(`${at}door.riv`, door())
-  for (const [name, data] of Object.entries({ glow: glow(), inside: inside(), lamp: lamp(), letter: letter(), photo: photo(), bent: bent(), curtain: curtain() })) writeFileSync(`${at}${name}.riv`, data)
+  for (const [name, data] of Object.entries({ row: row(), glow: glow(), inside: inside(), lamp: lamp(), letter: letter(), photo: photo(), bent: bent(), curtain: curtain() })) writeFileSync(`${at}${name}.riv`, data)
   cpSync(new URL('../../vite/example/check.json', import.meta.url), `${at}public/files/line.json`)
   for (const [name, [script, body]] of Object.entries(pages)) {
     writeFileSync(`${at}${name}.js`, script)
@@ -115,6 +117,24 @@ for (const name of ['text', 'built/text-built']) test(`${name}: a text is there 
   }
   // What fonts take is a file of its own, and comes once. A build has made shapes of them.
   expect(wasm().filter((url) => /riv-text/.test(url))).toHaveLength(name === 'text' ? 1 : 0)
+  expect(wrong).toEqual([])
+})
+
+for (const name of ['row', 'built/row-built']) test(`${name}: a box makes room for the next one, and is clicked where it is`, async ({ page }) => {
+  const { wrong, wasm } = watch(page)
+  await page.goto(`${host.url}${name}.html`)
+  await is(page, '#row', RED)
+  // Where the second box is, nobody listens.
+  await page.locator('#row').click({ position: { x: 180, y: 100 } })
+  await is(page, '#row', RED)
+  await page.locator('#row').click()
+  await is(page, '#row', GREEN)
+  await page.locator('#row').click()
+  await is(page, '#row', GREEN)
+  await page.locator('#row').click({ position: { x: 20, y: 100 } })
+  await is(page, '#row', RED)
+  // A build has solved it. Without one, two more files do that.
+  expect(wasm().map((url) => /riv-(text|layouts|data|nested)/.exec(url)?.[1]).filter(Boolean).sort()).toEqual(name === 'row' ? ['layouts', 'nested'] : [])
   expect(wrong).toEqual([])
 })
 

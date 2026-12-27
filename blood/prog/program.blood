@@ -71,6 +71,8 @@ pub const SOLID: u32 = 40
 pub const LINEAR: u32 = 41
 /// The same from a center to a point on the edge.
 pub const RADIAL: u32 = 42
+/// Words as for `SLIDE`, but it is done whoever leads: for animations whose time follows from where things are.
+pub const STEER: u32 = 58
 /// p, m, n: 1 for even-odd, 2 for only what goes around like a clock, which takes `dlist.SOFT`; n: blend mode.
 pub const FILL: u32 = 43
 /// p, m, r width, n cap, n join, n blend mode.

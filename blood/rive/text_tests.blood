@@ -23,7 +23,7 @@ priv fn written(says: [u8], text: [(u32, u32)], sizes: [(u32, f32)], style: [(u3
 }
 /// The node of what the text says.
 priv const SAID: u32 = 5
-priv fn Maker.still(mut m: Maker) { m.add(31, [], [], []) }
+pub fn Maker.still(mut m: Maker) { m.add(31, [], [], []) }
 priv fn round_box(b: geom.Rect) -> [i32; 4] { [b.x0.round().to_i32(), b.y0.round().to_i32(), b.x1.round().to_i32(), b.y1.round().to_i32()] }
 priv fn at_of(m: Maker, frame: f32) -> [i32; 4] { let all = boxes(m.out, frame); if all.is_empty() { [0, 0, 0, 0] } else { round_box(all[0]) } }
 
@@ -51,7 +51,7 @@ test "lines break between words, and a line has the height that the style says" 
 }
 
 /// Keys for one property of a node.
-priv fn Maker.keyed(mut m: Maker, node: u32, property: u32, keys: [(u32, f32)]) {
+pub fn Maker.keyed(mut m: Maker, node: u32, property: u32, keys: [(u32, f32)]) {
     m.add(31, [(56, 10), (57, 20)], [], [])
     m.add(25, [(51, node)], [], [])
     m.add(26, [(53, property)], [], [])

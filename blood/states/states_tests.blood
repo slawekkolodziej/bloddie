@@ -38,8 +38,8 @@ priv fn table(first: Link) -> Table {
     t.add_state(clip(1, some(2, 1)))
     t.add_state(clip(2, NO))
     for i in 0..3u32 { t.add(PARTS, [i, 0, NONE]) }
-    t.add_ask(Ask { input: 0, how: .Same, value: 1.0 })
-    t.add_ask(Ask { input: 1, how: .Fired, value: 0.0 })
+    t.add_ask(Ask { input: 0, how: .Same, value: 1.0, both: false })
+    t.add_ask(Ask { input: 1, how: .Fired, value: 0.0, both: false })
     t.add_link(link(1, NO))
     t.add_link(first)
     t.add_link(link(3, some(1, 1)))
@@ -150,8 +150,8 @@ test "a step that looks at too many rows is cut short" {
     let many: u32 = 5000
     t.add_input(Input { kind: .Flag, value: 0.0 })
     for i in 0..2u32 { t.add_state(State { play: .Nothing, flags: 0, speed: 1.0, input: NONE, parts: NO, links: some(i * (many + 1), many + 1), acts: NO }) }
-    for _ in 1..many { t.add_ask(Ask { input: 0, how: .Same, value: 0.0 }) }
-    t.add_ask(Ask { input: 0, how: .Same, value: 1.0 })
+    for _ in 1..many { t.add_ask(Ask { input: 0, how: .Same, value: 0.0, both: false }) }
+    t.add_ask(Ask { input: 0, how: .Same, value: 1.0, both: false })
     for i in 0..2u32 { for _ in 0..many { t.add_link(link(1 - i, some(0, many))) }; t.add_link(link(1 - i, NO)) }
     for _ in 0..200 { t.add(LAYERS, [0, 2, 0, NONE]) }
     let p = prog.Program.new()
@@ -165,7 +165,10 @@ test "a step that looks at too many rows is cut short" {
 
 test "whatever is wrong with a table, it plays or it is refused" (seed: u64) {
     let p = square()
-    let good = write(table(Link { long: 200, ..link(2, some(0, 1)) }))
+    // The last condition compares one input with another.
+    let all = table(Link { long: 200, ..link(2, some(2, 1)) })
+    all.add_ask(Ask { input: 0, how: .Above, value: 2.0, both: true })
+    let good = write(all)
     let x = seed * 7919 + 1
     for i in 0..good.len() {
         for bad in [0u8, 1, 2, 127, 128, 255, (x % 251).to_u8()] {

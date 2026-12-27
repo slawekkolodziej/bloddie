@@ -15,7 +15,7 @@ pub enum Sort { Number, Flag, Color, Choice, Text, Other }
 @derive(Copy)
 priv struct Way { sort: Sort, reg: u32, list: u32 }
 
-priv fn sort_of(type: u32) -> Sort { match type { 442 | 473 => .Number, 449 | 472 => .Flag, 426 | 475 => .Color, 432 | 474 => .Choice, 433 | 471 => .Text, _ => .Other } }
+priv fn sort_of(type: u32) -> Sort { match type { 442 | 566 | 473 => .Number, 449 | 472 => .Flag, 426 | 475 => .Color, 432 | 474 => .Choice, 433 | 471 => .Text, _ => .Other } }
 
 /// Which list a value is a choice from.
 pub fn File.list_of(f: File, fact: u32) -> u32 {
@@ -73,6 +73,8 @@ priv fn meant(mut w: Work, f: File, ref: u32, ctx: u32) -> Option<Way> fails { U
     .Some(changed(mut w, f, conv, x, 0)?)
 }
 
+/// Instead of a list of choices: this number is that of one in a list, which is always whole.
+priv const ROW: u32 = 0xFFFF_FFFE
 priv fn as_number(reg: u32) -> Way { Way { sort: .Number, reg, list: NONE } }
 
 priv fn number_from(mut w: Work, f: File, x: Way) -> u32 fails { Unfit } {
@@ -272,6 +274,7 @@ priv fn finish(mut w: Work, f: File, mut waits: Vec<(u32, u32)>, mut done: Vec<u
 
 /// Ties the numbers of a picture to their values. What an animation moves as well gets the value whenever that changes, and keeps it until the animation
 /// says something else.
+@inline(never)
 priv fn tie(mut w: Work, f: File, binds: Span) fails { Unfit } {
     let all: Vec<(u32, u32, Bind)> = []
     for i in binds.at..binds.at + binds.len {
@@ -280,7 +283,7 @@ priv fn tie(mut w: Work, f: File, binds: Span) fails { Unfit } {
         let class = f.nodes[b.node].class
         let fact = f.fact_of(b.ref)
         if fact != NONE && f.nodes[b.node].type == 613 && b.flags & (BACKWARDS | BOTH_WAYS) != 0 && f.facts[fact].type == 501 { w.fired.push((b.node, fact)) }
-        if fact == NONE || class == .Other || class == .Inner && b.key == 197 || class == .Picture && b.key == 206 { continue }
+        if fact == NONE || class == .Other || class == .Inner && b.key == 197 || class == .Picture && b.key == 206 || b.key == 800 { continue }
         let .Some(s) = slot_of(class, b.key) else { fail Unfit { reason: UNFIT } }
         if class == .Run && b.key == 268 { said(mut w, f, f.nodes[b.node].vals + s.at, fact, b)?; continue }
         if b.flags & 4 != 0 || b.flags & BOTH_WAYS != 0 && w.driven.contains(f.nodes[b.node].vals + s.at) { fail Unfit { reason: UNFIT } }
@@ -314,22 +317,150 @@ priv fn tie(mut w: Work, f: File, binds: Span) fails { Unfit } {
     }
 }
 
-/// Ties what a text says. All that it can say has to be in the file, so only the file itself can change it: a page does not get its name.
+/// Ties what a text says. All that it can say is written out by the build, so only the file itself can change it: a page does not get its name.
 priv fn said(mut w: Work, f: File, at: u32, fact: u32, b: Bind) fails { Unfit } {
-    if b.flags != 0 || f.refs[b.ref].conv != NONE || sort_of(f.facts[fact].type) != .Text || w.driven.contains(at) { fail Unfit { reason: UNFIT } }
+    let (conv, sort) = (f.refs[b.ref].conv, sort_of(f.facts[fact].type))
+    if b.flags != 0 || conv == NONE && sort != .Text || w.driven.contains(at) { fail Unfit { reason: UNFIT } }
     if !w.shown.contains(fact) { w.shown.push(fact) }
-    let first = f.facts[fact].value
-    let all: Vec<u32> = [first]
-    w.spend(f.acts.len())?
-    for x in f.acts {
-        if x.type != 487 || x.what < REF || f.fact_of(x.what - REF) != fact { continue }
-        if x.from != NONE { fail Unfit { reason: UNFIT } }
-        if !all.contains(x.value) { all.push(x.value) }
+    w.ctx = f.refs[b.ref].ctx
+    let all: Vec<u32> = []
+    can_be(mut w, f, fact, mut [], mut all)?
+    if !w.alive { all.truncate(1) }
+    let texts = all.clone()
+    if conv != NONE {
+        for i in 0..all.len() {
+            let reg = w.b.constant(all[i])
+            let list = if sort == .Choice { f.list_of(fact) } else { NONE }
+            let .Says(text) = worded(mut w, f, conv, .Is(Way { sort, reg, list: if f.facts[fact].type == 566 { ROW } else { list } }), 0)? else { fail Unfit { reason: UNFIT } }
+            texts[i] = mark_of(text).to_bits()
+            if !f.words.contains(texts[i]) { w.wrote.insert(texts[i], move text) }
+        }
     }
-    if all.len() == 1 || !w.alive { let r = w.b.constant(first); w.regs.insert(at, r); return }
-    let r = told(mut w, f, fact)?.reg
+    let r = w.b.constant(texts[0])
+    if texts.any({ t => t != texts[0] }) {
+        let x = told(mut w, f, fact)?.reg
+        if conv == NONE { r = x } else {
+            for i in 1..all.len() {
+                if texts[i] == texts[0] { continue }
+                let (it, mark) = (w.b.constant(all[i]), w.b.constant(texts[i]))
+                let is = w.b.math(prog.SAME, x, it)
+                r = w.b.pick(is, mark, r)
+            }
+        }
+        texts.sort()
+        texts.dedup()
+        w.ranges.insert(at, move texts)
+    }
     w.regs.insert(at, r)
-    w.ranges.insert(at, move all)
+}
+
+/// All that a value can be, as a player has it: what it is at first, and what the file sets it to.
+priv fn can_be(mut w: Work, f: File, fact: u32, mut seen: Vec<u32>, mut out: Vec<u32>) fails { Unfit } {
+    if seen.contains(fact) { return }
+    seen.push(fact)
+    let sort = sort_of(f.facts[fact].type)
+    if sort == .Other || seen.len() > MOST_CHOICES.to_u64() { fail Unfit { reason: UNFIT } }
+    let list = if sort == .Choice { f.list_of(fact) } else { NONE }
+    let first = f.told_first(w, fact)
+    if !out.contains(first) { out.push(first) }
+    w.spend(f.acts.len() + f.binds.len())?
+    for b in f.binds { if b.flags & (BACKWARDS | BOTH_WAYS) != 0 && f.fact_of(b.ref) == fact { fail Unfit { reason: UNFIT } } }
+    for x in f.acts {
+        if x.what < REF || (x.what - REF).to_u64() >= f.refs.len() || x.type == 614 || f.fact_of(x.what - REF) != fact { continue }
+        if x.from == NONE {
+            let v = f.told(sort, x.value, list)
+            if !out.contains(v) { out.push(v) }
+        } else {
+            if f.refs[x.from].conv != NONE && sort != .Flag { fail Unfit { reason: UNFIT } }
+            let from = f.fact_of(x.from)
+            if sort == .Flag { for v in [0.0f32, 1.0] { if !out.contains(v.to_bits()) { out.push(v.to_bits()) } } }
+            else if from != NONE { if sort_of(f.facts[from].type) != sort { fail Unfit { reason: UNFIT } }; can_be(mut w, f, from, mut seen, mut out)? }
+        }
+        if out.len() > MOST_CHOICES.to_u64() { fail Unfit { reason: UNFIT } }
+    }
+}
+
+/// A value of the build on its way to a text.
+priv enum Told { Is(Way), Says(Vec<u8>) }
+
+priv fn worded(mut w: Work, f: File, conv: u32, move x: Told, deep: u32) -> Told fails { Unfit } {
+    if conv.to_u64() >= f.convs.len() { return x }
+    let c = f.convs[conv]
+    if c.strange || deep > MOST_CONVS { fail Unfit { reason: UNFIT } }
+    if c.type == 499 {
+        let x = move x
+        for i in c.parts.at..c.parts.at + c.parts.len { w.spend(1)?; x = worded(mut w, f, f.members[i], move x, deep + 1)? }
+        return x
+    }
+    match move x {
+        .Says(t) => match c.type {
+            490 => .Says(t)
+            530 => .Says(padded(f, c, t)?)
+            531 => .Says(without_zeros(t))
+            _ => fail Unfit { reason: UNFIT }
+        }
+        .Is(y) => {
+            if c.type is 530 | 531 { return .Says([]) }
+            if c.type != 490 { let z = changed(mut w, f, conv, y, deep)?; if !w.b.is_fixed(z.reg) { fail Unfit { reason: UNFIT } }; return .Is(z) }
+            let bits = w.b.p.regs[y.reg]
+            match y.sort {
+                .Number => .Says(digits(f32.from_bits(bits), if y.list == ROW { Conv { flags: 1, v: [0.0; 4], ..c } } else { c })?)
+                .Flag => .Says([if bits != 0 { '1' } else { '0' }])
+                .Text | .Choice => match f.words.lookup(bits) { .Some(s) => .Says(f.letters.view_of()[s.at.to_u64()..s.at.to_u64() + s.len.to_u64()].to_vec()), .None => fail Unfit { reason: UNFIT } }
+                _ => fail Unfit { reason: UNFIT }
+            }
+        }
+    }
+}
+
+/// A number in decimals, as C writes it.
+priv fn digits(x: f32, c: Conv) -> Vec<u8> fails { Unfit } {
+    let places: u32 = if c.flags & 1 != 0 { c.v[0].to_u32() } else { 6 }
+    if !x.is_finite() || places > 8 { fail Unfit { reason: UNFIT } }
+    // Nothing gets lost here: a float has 24 bits, and this makes it 20 more.
+    let much = x.abs().to_f64()
+    for _ in 0..places { much *= 10.0 }
+    if much >= 1e17 { fail Unfit { reason: UNFIT } }
+    let down = much.floor()
+    let n = down.to_u64()
+    if much - down > 0.5 || much - down == 0.5 && n % 2 == 1 { n += 1 }
+    let back: Vec<u8> = []
+    while n > 0 || back.len() < places.to_u64() + 1 { back.push('0' + (n % 10).to_u8()); n /= 10 }
+    if x.to_bits() >> 31 != 0 { back.push('-') }
+    let out: Vec<u8> = []
+    for i in 0..back.len() {
+        let left = back.len() - 1 - i
+        out.push(back[left])
+        if left == places.to_u64() && left > 0 { out.push('.') }
+    }
+    if c.flags & 2 != 0 { out = without_zeros(out) }
+    if c.flags & 4 == 0 { return out }
+    // Groups of three before the point.
+    let end = out.len()
+    for i in 0..out.len() { if out[i] == '.' { end = i; break } }
+    let all: Vec<u8> = []
+    for i in 0..out.len() {
+        if i < end && i > 0 && (end - i) % 3 == 0 && out[i - 1] != '-' { all.push(',') }
+        all.push(out[i])
+    }
+    all
+}
+priv fn without_zeros(t: Vec<u8>) -> Vec<u8> {
+    let out = t.clone()
+    if !t.contains('.') { return out }
+    while out.len() > 0 && out[out.len() - 1] == '0' { out.truncate(out.len() - 1) }
+    if out.len() > 0 && out[out.len() - 1] == '.' { out.truncate(out.len() - 1) }
+    out
+}
+/// `v`: how long it has to be, whether what is missing comes after it, and that text by its mark.
+priv fn padded(f: File, c: Conv, t: Vec<u8>) -> Vec<u8> fails { Unfit } {
+    let .Some(s) = f.words.lookup(c.v[2].to_bits()) else { return t.clone() }
+    let most = c.v[0].to_u64()
+    if s.len == 0 || t.len() >= most { return t.clone() }
+    if most > 1000 { fail Unfit { reason: UNFIT } }
+    let more: Vec<u8> = []
+    while t.len() + more.len() < most { more.push(f.letters[s.at.to_u64() + more.len() % s.len.to_u64()]) }
+    if c.v[1] == 1.0 { let out = t.clone(); out.append_copy(more); out } else { more.append_copy(t); more }
 }
 
 /// Whether a property is one for such a value.
@@ -353,6 +484,7 @@ pub fn Work.input(mut w: Work, f: File, x: u32, mut not: bool) -> u32 fails { Un
 }
 
 /// Puts the values among the inputs of a machine, after all others, and says what they are called.
+@inline(never)
 priv fn gifts(mut w: Work, f: File, mut t: states.Table) -> Vec<Vec<u8>> fails { Unfit } {
     for (node, slot, fact) in w.backwards {
         if fixed(w, f, node, slot) is .Some(_) { continue }

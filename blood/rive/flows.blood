@@ -1,0 +1,413 @@
+/// Layouts that change while a picture plays. The build works them out for many values of what changes, and finds out how each number follows from that:
+/// it is a sum of straight pieces. A player gets those sums and knows nothing of layouts.
+namespace rive
+
+/// How often a layout may be worked out, and of how many ways that things can be shown or say something else each may be there on its own.
+priv const MOST_RUNS: u64 = 3000
+priv const MOST_RESULTS: u64 = 1 << 23
+priv const MOST_WAYS: u64 = 64
+priv const MOST_BENDS: u64 = 24
+
+/// Something that a layout depends on and that changes: where it is in `File.vals`, and all that it can be, or from where to where it goes.
+priv struct Cause { at: u32, bits: Vec<u32>, lo: f32, hi: f32, whole: bool }
+
+/// What happens to a number from `x` of a cause on: it gets steeper by `slope`, and jumps. One with `whole` only counts where the cause is that.
+@derive(Copy)
+priv struct Bend { of: u32, whole: bool, x: u32, slope: f32, jump: f32 }
+
+/// How a number follows from its causes, for as long as all of `on` are what they are there.
+priv struct Course { on: Vec<(u32, u32)>, base: f32, bends: Vec<Bend> }
+
+/// What is worked out: `names` says what each number is, `runs` what they have been. `asked`: for which values.
+priv struct Tries { raw: Vec<u32>, names: Vec<u64>, places: Map<u64, u32>, runs: Vec<Vec<f32>>, seen: Vec<f32>, causes: Vec<Cause>, results: u64 }
+
+priv const OF_FITS: u64 = 1 << 32
+priv const OF_GONE: u64 = 2 << 32
+priv const OF_WHOLE: u64 = 3 << 32
+
+/// Works out the layouts of an artboard in which some of that changes. `anims`: which animations can play. Afterwards the file has what stays, and `w.made`,
+/// `w.fitted` and `w.gone` the registers for what does not.
+@inline(never)
+priv fn flows(mut w: Work, mut f: File, a: Board, anims: Vec<u32>) fails { Unfit } {
+    if !f.sticks.is_empty() { fail Unfit { reason: RESTLESS } }
+    f.odd = ""
+    let q = Work.new(f, a, f.levels.clone(), NONE, false)
+    // What data gives once and for all is as good as what the file says.
+    for i in a.binds.at..a.binds.at + a.binds.len {
+        let b = f.binds[i]
+        let .Some(s) = slot_of(f.nodes[b.node].class, b.key) else { continue }
+        let at = f.nodes[b.node].vals + s.at
+        let .Some(r) = w.regs.lookup(at) else { continue }
+        if w.b.is_fixed(r) { f.vals[at] = w.b.p.regs[r] } else { let _ = q.driven.insert(at) }
+    }
+    let can: Map<u32, Vec<u32>> = Map.new()
+    for i in anims {
+        let s = f.anims[i].tracks
+        for t in s.at..s.at + s.len {
+            let x = f.tracks[t]
+            if x.slot == NONE { continue }
+            w.spend(x.keys.len.to_u64() + 1)?
+            let at = f.nodes[x.node].vals + x.slot
+            if !q.driven.contains(at) && all_same(f, x.keys, f.vals[at]) { continue }
+            let _ = q.driven.insert(at)
+            let all = can.remove(at) ?? [f.vals[at]]
+            for k in x.keys.at..x.keys.at + x.keys.len { if all.len() < 4000 && all[all.len() - 1] != f.keys[k].value { all.push(f.keys[k].value) } }
+            can.insert(at, move all)
+        }
+    }
+    q.lax = true
+    q.wrote = w.wrote.clone()
+    let t = Tries { raw: f.vals.clone(), names: [], places: Map.new(), runs: [], seen: [], causes: [], results: 0 }
+    let first = t.run(mut q, mut f, a, [])?
+    // What each cause does alone. A box that comes to be there may bring more causes.
+    let alone: Vec<Vec<Bend>> = []
+    let ways: Vec<Vec<Course>> = []
+    let n: u64 = 0
+    let bends: Vec<Vec<Vec<Bend>>> = []
+    while true {
+        while t.causes.len() < q.touched.len() { let (at, whole) = q.touched[t.causes.len()]; t.causes.push(cause(w, f, a, t, at, whole, can)?) }
+        if n == t.causes.len() { break }
+        if n > 400 { fail Unfit { reason: RESTLESS } }
+        bends.push(t.follow(mut q, mut f, a, [], n, first)?)
+        n += 1
+    }
+    let count = t.names.len()
+    for i in 0..count {
+        let way = Course { on: [], base: t.at(first, i), bends: [] }
+        for c in 0..n { if i < bends[c].len() { for b in bends[c][i] { way.bends.push(b) } } }
+        ways.push([move way])
+    }
+    // Sums only hold if the causes do not get into each other's way.
+    let luck = Luck { x: 0x2545_F491 }
+    let wrong = t.check(mut q, mut f, a, ways, mut luck, if n > 1 { 24 } else { 0 })?
+    let groups: Vec<(Vec<u32>, Vec<u32>)> = []
+    for i in wrong {
+        let which: Vec<u32> = []
+        for c in 0..n { if i.to_u64() < bends[c].len() && !bends[c][i].is_empty() { which.push(c.to_u32()) } }
+        let known = false
+        for g in 0..groups.len() { if groups[g].0 == which { groups[g].1.push(i); known = true; break } }
+        if !known { groups.push((which, [i])) }
+    }
+    for (which, all) in groups {
+        let (wholes, others): (Vec<u32>, Vec<u32>) = ([], [])
+        let many: u64 = 1
+        for c in which { if t.causes[c].whole { wholes.push(c); many = std.num.min(many * t.causes[c].bits.len(), 1 << 20) } else { others.push(c) } }
+        if many < 2 || many > MOST_WAYS { fail Unfit { reason: RESTLESS } }
+        for i in all { ways[i] = [] }
+        for k in 0..many {
+            let (left, on): (u64, Vec<(u32, u32)>) = (k, [])
+            for c in wholes { let bits = t.causes[c].bits[left % t.causes[c].bits.len()]; left /= t.causes[c].bits.len(); on.push((t.causes[c].at, bits)) }
+            let start = t.run(mut q, mut f, a, on)?
+            let more: Vec<Vec<Vec<Bend>>> = []
+            for c in others { more.push(t.follow(mut q, mut f, a, on, c.to_u64(), start)?) }
+            for i in all {
+                let way = Course { on: on.clone(), base: t.at(start, i.to_u64()), bends: [] }
+                for m in more { if i.to_u64() < m.len() { for b in m[i] { way.bends.push(b) } } }
+                ways[i].push(move way)
+            }
+        }
+    }
+    if !groups.is_empty() && !t.check(mut q, mut f, a, ways, mut luck, 48)?.is_empty() { fail Unfit { reason: RESTLESS } }
+    if t.names.len() > ways.len() || q.touched.len() > n { fail Unfit { reason: RESTLESS } }
+    let _ = t.run(mut q, mut f, a, [])?
+    f.fits.clear()
+    f.gone.clear()
+    let inputs: Set<u32> = Set.new()
+    for c in t.causes { let _ = inputs.insert(c.at) }
+    // The file gets what never changes, and keeps what its animations write to.
+    for i in 0..ways.len() {
+        let name = t.names[i]
+        let still = ways[i].len() == 1 && ways[i][0].bends.is_empty()
+        let x = ways[i][0].base
+        let id = (name & 0xFFFF_FFFF).to_u32()
+        let r = if still { w.b.number(x) } else { sum(mut w, f, t, ways[i])? }
+        match name >> 32 {
+            0 => {
+                if still && !inputs.contains(id) { f.vals[id] = x.to_bits(); let _ = w.regs.remove(id); let _ = w.driven.remove(id); let _ = w.ranges.remove(id); continue }
+                let (lo, hi) = t.span(i)
+                w.ranges.insert(id, [lo.to_bits(), hi.to_bits()])
+                w.made.insert(id, r)
+            }
+            1 => {
+                let (node, k) = (id / 8, id % 8)
+                if still {
+                    let fit = f.fits.lookup(node) ?? NO_FIT
+                    match k { 0 => { fit.x = x }, 1 => { fit.y = x }, 2 => { fit.dx = x }, 3 => { fit.dy = x }, 4 => { fit.sx = x }, _ => { fit.sy = x } }
+                    f.fits.insert(node, fit)
+                } else { w.fitted.insert(id, r) }
+            }
+            2 => { if still { if x > 0.5 { let _ = f.gone.insert(id) } } else { w.hides.insert(id, r) } }
+            _ => {
+                if !still { fail Unfit { reason: RESTLESS } }
+                f.vals[id] = x.to_u32()
+                let _ = w.regs.remove(id)
+                let _ = w.driven.remove(id)
+                let _ = w.ranges.remove(id)
+            }
+        }
+    }
+}
+
+priv fn all_same(f: File, keys: Span, bits: u32) -> bool { for k in keys.at..keys.at + keys.len { if f.keys[k].value != bits { return false } }; true }
+
+/// What something that changes can be.
+priv fn cause(w: Work, f: File, a: Board, t: Tries, at: u32, whole: bool, can: Map<u32, Vec<u32>>) -> Cause fails { Unfit } {
+    let own = t.raw[at]
+    let tied = w.regs.contains(at)
+    let bits = can.get_cloned(at) ?? [own]
+    if whole {
+        if tied {
+            if w.ranges.lookup(at) is .Some(all) { bits.append_cloned(all) } else { for i in a.binds.at..a.binds.at + a.binds.len {
+                let b = f.binds[i]
+                if slot_of(f.nodes[b.node].class, b.key) is .Some(s) && f.nodes[b.node].vals + s.at == at {
+                    if !(b.key is 596 | 597 | 604) { fail Unfit { reason: RESTLESS } }
+                    bits.push(0)
+                    bits.push(1)
+                }
+            } }
+        }
+        bits.sort()
+        bits.dedup()
+        if bits.len() > MOST_WAYS { fail Unfit { reason: RESTLESS } }
+        return Cause { at, bits, lo: 0.0, hi: 0.0, whole }
+    }
+    let (lo, hi) = (f32.INFINITY, -f32.INFINITY)
+    for b in bits { let x = f32.from_bits(b); if x.is_finite() { lo = low(lo, x); hi = top(hi, x) } }
+    if lo > hi { fail Unfit { reason: RESTLESS } }
+    // Nobody knows how far a value goes.
+    if tied { let far = top(1000.0, top(lo.abs(), hi.abs()) * 2.0); lo = -far; hi = far }
+    Cause { at, bits: [], lo, hi, whole }
+}
+
+/// The same numbers every time, all over the place.
+priv struct Luck { x: u32 }
+@overflow(wrap)
+priv fn Luck.next(mut l: Luck) -> u32 { l.x = l.x * 1664525 + 1013904223; l.x >> 8 }
+
+/// Works out all layouts for some values, and gives the number of the run.
+priv fn Tries.run(mut t: Tries, mut q: Work, mut f: File, a: Board, on: [(u32, u32)]) -> u64 fails { Unfit } {
+    if t.runs.len() >= MOST_RUNS { fail Unfit { reason: RESTLESS } }
+    for (at, bits) in on { f.vals[at] = bits }
+    f.fits.clear()
+    f.gone.clear()
+    let p = no_plan(f)
+    let ok = try solved(mut q, mut f, a, mut p)
+    let row = Vec.filled<f32>(t.names.len(), std.f32.NAN)
+    for at in p.dead.items() {
+        let x = f.vals[at]
+        if p.whole.contains(at) { t.put(mut row, OF_WHOLE | at.to_u64(), x.to_f32()) } else { t.put(mut row, at.to_u64(), f32.from_bits(x)) }
+        f.vals[at] = t.raw[at]
+    }
+    for (at, _) in on { f.vals[at] = t.raw[at] }
+    for node in f.fits.keys() {
+        let s = f.fits.lookup(node) ?? NO_FIT
+        let all = [s.x, s.y, s.dx, s.dy, s.sx, s.sy]
+        for k in 0..6u64 { t.put(mut row, OF_FITS | node.to_u64() * 8 + k, all[k]) }
+    }
+    for node in p.boxes { t.put(mut row, OF_GONE | node.to_u64(), if f.gone.contains(node) { 1.0 } else { 0.0 }) }
+    match move ok { .Ok(_) => {}, .Err(Unfit { reason }) => fail Unfit { reason } }
+    t.results += row.len()
+    if t.results > MOST_RESULTS { fail Unfit { reason: RESTLESS } }
+    t.runs.push(move row)
+    t.runs.len() - 1
+}
+priv fn Tries.put(mut t: Tries, mut row: Vec<f32>, name: u64, x: f32) {
+    if t.places.lookup(name) is .Some(i) { row[i] = x; return }
+    t.places.insert(name, t.names.len().to_u32())
+    t.names.push(name)
+    t.seen.push(x)
+    row.push(x)
+}
+/// Number `i` of a run. What a box would be that is not there does not matter, so it is as at another time.
+priv fn Tries.at(t: Tries, run: u64, i: u64) -> f32 { if i < t.runs[run].len() && !t.runs[run][i].is_nan() { t.runs[run][i] } else { t.seen[i] } }
+priv fn Tries.is_there(t: Tries, run: u64, i: u64) -> bool { i < t.runs[run].len() && !t.runs[run][i].is_nan() }
+priv fn Tries.span(t: Tries, i: u64) -> (f32, f32) {
+    let (lo, hi) = (t.seen[i], t.seen[i])
+    for r in 0..t.runs.len() { let x = t.at(r, i); lo = low(lo, x); hi = top(hi, x) }
+    (lo, hi)
+}
+
+@inline priv fn close(x: f32, y: f32) -> bool { (x - y).abs() <= 0.02 + y.abs() * 0.00002 }
+
+/// How everything follows one cause while the others are as in `on`, and otherwise as in the file. `start`: the run for that.
+priv fn Tries.follow(mut t: Tries, mut q: Work, mut f: File, a: Board, on: Vec<(u32, u32)>, c: u64, start: u64) -> Vec<Vec<Bend>> fails { Unfit } {
+    let (at, whole) = (t.causes[c].at, t.causes[c].whole)
+    let out: Vec<Vec<Bend>> = []
+    let own = t.raw[at]
+    if whole {
+        for bits in t.causes[c].bits.clone() {
+            if bits == own { continue }
+            let all = on.clone()
+            all.push((at, bits))
+            let r = t.run(mut q, mut f, a, all)?
+            while out.len() < t.names.len() { out.push([]) }
+            for i in 0..t.names.len() { let d = t.at(r, i) - t.at(start, i); if !close(d, 0.0) { out[i].push(Bend { of: at, whole, x: bits, slope: 0.0, jump: d }) } }
+        }
+        return out
+    }
+    let (lo, hi) = (t.causes[c].lo, t.causes[c].hi)
+    if lo == hi { return out }
+    let least = top(0.002, (hi - lo) * 0.00001)
+    // Where it is not straight, both halves are looked at, down to where the bend is.
+    let line: Vec<(f32, u64)> = [(lo, t.with(mut q, mut f, a, on, at, lo)?)]
+    let left: Vec<(f32, u64)> = []
+    for k in 0..8u32 { let x = hi - (hi - lo) * k.to_f32() / 8.0; left.push((x, t.with(mut q, mut f, a, on, at, x)?)) }
+    while !left.is_empty() {
+        let to = left.pop() ?? (hi, 0)
+        let from = line[line.len() - 1]
+        let straight = to.0 - from.0 <= least
+        if !straight {
+            straight = true
+            for part in [0.37f32, 0.71] {
+                let x = from.0 + (to.0 - from.0) * part
+                let r = t.with(mut q, mut f, a, on, at, x)?
+                for i in 0..t.names.len() {
+                    if !t.is_there(r, i) { continue }
+                    let y = t.at(from.1, i) + (t.at(to.1, i) - t.at(from.1, i)) * part
+                    if !close(y, t.at(r, i)) { straight = false; break }
+                }
+                if !straight { break }
+            }
+        }
+        if straight { line.push(to); continue }
+        let mid = (from.0 + to.0) * 0.5
+        left.push(to)
+        left.push((mid, t.with(mut q, mut f, a, on, at, mid)?))
+    }
+    let me = f32.from_bits(own)
+    for i in 0..t.names.len() {
+        let all: Vec<Bend> = []
+        // Goes from corner to corner and skips what is on the way.
+        let (k, slope) = (0u64, 0.0f32)
+        // The sum is right at the start of the line, and what it lacks there against the file is added.
+        while k + 1 < line.len() {
+            let (x, y) = (line[k].0, t.at(line[k].1, i))
+            let end = k + 1
+            let steep = line[end].0 - x <= least && (t.at(line[end].1, i) - y).abs() > 0.1
+            if steep {
+                all.push(Bend { of: at, whole, x: line[end].0.to_bits(), slope: 0.0, jump: t.at(line[end].1, i) - y })
+                k = end
+                continue
+            }
+            let far = end + 1
+            while far < line.len() {
+                let (x2, y2) = (line[far].0, t.at(line[far].1, i))
+                let fits = true
+                for m in k + 1..far { let want = y + (y2 - y) * (line[m].0 - x) / (x2 - x); if !close(want, t.at(line[m].1, i)) { fits = false; break } }
+                if !fits { break }
+                end = far
+                far += 1
+            }
+            let now = (t.at(line[end].1, i) - y) / (line[end].0 - x)
+            if (now - slope).abs() * (hi - lo) > 0.01 {
+                // The first piece also goes on to the other side.
+                all.push(Bend { of: at, whole, x: if k == 0 { NONE } else { x.to_bits() }, slope: now - slope, jump: 0.0 })
+                slope = now
+            }
+            k = end
+        }
+        if all.len() > MOST_BENDS { fail Unfit { reason: RESTLESS } }
+        out.push(move all)
+    }
+    // Everything counts from what the file says.
+    for i in 0..out.len() {
+        if out[i].is_empty() { continue }
+        let off = 0.0f32
+        for b in out[i] { off += b.at(me) }
+        out[i].push(Bend { of: NONE, whole, x: 0, slope: 0.0, jump: -off })
+    }
+    out
+}
+priv fn Tries.with(mut t: Tries, mut q: Work, mut f: File, a: Board, on: Vec<(u32, u32)>, at: u32, x: f32) -> u64 fails { Unfit } { let all = on.clone(); all.push((at, x.to_bits())); t.run(mut q, mut f, a, all)? }
+
+/// What a bend adds where its cause is `x`.
+priv fn Bend.at(b: Bend, x: f32) -> f32 {
+    if b.of == NONE { return b.jump }
+    if b.x == NONE { return b.slope * x }
+    let from = f32.from_bits(b.x)
+    if x < from { 0.0 } else { b.slope * (x - from) + b.jump }
+}
+
+/// Which numbers are something else than the sums say, for values from all over the place.
+priv fn Tries.check(mut t: Tries, mut q: Work, mut f: File, a: Board, ways: Vec<Vec<Course>>, mut luck: Luck, times: u32) -> Vec<u32> fails { Unfit } {
+    let bad: Set<u32> = Set.new()
+    for round in 0..times {
+        let on: Vec<(u32, u32)> = []
+        let now: Map<u32, u32> = Map.new()
+        for c in t.causes {
+            let n = luck.next()
+            let bits = if c.whole { c.bits[n.to_u64() % c.bits.len()] } else {
+                let part = match round { 0 => 0.0f32, 1 => 1.0, _ => (n & 0xFFFF).to_f32() / 65535.0 }
+                (c.lo + (c.hi - c.lo) * part).to_bits()
+            }
+            on.push((c.at, bits))
+            now.insert(c.at, bits)
+        }
+        let r = t.run(mut q, mut f, a, on)?
+        for i in 0..std.num.min(ways.len(), t.runs[r].len()) {
+            if !t.is_there(r, i) { continue }
+            let (x, any) = (0.0f32, false)
+            for way in ways[i] {
+                if !way.on.all({ o => now.lookup(o.0) == .Some(o.1) }) { continue }
+                x = way.base
+                any = true
+                for b in way.bends { x += if b.of == NONE { b.jump } else { let is = now.lookup(b.of) ?? 0; if b.whole { if is == b.x { b.jump } else { 0.0 } } else { b.at(f32.from_bits(is)) } } }
+            }
+            if !any || (x - t.runs[r][i]).abs() > 0.1 + t.runs[r][i].abs() * 0.0005 { let _ = bad.insert(i.to_u32()) }
+        }
+    }
+    let out = bad.items()
+    out.sort()
+    out
+}
+
+/// The register of what `File.vals` has at a place, with nothing that a layout has made of it.
+priv fn told_at(mut w: Work, f: File, at: u32) -> u32 {
+    if w.regs.lookup(at) is .Some(r) { return r }
+    if !w.driven.contains(at) { return w.b.constant(f.vals[at]) }
+    let r = w.b.variable(f.vals[at])
+    w.regs.insert(at, r)
+    r
+}
+
+priv fn sum(mut w: Work, f: File, t: Tries, ways: Vec<Course>) -> u32 fails { Unfit } {
+    let all = w.zero
+    for way in ways {
+        w.spend(way.bends.len() + 1)?
+        let here = w.one
+        for (at, bits) in way.on { let (r, it) = (told_at(mut w, f, at), w.b.constant(bits)); let is = w.b.math(prog.SAME, r, it); here = w.mul(here, is) }
+        let (base, moved) = (way.base, w.zero)
+        for b in way.bends {
+            if b.of == NONE { base += b.jump; continue }
+            let r = told_at(mut w, f, b.of)
+            if b.whole {
+                let it = w.b.constant(b.x)
+                let is = w.b.math(prog.SAME, r, it)
+                let much = w.b.number(b.jump)
+                let part = w.mul(is, much)
+                moved = w.add(moved, part)
+                continue
+            }
+            if b.slope != 0.0 {
+                let past = r
+                if b.x != NONE { let from = w.b.constant(b.x); past = w.b.math(prog.SUB, r, from); past = w.b.math(prog.MAX, past, w.zero) }
+                let much = w.b.number(b.slope)
+                let part = w.mul(past, much)
+                moved = w.add(moved, part)
+            }
+            if b.jump != 0.0 {
+                let from = w.b.constant(b.x)
+                let less = w.b.math(prog.LESS, r, from)
+                let is = w.sub(w.one, less)
+                let much = w.b.number(b.jump)
+                let part = w.mul(is, much)
+                moved = w.add(moved, part)
+            }
+        }
+        let start = w.b.number(base)
+        moved = w.add(start, moved)
+        let part = w.mul(here, moved)
+        all = w.add(all, part)
+    }
+    all
+}

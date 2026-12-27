@@ -33,6 +33,14 @@ pub enum Class {
     Custom
     // A text, how some of it is written, what it says, a number for a font, and letters that something else moves, with which of them it is.
     Text, Letters, Run, Axis, Group, Range
+    // A box of a layout, and how it wants to be laid out.
+    Box, Layout
+    // What is painted over a box, and what shows an animation at the time that a handle, or a number, says.
+    Front, Stick
+    // What cuts and trims lines, for many of them, and what of a line asks for that.
+    Effects, Shared, RowRule
+    // What a style of a text wants of its font.
+    Feature
 }
 
 /// `type` is the number in the file. `first` and `next` are its first child and the next one of its parent, in the order of the file.
@@ -86,9 +94,10 @@ pub struct Part { pub anim: u32, pub value: f32, pub input: u32 }
 @derive(Copy, Eq, Show)
 pub struct Link { pub to: u32, pub flags: u32, pub ms: u32, pub exit: u32, pub ease: u32, pub weight: u32, pub part: u32, pub asks: Span, pub acts: Span }
 
-/// `op` as in the file, or `FIRED` for a trigger. `kind`: 0, or for one about data the type of what it compares, and then `other` is what that is if there is no data.
+/// `op` as in the file, or `FIRED` for a trigger. `kind`: 0, or for one about data the type of what it compares, and then `other` is what that is if there is no data,
+/// and `to` the value that it is compared with, or `NONE` for `value`.
 @derive(Copy, Eq, Show)
-pub struct Ask { pub input: u32, pub op: u32, pub value: f32, pub kind: u32, pub other: f32 }
+pub struct Ask { pub input: u32, pub op: u32, pub value: f32, pub kind: u32, pub other: f32, pub to: u32 }
 pub const FIRED: u32 = 99
 pub const NEVER: u32 = 98
 
@@ -152,6 +161,13 @@ pub struct File {
     pub nets: Vec<u32>
     /// Images can be touched. Only newer files mean that.
     pub feels: bool
+    /// The minor version of the format.
+    pub minor: u32
+    /// What layouts have done to nodes, and those that they hide.
+    pub fits: Map<u32, Fit>
+    pub gone: Set<u32>
+    /// Why its layouts cannot be worked out, if so.
+    pub odd: str
     /// What the evaluator would leave out: an artboard, and the number of a type, or that of a property above `PROPERTY`.
     pub lacks: Vec<(u32, u32)>
     // What it says about data.
@@ -162,6 +178,9 @@ pub struct File {
     /// Lists of choices, and [[mark_of]] each of them.
     pub choices: Vec<Span>
     pub marks: Vec<u32>
+    /// Lists of things: of each its model and which of those of that model it is.
+    pub lists: Vec<Span>
+    pub items: Vec<(u32, u32)>
     pub refs: Vec<Ref>
     pub steps: Vec<u32>
     pub binds: Vec<Bind>
@@ -183,15 +202,24 @@ pub struct File {
     pub players: Vec<u32>
     /// Animations whose time something else decides: the node for that, and which.
     pub slides: Vec<(u32, u32)>
+    /// What shows an artboard that a value has chosen.
+    pub swapped: Set<u32>
+    /// Joysticks, each with the animation for its x and the one for its y.
+    pub sticks: Vec<(u32, u32, u32)>
     /// Nodes for inputs of the machines inside, and which those are, counted after the inputs of the outermost.
     pub feeds: Vec<(u32, u32)>
     /// Rive's runtime plays a watermark before it.
     pub marked: bool
 }
+/// Where a layout puts a node: `x` and `y` come before its own place, and the rest after it.
+@derive(Copy, Eq, Show)
+pub struct Fit { pub x: f32, pub y: f32, pub dx: f32, pub dy: f32, pub sx: f32, pub sy: f32 }
+pub const NO_FIT: Fit = Fit { x: 0.0, y: 0.0, dx: 0.0, dy: 0.0, sx: 1.0, sy: 1.0 }
+
 pub const PROPERTY: u32 = 100_000
 
 pub fn File.empty() -> File {
-    File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], parts: [], links: [], asks: [], acts: [], inputs: [], listeners: [], crews: [], tags: [], names: [], words: Map.new(), letters: [], fonts: Map.new(), assets: [], nets: [], feels: false, lacks: [], models: [], fields: [], things: [], facts: [], choices: [], marks: [], refs: [], steps: [], binds: [], convs: [], members: [], tokens: [], curves: [], known: Map.new(), firsts: [], contexts: [], settled: [], whole: NONE, levels: [], players: [], slides: [], feeds: [], marked: false }
+    File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], parts: [], links: [], asks: [], acts: [], inputs: [], listeners: [], crews: [], tags: [], names: [], words: Map.new(), letters: [], fonts: Map.new(), assets: [], nets: [], feels: false, minor: 0, fits: Map.new(), gone: Set.new(), odd: "", lacks: [], models: [], fields: [], things: [], facts: [], choices: [], marks: [], lists: [], items: [], refs: [], steps: [], binds: [], convs: [], members: [], tokens: [], curves: [], known: Map.new(), firsts: [], contexts: [], settled: [], whole: NONE, levels: [], players: [], slides: [], sticks: [], swapped: Set.new(), feeds: [], marked: false }
 }
 
 /// What of a machine is from the outermost artboard.

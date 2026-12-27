@@ -1,0 +1,152 @@
+/// Layouts: where boxes go and how large they are, at first and while something changes them.
+namespace rive
+
+/// A file whose board of 100 by 50 is a box itself.
+pub fn boxed_file(whole: [(u32, u32)], floats: [(u32, f32)]) -> Maker {
+    let m = Maker.new()
+    m.out[5] = 3
+    m.add(23, [], [], [])
+    m.boxed_board(whole, floats)
+    m
+}
+pub fn Maker.boxed_board(mut m: Maker, whole: [(u32, u32)], floats: [(u32, f32)]) {
+    m.add(1, [(494, 1), (196, 0)], [(7, 100.0), (8, 50.0)], [])
+    m.style(0, whole, floats)
+}
+pub fn Maker.style(mut m: Maker, up: u32, whole: [(u32, u32)], floats: [(u32, f32)]) {
+    let all: Vec<(u32, u32)> = [(5, up)]
+    for x in whole { all.push(x) }
+    m.add(420, all, floats, [])
+}
+/// A red box, which is node `me`. Its style, its fill and its color come after it.
+pub fn Maker.box(mut m: Maker, me: u32, up: u32, size: (f32, f32), whole: [(u32, u32)], floats: [(u32, f32)]) {
+    m.add(409, [(5, up), (494, me + 1)], [(7, size.0), (8, size.1)], [])
+    m.style(me, whole, floats)
+    m.add(20, [(5, me)], [], [])
+    m.add(18, [(5, me + 2)], [], [(37, RED)])
+}
+/// Where the red boxes are, those of the file's end first.
+pub fn laid_out(mut m: Maker) -> str { m.still(); at_frame(m, 0.0) }
+pub fn at_frame(m: Maker, frame: f32) -> str {
+    let s = ""
+    for b in boxes(m.out, frame) { let r = round_box(b); s.push("${r[0]} ${r[1]} ${r[2]} ${r[3]}, ") }
+    s
+}
+
+test "boxes stand in a row, with room around and between them" {
+    let m = boxed_file([(625, 1), (617, 1), (619, 1)], [(498, 5.0), (512, 2.0), (514, 3.0)])
+    m.box(2, 0, (20.0, 10.0), [], [])
+    m.box(6, 0, (30.0, 10.0), [(613, 1)], [(508, 1.0)])
+    let s = laid_out(mut m)
+    assert s == "28 3 58 13, 2 3 22 13, "
+}
+
+test "a column goes down, and puts what is in it where it wants" {
+    for (align, want) in [(0u32, "0 0 20 10, "), (4, "40 20 60 30, "), (8, "80 40 100 50, ")] {
+        let m = boxed_file([(598, 0), (632, align)], [])
+        m.box(2, 0, (20.0, 10.0), [], [])
+        let s = laid_out(mut m)
+        assert s == want
+    }
+}
+
+test "a box takes the room that is left, or as much as is in it" {
+    let m = boxed_file([], [])
+    m.box(2, 0, (20.0, 10.0), [], [])
+    m.box(6, 0, (0.0, 10.0), [(655, 1)], [])
+    let s = laid_out(mut m)
+    assert s == "20 0 100 10, 0 0 20 10, "
+    let n = boxed_file([], [])
+    n.box(2, 0, (90.0, 40.0), [(655, 2), (656, 2), (607, 3), (608, 3), (617, 1), (620, 1)], [(512, 5.0), (515, 5.0)])
+    n.box(6, 2, (20.0, 10.0), [], [])
+    let s = laid_out(mut n)
+    assert s == "0 0 25 15, 5 0 25 10, "
+}
+
+test "boxes go to the next line where there is no room, if they may" {
+    for wraps in [false, true] {
+        let m = boxed_file([(604, if wraps { 1 } else { 0 })], [])
+        m.box(2, 0, (60.0, 10.0), [], [])
+        m.box(6, 0, (60.0, 10.0), [], [])
+        let s = laid_out(mut m)
+        assert s == if wraps { "0 10 60 20, 0 0 60 10, " } else { "60 0 100 10, 0 0 60 10, " }
+    }
+}
+
+test "a box can be half as large as what is around it, somewhere else, or not there" {
+    let m = boxed_file([], [])
+    m.box(2, 0, (50.0, 10.0), [(607, 2)], [])
+    m.box(6, 0, (10.0, 10.0), [(597, 2), (621, 1), (623, 1)], [(516, 30.0), (518, 7.0)])
+    m.box(10, 0, (10.0, 10.0), [(596, 1)], [])
+    let s = laid_out(mut m)
+    assert s == "30 7 40 17, 0 0 50 10, "
+}
+
+test "a box that cuts shows only what is in it" {
+    let m = boxed_file([], [])
+    m.add(409, [(5, 0), (494, 3), (196, 1)], [(7, 20.0), (8, 20.0)], [])
+    m.style(2, [], [])
+    m.box(4, 2, (40.0, 10.0), [], [])
+    let s = laid_out(mut m)
+    assert s == "0 0 20 10, "
+}
+
+test "a box that hugs a text is as large as its letters" {
+    let m = Maker.new()
+    m.out[5] = 3
+    m.add(23, [], [], [])
+    m.add(141, [], [], [])
+    m.thing(106, [], 212, font.sample())
+    m.boxed_board([(619, 1)], [(514, 20.0)])
+    m.box(2, 0, (90.0, 40.0), [(655, 2), (656, 2), (607, 3), (608, 3), (606, 1)], [])
+    m.add(134, [(5, 2)], [], [])
+    m.add(137, [(5, 6), (279, 0)], [(274, 50.0), (370, 15.0)], [])
+    m.thing(135, [(5, 6), (272, 7)], 268, ['A', 'V'])
+    m.add(20, [(5, 7)], [], [])
+    m.add(18, [(5, 9)], [], [(37, GREEN)])
+    m.still()
+    let s = at_frame(m, 0.0)
+    assert s == "0 20 48 35, 0 10 33 20, "
+}
+
+test "an artboard in a box is a box as well" {
+    let m = boxed_file([], [])
+    m.box(2, 0, (20.0, 10.0), [], [])
+    m.add(452, [(5, 0), (197, 1)], [], [])
+    m.still()
+    m.boxed_board([], [])
+    m.box(2, 0, (10.0, 10.0), [], [])
+    let s = laid_out(mut m)
+    assert s == "20 0 30 10, 0 0 20 10, "
+}
+
+test "boxes move while an animation makes one of them wider, or takes it away" {
+    let m = boxed_file([], [])
+    m.box(2, 0, (20.0, 10.0), [], [])
+    m.box(6, 0, (10.0, 10.0), [], [])
+    m.keyed(2, 7, [(0, 20.0), (10, 40.0)])
+    for (at, want) in [(0.0f32, "20 0 30 10, 0 0 20 10, "), (5.0, "30 0 40 10, 0 0 30 10, "), (10.0, "40 0 50 10, 0 0 40 10, ")] { let s = at_frame(m, at); assert s == want }
+    let n = boxed_file([], [])
+    n.box(2, 0, (20.0, 10.0), [], [])
+    n.box(6, 0, (10.0, 10.0), [], [])
+    n.add(31, [(56, 10), (57, 20)], [], [])
+    n.add(25, [(51, 3)], [], [])
+    n.add(26, [(53, 596)], [], [])
+    n.add(450, [(67, 0)], [], [])
+    n.add(450, [(67, 10), (631, 1)], [], [])
+    for (at, want) in [(0.0f32, "20 0 30 10, 0 0 20 10, "), (12.0, "0 0 10 10, ")] { let s = at_frame(n, at); assert s == want }
+}
+
+test "layouts that nobody can work out beforehand are refused, and say why" {
+    for (key, value) in [(598u32, 1u32), (599, 2), (1059, 1)] {
+        let m = boxed_file([(key, value)], [])
+        m.box(2, 0, (20.0, 10.0), [], [])
+        m.still()
+        assert refused(m.out) == "it has a kind of layout that Bloddie can't play yet"
+    }
+    let m = boxed_file([], [])
+    m.box(2, 0, (20.0, 10.0), [(589, 2), (590, 1)], [(592, 1.0)])
+    m.box(6, 0, (10.0, 10.0), [], [])
+    m.keyed(2, 7, [(0, 20.0), (10, 40.0)])
+    assert refused(m.out) == "it has layouts that take their time to change, which Bloddie can't play yet"
+}

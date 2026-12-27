@@ -138,7 +138,8 @@ pub fn read(data: [u8]) -> File fails { Error } {
         fresh: [], object: NONE, owner: .None, last: .Nothing, held: nothing_held(), way: NONE, sides: 0, bytes: 0, manifest: false, fonts: false
     }
     if r.next(data) != VERSION { fail .Newer }
-    r.file.feels = r.next(data) >= 5
+    r.file.minor = r.next(data)
+    r.file.feels = r.file.minor >= 5
     let _ = r.next(data)
     for i in 0..KINDS.len() * 16 { r.kinds[i] = ((KINDS[i / 16] >> (i % 16 * 2).to_u32()) & 3).to_u8() }
     let named: Vec<u32> = []
@@ -365,14 +366,14 @@ priv fn Reader.part(mut r: Reader, data: [u8], type: u32) -> bool {
         482 => {
             if r.owner != .Link { return false }
             r.sides = 0
-            r.file.asks.push(Ask { input: NONE, op: r.of(650, 0), value: 0.0, kind: 1, other: 0.0 })
+            r.file.asks.push(Ask { input: NONE, op: r.of(650, 0), value: 0.0, kind: 1, other: 0.0, to: NONE })
             let .Some(s) = grow(r.file.links[links - 1].asks, r.file.asks.len()) else { return false }
             r.file.links[links - 1].asks = s
         }
         479 | 481 | 484 | 485 | 486 | 505 => return r.side(data, type)
         68 | 70 | 71 => {
             if r.owner != .Link { return false }
-            r.file.asks.push(Ask { input: r.of(155, NONE), op: if type == 68 { FIRED } else { r.of(156, 0) }, value: if type == 70 { r.num(157, 0.0) } else { 1.0 }, kind: 0, other: 0.0 })
+            r.file.asks.push(Ask { input: r.of(155, NONE), op: if type == 68 { FIRED } else { r.of(156, 0) }, value: if type == 70 { r.num(157, 0.0) } else { 1.0 }, kind: 0, other: 0.0, to: NONE })
             let .Some(s) = grow(r.file.links[links - 1].asks, r.file.asks.len()) else { return false }
             r.file.links[links - 1].asks = s
         }
@@ -425,7 +426,10 @@ priv fn Reader.node(mut r: Reader, data: [u8], type: u32, b: u64) {
     let first = r.file.boards[b].nodes.at
     r.file.nodes.push(Node { type, class, up: if up < 1 << 30 { first + up } else { NONE }, first: NONE, next: NONE, vals: at })
     if class == .Other {
-        if !is_silent(type) { r.lack(b, type) }
+        // Rive takes no notice of an axis that cuts nothing.
+        let parent = first.to_u64() + up.to_u64()
+        let idle = type is 494 | 495 && parent < r.file.nodes.len() - 1 && !(r.file.nodes[parent].type is 493 | 508)
+        if !is_silent(type) && !idle { r.lack(b, type) }
         return
     }
     let k = class_index(class)
@@ -458,7 +462,7 @@ priv fn class_index(c: Class) -> u64 { c.tag() }
 /// The numbers of a new node.
 priv fn fresh_of(class: Class) -> Vec<u32> {
     let all: Vec<u32> = []
-    for key in 1..MOST_KEYS.to_u32() / 8 {
+    for key in 1..MOST_KEYS.to_u32() / 7 {
         let .Some(s) = slot_of(class, key) else { continue }
         while all.len() <= s.at { all.push(0) }
         all[s.at] = s.value
@@ -471,13 +475,13 @@ priv fn fresh_of(class: Class) -> Vec<u32> {
 /// others that are not in this list, accessibility, and edges that an editor keeps in meshes (112), which Rive's own player does not know either.
 priv fn is_silent(type: u32) -> bool {
     match type {
-        9 | 10 | 11 | 112 | 127 | 128 | 129 | 130 | 131 | 163 | 167 | 407 | 420 | 426 | 428 | 432 | 433 | 437 | 441 | 442 | 444 | 449 | 501 | 548 | 565 | 566 | 586 | 587 | 592 | 599 | 613 | 616 | 653 | 668 => true
+        9 | 10 | 11 | 112 | 127 | 128 | 129 | 130 | 131 | 163 | 167 | 407 | 426 | 428 | 432 | 433 | 437 | 441 | 442 | 444 | 449 | 501 | 548 | 565 | 566 | 586 | 587 | 592 | 599 | 613 | 616 | 653 | 668 => true
         _ => false
     }
 }
 
 /// Names, parents and what only editors and applications want to know.
-priv fn is_harmless(key: u32) -> bool { key is 3 | 4 | 5 | 315 | 1126 | 1128 | 236 | 449 | 494 | 583 | 706 | 707 | 1014 | 1148 }
+priv fn is_harmless(key: u32) -> bool { key is 3 | 4 | 5 | 315 | 1126 | 1128 | 236 | 449 | 583 | 1014 | 1148 | 589 | 590 | 591 | 592 | 800 }
 
 /// Those that are not known yet are among what is missing already.
 priv fn is_curve(n: Node) -> bool { n.class is .Ease | .ValueEase | .Elastic || n.type == 972 }

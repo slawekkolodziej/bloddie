@@ -8,8 +8,8 @@ import { Do, Engine as Compiled, type Acting, type Exports as Common } from './a
 export * from './acting.ts'
 
 export interface Exports extends Common {
-  /** As `tn_load`, but answers 1 if the file has texts and `texts` is 0. */
-  tn_open(data: number, len: number, texts: number): bigint
+  /** As `tn_load`, but answers which parts are missing, if it needs some that are not `there`: see `parts` in load-live.ts. */
+  tn_open(data: number, len: number, there: number): bigint
   tn_info(h: bigint, out: number, n: number): number
   tn_why(data: number, len: number, out: number, n: number): number
   tn_album(h: bigint, data: number, len: number, out: number, n: number): number
@@ -19,7 +19,7 @@ export interface Exports extends Common {
 const MOST = 1000
 
 export class Engine extends Compiled {
-  #texts = 0
+  #there = 0
 
   /** Why a file cannot be played, or only without its state machine. */
   #why(data: Uint8Array) {
@@ -42,11 +42,11 @@ export class Engine extends Compiled {
 
   override async load(data: Uint8Array): Promise<Acting> {
     const x = this.x as Exports
-    const open = () => this.lend(data, (ptr) => x.tn_open(ptr, data.length, this.#texts))
+    const open = () => this.lend(data, (ptr) => x.tn_open(ptr, data.length, this.#there))
     let h = open()
-    if (h === 1n) {
-      await extend(x)
-      this.#texts = 1
+    if (h && h < 16n) {
+      await extend(x, Number(h))
+      this.#there |= Number(h)
       h = open()
     }
     if (!h) throw new EngineError(`This .riv file can't be played: ${this.#why(data)}`)

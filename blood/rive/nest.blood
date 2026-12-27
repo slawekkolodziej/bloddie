@@ -33,13 +33,13 @@ priv fn Nest.takes(mut n: Nest, count: u32) -> bool {
 }
 
 priv fn has_inner(f: File, a: Board) -> bool {
-    for i in a.nodes.at..a.nodes.at + a.nodes.len { if f.nodes[i].class == .Inner { return true } }
+    for i in a.nodes.at..a.nodes.at + a.nodes.len { if f.nodes[i].class is .Inner | .Box | .Stick || f.nodes[i].type == 559 { return true } }
     false
 }
 
 /// Whether a number is that of another node of the same artboard.
 priv fn is_name(class: Class, slot: u32) -> bool {
-    is_held(class) && slot == TARGET || class == .Clip && slot == SOURCE || class == .Tendon && slot == BONE || class is .Rules | .Target && slot == DRAWABLE || class == .Solo && slot == ACTIVE || class == .Run && slot == STYLE || class == .Range && slot == OF_RUN
+    is_held(class) && slot == TARGET || class == .Clip && slot == SOURCE || class == .Shared && slot == EFFECTS || class == .Tendon && slot == BONE || class is .Rules | .Target && slot == DRAWABLE || class == .Solo && slot == ACTIVE || class == .Run && slot == STYLE || class == .Range && slot == OF_RUN || class is .Artboard | .Box && slot == STYLED || class == .Stick && slot == HANDLE
 }
 /// Such a number once the nodes of its artboard are `by` further on. One that is not there must not become that of another artboard.
 priv fn further(x: u32, by: u32, count: u32) -> u32 { if x < count { x + by } else { NONE } }
@@ -47,15 +47,33 @@ priv fn further(x: u32, by: u32, count: u32) -> u32 { if x < count { x + by } el
 /// Makes one artboard of `board` and all that are in it. What hinders that is among what is missing afterwards.
 pub fn File.unfold(mut f: File, board: u32) {
     let a = f.boards[board]
+    if a.anims.len == 0 && a.machines.len == 0 {
+        // A picture: an animation of one frame in which nothing happens.
+        a.anims = Span { at: f.anims.len().to_u32(), len: 1 }
+        f.boards[board] = a
+        f.anims.push(Anim { name: Span { at: 0, len: 0 }, fps: 60.0, start: 0.0, end: 1.0, speed: 1.0, loops: .Once, steps: false, tracks: Span { at: 0, len: 0 } })
+    }
     f.whole = board
     f.levels.clear()
     f.levels.push(Level { host: NONE, root: a.nodes.at, own: a.order })
     f.slides.clear()
     f.settled.clear()
     f.contexts.clear()
+    f.sticks.clear()
+    f.swapped.clear()
+    f.fits.clear()
+    f.gone.clear()
+    f.odd = ""
     f.contexts.push(Context { thing: f.shown_with(a), up: NONE })
+    // What is there for the whole file is found last.
+    for m in 0..f.models.len() { if f.models[m].shared && m < f.firsts.len() { let last = f.contexts.len(); f.contexts[last - 1].up = last.to_u32(); f.contexts.push(Context { thing: f.firsts[m], up: NONE }) } }
     for i in a.refs.at..a.refs.at + a.refs.len { f.refs[i].ctx = 0 }
-    if !has_inner(f, a) { f.choose(a.binds); return }
+    if has_inner(f, a) { f.joined_up(a, board) } else { f.choose(a.binds) }
+}
+
+/// Makes one artboard of all that it shows.
+@inline(never)
+priv fn File.joined_up(mut f: File, a: Board, board: u32) {
     let (refs, binds) = (f.refs.len().to_u32(), f.binds.len().to_u32())
     let none = Span { at: 0, len: 0 }
     let n = Nest { first: f.nodes.len().to_u32(), room: MOST_MADE, guests: [Guest { ctx: 0, board, host: NONE, deep: 0, by: 0, anims: [], kids: none }], players: [], of: Map.new(), turns: [] }
@@ -71,9 +89,13 @@ pub fn File.unfold(mut f: File, board: u32) {
         f.settle(x, n.first, by, host)
         if !n.takes(x.binds.len) { f.lacks.push((board, ENDLESS)); return }
         let own = Span { at: f.binds.len().to_u32(), len: x.binds.len }
-        for i in x.binds.at..x.binds.at + x.binds.len { let y = f.binds[i]; f.binds.push(Bind { node: moved_on(y.node, x.nodes.at, n.first + by), ref: f.ref_for(y.ref, n.guests[k].ctx), ..y }) }
+        // One of a list that is in no layout has its place itself.
+        let free = host != NONE && f.nodes[host].type == 559 && !is_row(f, host)
+        if free { for v in [X, Y] { f.vals[f.nodes[host].vals + v] = f.vals[f.nodes[n.first + by].vals + v] } }
+        for i in x.binds.at..x.binds.at + x.binds.len { let y = f.binds[i]; f.binds.push(Bind { node: if free && y.node == x.nodes.at && y.key is 13 | 14 { host } else { moved_on(y.node, x.nodes.at, n.first + by) }, ref: f.ref_for(y.ref, n.guests[k].ctx), ..y }) }
         f.choose(own)
         let kids = n.guests.len().to_u32()
+        if !f.rows(mut n, k, own, x) { f.lacks.push((board, 559)) }
         for i in n.first + by..n.first + by + x.nodes.len {
             let q = f.nodes[i]
             // One that belongs to nothing is never seen.
@@ -96,6 +118,22 @@ pub fn File.unfold(mut f: File, board: u32) {
     let anims = Span { at: f.anims.len().to_u32(), len: a.anims.len }
     for i in 0..a.anims.len { let _ = f.anim_of(mut n, 0, i) }
     f.take_turns(mut n, 0)
+    for k in 0..n.guests.len() {
+        let (x, from) = (f.boards[n.guests[k].board], n.first + n.guests[k].by)
+        for i in from..from + x.nodes.len {
+            if f.nodes[i].class != .Stick || f.nodes[i].up == NONE { continue }
+            let mine = [NONE; 2]
+            for j in 0..2u32 {
+                let anim = f.anim_of(mut n, k, f.vals[f.nodes[i].vals + STICK_ANIMS + j])
+                if anim == NONE { continue }
+                // It counts from the first picture on, whatever else plays it.
+                let q = f.anims[anim]
+                mine[j] = f.anims.len().to_u32()
+                f.anims.push(Anim { start: 0.0, end: (q.end - q.start).abs(), speed: 1.0, loops: .Once, ..q })
+            }
+            f.sticks.push((i, mine[0], mine[1]))
+        }
+    }
     // Whatever machine of the outermost is chosen, those inside play with it. One more plays them next to its first animation.
     let made: Vec<Machine> = []
     let moving = n.turns.len() > f.slides.len()
@@ -107,13 +145,125 @@ pub fn File.unfold(mut f: File, board: u32) {
     f.boards[board] = Board { nodes: Span { at: n.first, len: f.nodes.len().to_u32() - n.first }, order, anims, machines, start: a.start, own: a.nodes.len, plain: if moving { machines.at + machines.len } else { NONE }
         model: a.model, refs: Span { at: refs, len: f.refs.len().to_u32() - refs }, binds: Span { at: binds, len: f.binds.len().to_u32() - binds }
     }
+    if f.missing(board).is_empty() && has_boxes(f, f.boards[board]) { f.arrange(board) }
+}
+
+/// Makes a list show its artboards: one for each of its things, as if somebody had put them there. Answers whether it can.
+priv fn File.rows(mut f: File, mut n: Nest, guest: u64, binds: Span, x: Board) -> bool {
+    let from = n.first + n.guests[guest].by
+    let (ctx, deep) = (n.guests[guest].ctx, n.guests[guest].deep)
+    for i in from..from + x.nodes.len {
+        if f.nodes[i].type != 559 || f.nodes[i].up == NONE { continue }
+        if !n.takes(binds.len) { return false }
+        let ref = NONE
+        for k in binds.at..binds.at + binds.len { if f.binds[k].node == i && f.binds[k].key == 800 { ref = f.binds[k].ref } }
+        if ref == NONE { continue }
+        let q = f.fact_of(ref)
+        if q == NONE { continue }
+        let conv = f.refs[ref].conv
+        let many = conv.to_u64() < f.convs.len() && f.convs[conv].type == 568
+        if conv != NONE && !many { return false }
+        let things: Vec<u32> = []
+        if f.facts[q].type == 441 {
+            if f.facts[q].value.to_u64() >= f.lists.len() { continue }
+            let s = f.lists[f.facts[q].value]
+            if !n.takes(s.len) { return false }
+            for k in s.at..s.at + s.len { let thing = f.thing_at(f.items[k].0, f.items[k].1); if thing != NONE { things.push(thing) } }
+        } else if f.facts[q].type == 442 && many {
+            if f.is_set(q) { return false }
+            f.settled.push(q)
+            let model = f.convs[conv].flags
+            let count = f32.from_bits(f.facts[q].value)
+            if model.to_u64() >= f.firsts.len() || !(count >= 1.0) { continue }
+            if count > MOST_GUESTS.to_f32() || !n.takes(count.to_u32()) { return false }
+            for _ in 0..count.to_u32() { if !n.takes(f.things[f.firsts[model]].facts.len) { return false }; things.push(f.another(f.firsts[model])) }
+        } else { return false }
+        let last = NONE
+        for k in 0..things.len() {
+            let model = f.things[things[k]].model
+            let s = f.things[things[k]].facts
+            for j in s.at..s.at + s.len {
+                // Some want to be painted in another order.
+                if f.symbol_of(things[k], f.facts[j].field) == DRAW_INDEX { return false }
+                // Its number in the list.
+                if f.facts[j].type == 566 { f.facts[j].value = k.to_f32().to_bits() }
+            }
+            let which = NONE
+            let c = f.nodes[i].first
+            while c != NONE { let y = f.nodes[c]; if y.class == .RowRule && f.vals[y.vals + FOR_MODEL] == model && which == NONE { which = f.vals[y.vals + WHICH_BOARD] }; c = y.next }
+            if which.to_u64() >= f.boards.len() { which = NONE; for j in 0..f.boards.len() { if f.boards[j].model == model { which = j.to_u32(); break } } }
+            if which == NONE { continue }
+            if !n.takes(1) { return false }
+            let (me, vals) = (f.nodes.len().to_u32(), f.vals.len().to_u32())
+            for v in fresh_of(.Inner) { f.vals.push(v) }
+            f.vals[vals + WHICH] = which
+            f.nodes.push(Node { type: 559, class: .Inner, up: i, first: NONE, next: NONE, vals })
+            if last == NONE { let c = f.nodes[i].first; f.nodes[me].next = c; f.nodes[i].first = me } else { f.nodes[me].next = f.nodes[last].next; f.nodes[last].next = me }
+            last = me
+            f.orders.push(me)
+            let _ = f.swapped.insert(me)
+            f.contexts.push(Context { thing: things[k], up: ctx })
+            n.guests.push(Guest { ctx: f.contexts.len().to_u32() - 1, board: which, host: me, deep: deep + 1, by: 0, anims: [], kids: Span { at: 0, len: 0 } })
+        }
+        // The nodes of a level are next to each other.
+        let l = f.levels.len() - 1
+        if last != NONE && f.levels[l].own.at + f.levels[l].own.len < f.orders.len().to_u32() { f.levels[l].own.len = f.orders.len().to_u32() - f.levels[l].own.at }
+    }
+    true
+}
+
+/// What Rive itself writes into a value or reads from it.
+priv const DRAW_INDEX: u32 = 16
+priv fn File.symbol_of(f: File, thing: u32, field: u32) -> u32 {
+    let model = f.things[thing].model
+    if model.to_u64() >= f.models.len() { return 0 }
+    let s = f.models[model].fields
+    if field < s.len { f.fields[s.at + field].symbol } else { 0 }
+}
+
+/// Which thing of a model that is.
+priv fn File.thing_at(f: File, model: u32, which: u32) -> u32 {
+    let k: u32 = 0
+    for i in 0..f.things.len() { if f.things[i].model == model { if k == which { return i.to_u32() }; k += 1 } }
+    NONE
+}
+/// One more thing with the same values.
+priv fn File.another(mut f: File, thing: u32) -> u32 {
+    let (x, at, me) = (f.things[thing], f.facts.len().to_u32(), f.things.len().to_u32())
+    for i in x.facts.at..x.facts.at + x.facts.len {
+        let q = f.facts[i]
+        if f.known.lookup(name_of(me, q.field)) is .None { f.known.insert(name_of(me, q.field), f.facts.len().to_u32()) }
+        f.facts.push(q)
+    }
+    f.things.push(Thing { model: x.model, facts: Span { at, len: x.facts.len } })
+    me
+}
+priv fn File.ends_in(f: File, ref: u32, field: u32) -> bool { let p = f.refs[ref].path; p.len > 1 && f.steps[p.at + p.len - 1] == field }
+/// Whether anything in the file could change a value: whatever names one like it.
+priv fn File.is_set(f: File, fact: u32) -> bool {
+    let field = f.facts[fact].field
+    for x in f.acts { if x.type is 487 | 614 && x.what >= REF && (x.what - REF).to_u64() < f.refs.len() && f.ends_in(x.what - REF, field) { return true } }
+    for b in f.binds { if b.flags & (BACKWARDS | BOTH_WAYS) != 0 && f.ends_in(b.ref, field) { return true } }
+    false
 }
 
 /// Everything that moves in the guests of one, each before what is in it.
 priv fn File.take_turns(mut f: File, mut n: Nest, guest: u64) {
     for k in n.guests[guest].kids.at..n.guests[guest].kids.at + n.guests[guest].kids.len {
         let (k, x) = (k.to_u64(), f.boards[n.guests[k].board])
-        let c = f.nodes[n.guests[k].host].first
+        let host = n.guests[k].host
+        let c = f.nodes[host].first
+        // One that a value has chosen plays its first machine, and not what was meant for the one before it.
+        if f.swapped.contains(host) {
+            c = NONE
+            if x.machines.len > 0 {
+                // One of a list plays the one that it begins with.
+                let own = if f.nodes[host].type == 559 && x.start < x.machines.len { x.start } else { 0 }
+                n.of.insert(host, n.players.len())
+                n.turns.push(Turn { guest: k, node: host, which: n.players.len().to_u32() })
+                n.players.push(Player { guest: k, machine: x.machines.at + own, node: host, inputs: 0 })
+            }
+        }
         while c != NONE {
             let (me, q) = (c, f.nodes[c])
             c = q.next
@@ -157,6 +307,7 @@ priv fn File.choose(mut f: File, binds: Span) {
         if q == NONE || !(f.facts[q].type is 599 | 587) || f.refs[b.ref].conv != NONE { continue }
         f.vals[n.vals + if n.class == .Inner { WHICH } else { ASSET }] = f.facts[q].value
         f.settled.push(q)
+        if n.class == .Inner { let _ = f.swapped.insert(b.node) }
     }
 }
 
@@ -215,6 +366,9 @@ priv fn File.anim_of(mut f: File, mut n: Nest, guest: u64, i: u32) -> u32 {
     me
 }
 
+/// Whether it is the one that [[File.unfold]] gives to a picture. Nobody shall hear of that.
+priv fn File.is_still(f: File, anim: u32) -> bool { f.anims[anim].name.len == 0 && f.anims[anim].tracks.len == 0 }
+
 /// A machine with all that goes on in the artboards inside. `machine`: of the outermost, or `NONE` for its first animation alone.
 priv fn File.joined(mut f: File, mut n: Nest, machine: u32) -> Machine {
     let none = Span { at: 0, len: 0 }
@@ -249,7 +403,7 @@ priv fn File.joined(mut f: File, mut n: Nest, machine: u32) -> Machine {
     // Rows of one kind are next to each other in the end, but belong to different artboards.
     let layers: Vec<(Span, u32)> = []
     let heard: Vec<Listener> = []
-    if machine != NONE { f.moved(mut n, 0, old, 0, NONE, mut layers, mut heard) } else if !n.guests[0].anims.is_empty() { layers.push((f.single(n.guests[0].anims[0]), NONE)) }
+    if machine != NONE { f.moved(mut n, 0, old, 0, NONE, mut layers, mut heard) } else if !n.guests[0].anims.is_empty() && !f.is_still(n.guests[0].anims[0]) { layers.push((f.single(n.guests[0].anims[0]), NONE)) }
     crews.push(Crew { layers: Span { at: 0, len: layers.len().to_u32() }, inputs: Span { at: 0, len: old.inputs.len }, listeners: Span { at: 0, len: heard.len().to_u32() }, slide: 0 })
     for turn in n.turns.clone() {
         let (a, b) = (layers.len().to_u32(), heard.len().to_u32())
@@ -260,7 +414,7 @@ priv fn File.joined(mut f: File, mut n: Nest, machine: u32) -> Machine {
             let anim = f.anim_of(mut n, turn.guest, f.vals[f.nodes[turn.node].vals + WHICH_CLIP])
             layers.push((f.single(anim), turn.node))
         }
-        if class == .InnerMachine {
+        if class is .InnerMachine | .Inner {
             let q = n.players[turn.which]
             let m = f.machines[q.machine]
             f.moved(mut n, q.guest, m, q.inputs, q.node, mut layers, mut heard)
@@ -317,7 +471,7 @@ priv fn File.moved(mut f: File, mut n: Nest, guest: u64, m: Machine, inputs: u32
             for q in y.links.at..y.links.at + y.links.len {
                 let z = f.links[q]
                 let asks = Span { at: f.asks.len().to_u32(), len: 0 }
-                if n.takes(z.asks.len) { for c in z.asks.at..z.asks.at + z.asks.len { let w = f.asks[c]; let input = f.input_for(mut n, guest, w.input, inputs, m.inputs.len); f.asks.push(Ask { input, ..w }); asks.len += 1 } }
+                if n.takes(z.asks.len) { for c in z.asks.at..z.asks.at + z.asks.len { let w = f.asks[c]; let input = f.input_for(mut n, guest, w.input, inputs, m.inputs.len); let to = if w.to == NONE { NONE } else { f.input_for(mut n, guest, w.to, inputs, m.inputs.len) }; f.asks.push(Ask { input, to, ..w }); asks.len += 1 } }
                 copies.push(Link { to: if z.to == NONE { NONE } else { z.to - old.at + at }, asks, acts: f.acts_for(mut n, guest, z.acts, by, x.nodes.len, m, inputs), ..z })
             }
             let links = Span { at: f.links.len().to_u32(), len: y.links.len }

@@ -1,6 +1,6 @@
 # Rive files
 
-Bloddie also plays `.riv` files, the format of the [Rive](https://rive.app) editor. It can't play all of them yet: about two in three work today. The build tells you if yours does.
+Bloddie also plays `.riv` files, the format of the [Rive](https://rive.app) editor. It can't play all of them yet: about 7 in 10 work today. The build tells you if yours does.
 
 ## With a plugin
 
@@ -72,7 +72,7 @@ For a model inside of another one, write both names: `card/price`.
 
 - You need a state machine in the file. Without one, its values stay as they are.
 - You get an event when a number, a flag or a trigger changes, but none for colors and choices.
-- You can't set a value that a text shows. The file only has the letters that it uses itself.
+- You can't set a value that a text shows, not even a number. The file only has the letters that it uses itself.
 
 Visitors who ask for less motion only see the still. Nothing else is downloaded until your script uses the player. Listening to an event of the state machine counts as using it.
 
@@ -81,18 +81,24 @@ Visitors who ask for less motion only see the still. Nothing else is downloaded 
 - Shapes, strokes, gradients, dashes, trimmed paths and clipping.
 - Soft edges ("feather"). They look as in Rive's WebGL2 player. Rive's canvas players leave them out.
 - Images in the file, also on meshes that bend them. A plugin makes them smaller, as it does for Lottie files.
-- Bones, constraints and draw order.
+- Bones, constraints, joysticks and draw order.
+- Layouts, also when an animation or a value changes them. They follow the size of the artboard, not that of the page.
+- Files without an animation, as a picture.
 - State machines with inputs, blend states, listeners and events.
-- Text in the fonts of the file, also when an animation, a click or a value changes it.
+- Text in the fonts of the file, also when an animation, a click or a value changes it. A text can show a number, too, if it has 64 values at most.
 - Data binding with numbers, flags, triggers, colors and choices.
+- Lists that always have the same things in them.
 - Artboards inside of the first one, with their own animations and state machines. Your script can't set their inputs or hear their events.
 
 ## What doesn't play yet
 
 - Images and fonts that are not in the file, and animations that change which image is shown.
-- Text that your script sets, numbers shown as text, and text along a path or in scripts whose letters join, such as Arabic.
-- Lists in data binding.
-- Layouts, joysticks and sounds.
+- Text that your script sets, and text along a path or in scripts whose letters join, such as Arabic.
+- Counters and other numbers in a text that can become anything.
+- Lists that grow or shrink.
+- Layouts that glide from one size to the next, grids, scrolling, and layouts from right to left.
+- Values that slowly follow another one.
+- Sounds.
 - Artboards other than the first one.
 
 ## What won't play

@@ -23,6 +23,9 @@ pub fn Builder.new(keep: bool) -> Builder {
 
 pub fn Builder.finish(move b: Builder) -> Program { b.p }
 
+/// What comes next may find other numbers in the same registers, so nothing that was worked out before counts.
+pub fn Builder.forget(mut b: Builder) { b.made.clear() }
+
 /// A register that never changes.
 pub fn Builder.constant(mut b: Builder, bits: u32) -> u32 {
     if b.known.lookup(bits) is .Some(r) { return r }

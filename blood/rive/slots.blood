@@ -20,6 +20,24 @@ pub const BOARD_W: u32 = 9
 pub const BOARD_H: u32 = 10
 pub const BOARD_X: u32 = 11
 pub const BOARD_Y: u32 = 12
+// Which layout a box or an artboard has, and how much it grows. A box has its size where an artboard has.
+pub const STYLED: u32 = 13
+pub const GROWS: u32 = 14
+// Layouts: numbers of 498 to 524 first, then those of 596 to 632, both in the order of the format.
+pub const LAID: u32 = 0
+pub const UNITS_FROM: u32 = 27
+pub const ROUND_LINKED: u32 = 64
+/// The first of four: at the top left, the top right, the bottom left and the bottom right.
+pub const ROUND_BY: u32 = 65
+pub const FILLS_W: u32 = 69
+pub const FILLS_H: u32 = 70
+pub const BASIS_UNIT: u32 = 71
+pub const LAID_AS: u32 = 72
+pub const UNBOUND: u32 = 73
+/// Whether its boxes take their time to get to a new place, how, and how long.
+pub const EASES: u32 = 74
+pub const EASES_HOW: u32 = 75
+pub const EASE_TIME: u32 = 76
 // Paths.
 pub const PATH_FLAGS: u32 = 6
 pub const HOLE: u32 = 7
@@ -41,6 +59,16 @@ pub const IN_TURN: u32 = 2
 pub const IN_LEN: u32 = 3
 pub const OUT_TURN: u32 = 4
 pub const OUT_LEN: u32 = 5
+// Features of fonts.
+pub const FEATURE: u32 = 0
+pub const FEATURE_VALUE: u32 = 1
+/// Where a line is: 0 inside of the edge, 1 on it and 2 outside.
+pub const SIDE: u32 = 6
+// Which artboard a list shows for things of a model.
+pub const WHICH_BOARD: u32 = 0
+pub const FOR_MODEL: u32 = 1
+// What paints share.
+pub const EFFECTS: u32 = 0
 // Clips.
 pub const SOURCE: u32 = 0
 pub const CLIP_RULE: u32 = 1
@@ -75,6 +103,14 @@ pub const PAUSED: u32 = 9
 // Which thing it is shown with: numbers in `File.steps`.
 pub const PATH_AT: u32 = 10
 pub const PATH_LEN: u32 = 11
+// In a layout: a size, its units and what that does; and how one that fills a box is put there.
+pub const GIVEN_W: u32 = 12
+pub const GIVEN_UNIT: u32 = 14
+pub const GIVEN_KIND: u32 = 16
+pub const FIT: u32 = 18
+pub const FIT_X: u32 = 19
+pub const FIT_Y: u32 = 20
+pub const FIT_FAR: u32 = 21
 pub const WHICH_CLIP: u32 = 0
 pub const MUCH: u32 = 1
 /// How fast an animation is, or which part of it is shown.
@@ -83,6 +119,7 @@ pub const PLAYS: u32 = 3
 pub const VALUE: u32 = 1
 // Images, whose origins are where those of paths are.
 pub const ASSET: u32 = 8
+pub const IMAGE_FIT: u32 = 12
 // Where the triangles of a net begin in `File.nets`, and how many corners they have.
 pub const NET_AT: u32 = 0
 pub const NET_LEN: u32 = 1
@@ -159,6 +196,17 @@ pub const HAS_LEAST: u32 = 4
 pub const HAS_MOST: u32 = 5
 // Those that have none of these.
 pub const WAY: u32 = 6
+/// Where in a box, from 0 to 1.
+pub const LANDS: u32 = 8
+
+// Joysticks: where they are if nobody holds them, which animations, the place and size of the field, where its origin is, and what is moved in it.
+pub const STICK_X: u32 = 0
+pub const STICK_ANIMS: u32 = 2
+pub const FIELD_X: u32 = 4
+pub const FIELD_W: u32 = 6
+pub const FIELD_FROM: u32 = 8
+pub const INVERTS: u32 = 10
+pub const HANDLE: u32 = 11
 pub const ORIENTS: u32 = 7
 pub const DISTANCE: u32 = 2
 pub const KEEPS: u32 = 3
@@ -202,6 +250,8 @@ priv fn slot_of(class: Class, key: u32) -> Option<Slot> {
             (.Reach, _) | (.Far, _) => return .None
             (_, 179) => return slot(FROM_SPACE, 0)
             (_, 180) => return slot(TO_SPACE, 0)
+            (.Same, 372) => return slot(LANDS, 0)
+            (.Same, 373) => return slot(LANDS + 1, 0)
             (.Follow, _) | (.Same, _) => return .None
             (_, 188) => return slot(ON_TOP, 0)
             (_, 195) => return slot(LIMIT_SPACE, 0)
@@ -228,6 +278,43 @@ priv fn slot_of(class: Class, key: u32) -> Option<Slot> {
         (.Artboard, 8) => slot(BOARD_H, 0)
         (.Artboard, 11) => slot(BOARD_X, 0)
         (.Artboard, 12) => slot(BOARD_Y, 0)
+        (.Artboard, 494) | (.Box, 494) => slot(STYLED, NONE)
+        (.Artboard, 706) | (.Box, 706) => slot(GROWS, ONE)
+        (.Artboard, 707) | (.Box, 707) => slot(GROWS + 1, ONE)
+        (.Box, 23) => slot(BLEND, 3)
+        (.Box, 129) | (.Front, 129) => slot(DRAW_FLAGS, 0)
+        (.Front, 23) => slot(BLEND, 3)
+        (.Stick, 299) | (.Stick, 300) => slot(STICK_X + key - 299, 0)
+        (.Stick, 301) | (.Stick, 302) => slot(STICK_ANIMS + key - 301, NONE)
+        (.Stick, 303) | (.Stick, 304) => slot(FIELD_X + key - 303, 0)
+        (.Stick, 305) | (.Stick, 306) => slot(FIELD_W + key - 305, 0x42C8_0000)
+        (.Stick, 307) | (.Stick, 308) => slot(FIELD_FROM + key - 307, HALF)
+        (.Stick, 312) => slot(INVERTS, 0)
+        (.Stick, 313) => slot(HANDLE, NONE)
+        (.Box, 196) => slot(CLIPS, 0)
+        (.Box, 7) => slot(BOARD_W, 0)
+        (.Box, 8) => slot(BOARD_H, 0)
+        // Not in any file: boxes count from their corner, as artboards do that say nothing.
+        (.Box, 11) => slot(BOARD_X, 0)
+        (.Box, 12) => slot(BOARD_Y, 0)
+        (.Layout, 597) => slot(UNITS_FROM + 1, 1)
+        (.Layout, 598) => slot(UNITS_FROM + 2, 2)
+        (.Layout, 607) => slot(UNITS_FROM + 11, 1)
+        (.Layout, 608) => slot(UNITS_FROM + 12, 1)
+        (.Layout, 589) => slot(EASES, 0)
+        (.Layout, 590) => slot(EASES_HOW, 0)
+        (.Layout, 592) => slot(EASE_TIME, 0)
+        (.Layout, 639) => slot(ROUND_LINKED, 1)
+        (.Layout, 640) => slot(ROUND_BY, 0)
+        (.Layout, 641) => slot(ROUND_BY + 1, 0)
+        (.Layout, 642) => slot(ROUND_BY + 2, 0)
+        (.Layout, 643) => slot(ROUND_BY + 3, 0)
+        (.Layout, 655) => slot(FILLS_W, 0)
+        (.Layout, 656) => slot(FILLS_H, 0)
+        (.Layout, 705) => slot(BASIS_UNIT, 3)
+        (.Layout, 1059) => slot(LAID_AS, 0)
+        (.Layout, 451) => slot(UNBOUND, 0)
+        (.Layout, _) => if key >= 498 && key <= 524 { slot(LAID + key - 498, 0) } else if key >= 596 && key <= 632 { slot(UNITS_FROM + key - 596, 0) } else { .None }
         (.Text, 23) => slot(BLEND, 3)
         (.Text, 129) => slot(DRAW_FLAGS, 0)
         (.Text, 285) => slot(TEXT_W, 0)
@@ -274,6 +361,9 @@ priv fn slot_of(class: Class, key: u32) -> Option<Slot> {
         (.Picture, 23) => slot(BLEND, 3)
         (.Picture, 129) => slot(DRAW_FLAGS, 0)
         (.Picture, 206) => slot(ASSET, NONE)
+        (.Picture, 974) => slot(IMAGE_FIT, 0)
+        (.Picture, 975) => slot(IMAGE_FIT + 1, 0)
+        (.Picture, 976) => slot(IMAGE_FIT + 2, 0)
         (.Picture, 380) => slot(ORIGIN_X, HALF)
         (.Picture, 381) => slot(ORIGIN_Y, HALF)
         // Not in any file, but `Reader.node` puts the triangles there.
@@ -286,6 +376,16 @@ priv fn slot_of(class: Class, key: u32) -> Option<Slot> {
         (.Inner, 129) => slot(DRAW_FLAGS, 0)
         (.Inner, 197) => slot(WHICH, NONE)
         (.Inner, 895) => slot(PAUSED, 0)
+        (.Inner, 663) => slot(GIVEN_W, 0xBF80_0000)
+        (.Inner, 664) => slot(GIVEN_W + 1, 0xBF80_0000)
+        (.Inner, 665) => slot(GIVEN_UNIT, 1)
+        (.Inner, 666) => slot(GIVEN_UNIT + 1, 1)
+        (.Inner, 667) => slot(GIVEN_KIND, 0)
+        (.Inner, 668) => slot(GIVEN_KIND + 1, 0)
+        (.Inner, 538) => slot(FIT, 0)
+        (.Inner, 644) => slot(FIT_X, 0)
+        (.Inner, 645) => slot(FIT_Y, 0)
+        (.Inner, 1098) => slot(FIT_FAR, 0)
         // `Reader.node` puts the numbers there.
         (.Inner, 582) => slot(PATH_LEN, 0)
         (.Custom, 243) | (.Custom, 245) | (.Custom, 836) | (.Custom, 872) => slot(VALUE, 0)
@@ -330,6 +430,12 @@ priv fn slot_of(class: Class, key: u32) -> Option<Slot> {
         (.Linear, 34) | (.Radial, 34) => slot(TO_X, 0)
         (.Linear, 35) | (.Radial, 35) => slot(TO_Y, 0)
         (.Linear, 46) | (.Radial, 46) => slot(FADE, ONE)
+        (.Feature, 356) => slot(FEATURE, 0)
+        (.Feature, 357) => slot(FEATURE_VALUE, 1)
+        (.Stroke, 470) => slot(SIDE, 1)
+        (.RowRule, 934) => slot(WHICH_BOARD, NONE)
+        (.RowRule, 935) => slot(FOR_MODEL, NONE)
+        (.Shared, 922) => slot(EFFECTS, NONE)
         (.Trim, 114) => slot(START, 0)
         (.Trim, 115) => slot(END, 0)
         (.Trim, 116) => slot(OFFSET, 0)
@@ -403,12 +509,12 @@ priv fn slot_of(class: Class, key: u32) -> Option<Slot> {
 @inline pub fn is_bone(c: Class) -> bool { c is .Bone | .RootBone }
 @inline pub fn is_paint(c: Class) -> bool { c is .Fill | .Stroke }
 /// Whether it has a place that its children share.
-@inline pub fn is_placed(c: Class) -> bool { is_path(c) || c is .Artboard | .Node | .Shape | .Solo | .RootBone | .Bone | .Inner | .Picture | .Text }
+@inline pub fn is_placed(c: Class) -> bool { is_path(c) || c is .Artboard | .Node | .Shape | .Solo | .RootBone | .Bone | .Inner | .Picture | .Text | .Box }
 
 priv fn class_of(type: u32) -> Class {
     match type {
         1 => .Artboard
-        2 | 91 | 38 => .Node
+        2 | 91 | 38 | 559 => .Node
         3 => .Shape
         16 => .Points
         7 => .Rect
@@ -428,6 +534,10 @@ priv fn class_of(type: u32) -> Class {
         17 => .Radial
         19 => .Stop
         47 => .Trim
+        644 => .Shared
+        648 => .RowRule
+        164 => .Feature
+        645 => .Effects
         506 => .DashPath
         533 => .Feather
         507 => .Dash
@@ -450,7 +560,11 @@ priv fn class_of(type: u32) -> Class {
         82 => .Far
         165 => .Follow
         81 => .Reach
-        92 => .Inner
+        92 | 451 | 452 => .Inner
+        409 => .Box
+        513 => .Front
+        148 => .Stick
+        420 => .Layout
         100 => .Picture
         134 => .Text
         137 => .Letters

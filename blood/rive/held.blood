@@ -36,11 +36,11 @@ priv fn target_in(w: Work, f: File, a: Board, c: u32) -> u32 {
 priv fn is_reached(f: File, a: Board, i: u32) -> bool { i == a.nodes.at || f.nodes[i].up != NONE }
 
 /// The nodes of an artboard so that each comes after what it depends on.
-priv fn waiting(mut w: Work, f: File, a: Board) -> Vec<u32> fails { Unfit } {
+priv fn waiting(mut w: Work, f: File, a: Board, only: [u32]) -> Vec<u32> fails { Unfit } {
     let all: Vec<u32> = []
     let any = false
     for k in a.order.at..a.order.at + a.order.len { all.push(f.orders[k]); any = any || is_held(f.nodes[f.orders[k]].class) }
-    if !any { return all }
+    if !any && only.len() == 0 { return all }
     // For the bones of chains, all but the last of each, those last ones.
     let ends: Map<u32, Vec<u32>> = Map.new()
     for i in all {
@@ -60,6 +60,7 @@ priv fn waiting(mut w: Work, f: File, a: Board) -> Vec<u32> fails { Unfit } {
     let state = Vec.filled<u8>(n, 0)
     let out: Vec<u32> = []
     let open: Vec<(u32, bool)> = []
+    if only.len() > 0 { all.clear(); for i in only { all.push(i) } }
     for first in all {
         open.push((first, false))
         while !open.is_empty() {
@@ -170,6 +171,13 @@ priv fn flag(w: Work, f: File, c: u32, slot: u32) -> u32 fails { Unfit } {
     x
 }
 
+/// One of two numbers, by a switch of a constraint that an animation may change.
+priv fn either(mut w: Work, f: File, c: u32, slot: u32, yes: u32, no: u32) -> u32 {
+    if fixed(w, f, c, slot) is .Some(x) { return if x != 0 { yes } else { no } }
+    let on = reg(mut w, f, c, slot)
+    w.b.pick(on, yes, no)
+}
+
 /// Its own place, before anything holds it.
 priv fn own_place(mut w: Work, f: File, i: u32) -> (u32, u32) {
     let n = f.nodes[i]
@@ -200,6 +208,51 @@ priv fn hold(mut w: Work, f: File, a: Board, i: u32) fails { Unfit } {
             .Follow => follow(mut w, f, i, me, t, part)?
             _ => { reach(mut w, f, me, t, part)?; w.mats[at] }
         }
+    }
+}
+
+/// Joysticks: each shows an animation or two at a part of their length, by where a handle is in its field. That comes before everything takes its place,
+/// so only what the handle needs is worked out for it.
+priv fn steer(mut w: Work, f: File, a: Board, anims: Vec<u32>) fails { Unfit } {
+    for (s, x, y) in f.sticks {
+        let (up, handle) = (f.nodes[s].up, set_in(w, f, s, HANDLE))
+        let part = [w.zero; 2]
+        if handle < a.nodes.len && up != NONE {
+            handle += a.nodes.at
+            if !is_placed(f.nodes[handle].class) { fail Unfit { reason: UNFIT } }
+            places(mut w, f, a, [up, handle])?
+            let (left, high) = (reg(mut w, f, s, FIELD_X), reg(mut w, f, s, FIELD_X + 1))
+            let back = w.b.back(w.b.place(w.mats[up - w.first], left, high, w.zero, w.one, w.one))
+            let m = w.mats[handle - w.first]
+            let (px, py) = w.b.send(back, m + 4, m + 5)
+            let at = [px, py]
+            for k in 0..2u32 {
+                let (size, from) = (reg(mut w, f, s, FIELD_W + k), reg(mut w, f, s, FIELD_FROM + k))
+                let off = w.mul(size, from)
+                let some = w.add(at[k], off)
+                part[k] = w.div(some, size)
+            }
+        } else {
+            let half = w.b.number(0.5)
+            for k in 0..2u32 { let some = w.add(reg(mut w, f, s, STICK_X + k), w.one); part[k] = w.mul(some, half) }
+        }
+        let turned = set_in(w, f, s, INVERTS)
+        for k in 0..2u64 {
+            let anim = [x, y][k]
+            if anim == NONE { continue }
+            let to = if turned >> k.to_u32() & 1 != 0 { w.sub(w.one, part[k]) } else { part[k] }
+            w.b.draw(prog.STEER, [to, w.one, w.clips.lookup(anim) ?? anims.len().to_u32()])
+        }
+        // What shows an animation in another artboard at a time that this has set.
+        for (node, anim) in f.slides {
+            w.spend(1)?
+            let slot = f.nodes[node].vals + RATE
+            let mine = false
+            for by in [x, y] { if by != NONE { let q = f.anims[by].tracks; w.spend(q.len.to_u64())?; for t in q.at..q.at + q.len { let z = f.tracks[t]; mine = mine || z.node == node && z.slot != NONE && f.nodes[node].vals + z.slot == slot } } }
+            if mine { slide(mut w, f, prog.STEER, node, anim, anims) }
+        }
+        w.b.forget()
+        w.paths.clear()
     }
 }
 
@@ -357,7 +410,15 @@ priv fn far(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 fail
 
 /// All of what the target has.
 priv fn like(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 fails { Unfit } {
-    let to = seen_there(mut w, f, i, c, t, w.mats[t - w.first])?
+    let at = w.mats[t - w.first]
+    // Only a box and a text have an extent for it.
+    if f.nodes[t].class is .Box | .Text && (fixed(w, f, c, LANDS) != .Some(0) || fixed(w, f, c, LANDS + 1) != .Some(0)) {
+        if f.nodes[t].class == .Text { fail Unfit { reason: "a constraint follows a part of a text, which Bloddie can't play yet" } }
+        let by = [w.zero; 2]
+        for k in 0..2u32 { let (x, size) = (reg(mut w, f, c, LANDS + k), reg(mut w, f, t, BOARD_W + k)); by[k] = w.mul(x, size) }
+        at = w.b.place(at, by[0], by[1], w.zero, w.one, w.one)
+    }
+    let to = seen_there(mut w, f, i, c, t, at)?
     if w.b.is_fixed(part) && w.b.first(part) == 1.0 { return to }
     let (x, y) = (w.b.split(w.mats[i - w.first]), w.b.split(to))
     let all = [x; 6]
@@ -369,7 +430,7 @@ priv fn like(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 fai
 
 /// A place along a path, and which way that goes there.
 priv fn follow(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 fails { Unfit } {
-    let turns = flag(w, f, c, ORIENTS)? != 0
+    let turns = fixed(w, f, c, ORIENTS) != .Some(0)
     let to = w.mats[t - w.first]
     if is_path(f.nodes[t].class) || f.nodes[t].class == .Shape {
         if turns && !w.b.is_fixed(w.there[t - w.first]) { fail Unfit { reason: "a shape follows a path that is shown and hidden" } }
@@ -385,7 +446,8 @@ priv fn follow(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 f
             let goes = w.b.math(prog.ATAN2, at + 1, at)
             let way = w.between(own, goes)
             let some = w.mul(way, part)
-            angle = w.add(own, some)
+            let turned = w.add(own, some)
+            angle = either(mut w, f, c, ORIENTS, turned, w.zero)
         }
         let (x, y) = (at + 4, at + 5)
         if flag(w, f, c, ON_TOP)? != 0 { let (ox, oy) = own_place(mut w, f, i); x = w.add(x, ox); y = w.add(y, oy) }
@@ -393,7 +455,7 @@ priv fn follow(mut w: Work, f: File, i: u32, c: u32, t: u32, part: u32) -> u32 f
     }
     to = seen_there(mut w, f, i, c, t, to)?
     let was = w.b.split(w.mats[i - w.first])
-    let angle = if turns { w.b.split(to) + PART_TURN } else { was + PART_TURN }
+    let angle = if turns { let turned = w.b.split(to) + PART_TURN; either(mut w, f, c, ORIENTS, turned, was + PART_TURN) } else { was + PART_TURN }
     let (x, y) = (w.mix(was, to + 4, part), w.mix(was + 1, to + 5, part))
     w.b.join([x, y, angle, was + PART_W, was + PART_H, was + PART_SKEW])
 }
@@ -425,7 +487,6 @@ priv fn reach(mut w: Work, f: File, c: u32, t: u32, part: u32) fails { Unfit } {
     if all.is_empty() { return }
     let to = w.mats[t - w.first]
     let last = all.len() - 1
-    let other = flag(w, f, c, OTHER_WAY)? != 0
     let pi = w.b.number(std.f32.PI)
     if last == 0 {
         let (x, y) = w.point(all[0].back, to)
@@ -435,14 +496,14 @@ priv fn reach(mut w: Work, f: File, c: u32, t: u32, part: u32) fails { Unfit } {
         w.bend(f, all[0], all[0].angle)
     }
     for i in 0..last {
-        let way = all[i].back
+        let there = all[i].back
         let next = w.mats[all[i + 1].node - w.first]
         let end = all[last].node
-        let (ax, ay) = w.point(way, w.mats[all[i].node - w.first])
-        let (cx, cy) = w.point(way, next)
+        let (ax, ay) = w.point(there, w.mats[all[i].node - w.first])
+        let (cx, cy) = w.point(there, next)
         let (ex, ey) = w.end_of(f, end)
-        let (bx, by) = w.b.send(way, ex, ey)
-        let (tx, ty) = w.point(way, to)
+        let (bx, by) = w.b.send(there, ex, ey)
+        let (tx, ty) = w.point(there, to)
         let (ux, uy, vx, vy, gx, gy) = (w.sub(bx, cx), w.sub(by, cy), w.sub(cx, ax), w.sub(cy, ay), w.sub(tx, ax), w.sub(ty, ay))
         let (a, b, g) = (w.len_of(ux, uy), w.len_of(vx, vy), w.len_of(gx, gy))
         let (aa, bb, gg) = (w.mul(a, a), w.mul(b, b), w.mul(g, g))
@@ -450,8 +511,17 @@ priv fn reach(mut w: Work, f: File, c: u32, t: u32, part: u32) fails { Unfit } {
         let near = w.corner(bb, gg, aa, b, g)
         let far = w.corner(aa, bb, gg, a, b)
         let goes = w.b.math(prog.ATAN2, gy, gx)
-        all[i].angle = if other { w.sub(goes, near) } else { w.add(near, goes) }
-        let bent = if other { w.sub(pi, far) } else { w.sub(far, pi) }
+        // Which way it bends. An animation can change that, and then both are there.
+        let way = fixed(w, f, c, OTHER_WAY)
+        let (angle, bent) = (w.zero, w.zero)
+        if way != .Some(0) { angle = w.sub(goes, near); bent = w.sub(pi, far) }
+        if way == .Some(0) { angle = w.add(near, goes); bent = w.sub(far, pi) }
+        if way is .None {
+            let (up, down, on) = (w.add(near, goes), w.sub(far, pi), reg(mut w, f, c, OTHER_WAY))
+            angle = w.b.pick(on, angle, up)
+            bent = w.b.pick(on, bent, down)
+        }
+        all[i].angle = angle
         if i + 1 < last {
             // The end is not that of the next bone, but in another direction from it.
             let back = all[i + 2].back

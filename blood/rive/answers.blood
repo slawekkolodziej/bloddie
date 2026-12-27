@@ -114,7 +114,7 @@ priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut
     t.events = k.events.len().to_u32()
     for (clip, at, input) in fires { t.add(states.CALLS, [clip, at, t.events + input]) }
     gates(mut w, f, m)
-    let gifts = gifts(mut w, f, mut t)?
+    let gifts: Vec<Vec<u8>> = if w.gifts.is_empty() && w.backwards.is_empty() { [] } else { gifts(mut w, f, mut t)? }
     if m.crew.len > 1 { for i in m.crew.at..m.crew.at + m.crew.len { let c = f.crews[i]; t.add(states.GROUPS, [c.layers.at, c.layers.len, c.inputs.at, c.inputs.len, c.listeners.at, c.listeners.len, c.slide]) } }
     fits(t)?
     w.spend(k.events.len() * f.tags.len())?
@@ -183,7 +183,7 @@ priv fn layer(f: File, a: Board, m: Machine, all: Span, anims: Vec<u32>, mut k: 
                 if z.kind != 0 { if !about_data(mut w, f, z, mut t)? { never = true }; continue }
                 // One about an input that is not there always holds.
                 if z.input >= m.inputs.len { continue }
-                t.add_ask(states.Ask { input: z.input, how: how_of(z.op), value: z.value })
+                t.add_ask(states.Ask { input: z.input, how: how_of(z.op), value: z.value, both: false })
             }
             if never { continue }
             let asks = prog.Span { at: asks, len: t.count(states.ASKS) - asks }
@@ -209,21 +209,34 @@ priv fn blended(mut w: Work, f: File, m: Machine, x: u32) -> u32 fails { Unfit }
 }
 
 /// Writes a condition about data. Answers `false` for one that never holds.
+@inline(never)
 priv fn about_data(mut w: Work, f: File, z: Ask, mut t: states.Table) -> bool fails { Unfit } {
     if z.kind == 1 || z.op == NEVER { return false }
     let not = false
     let input = w.input(f, z.input, mut not)?
     let how = how_of(z.op)
+    if z.to != NONE {
+        let other = false
+        let to = w.input(f, z.to, mut other)?
+        if to != NONE && input != NONE {
+            if not != other { how = match how { .Same => .Other, .Other => .Same, _ => fail Unfit { reason: UNFIT } } }
+            if z.kind == 474 && f.list_of(f.fact_of(z.input - REF)) != f.list_of(f.fact_of(z.to - REF)) { fail Unfit { reason: UNFIT } }
+            t.add_ask(states.Ask { input, how, value: to.to_f32(), both: true })
+            return true
+        }
+        if to != input { fail Unfit { reason: UNFIT } }
+    }
     if input == NONE {
         let (x, y) = (z.other, z.value)
         return match how { .Same => x == y, .Other => x != y, .UpTo => x <= y, .From => x >= y, .Below => x < y, .Above => x > y, .Fired => false }
     }
     let value = if z.kind == 474 { f32.from_bits(f.told(.Choice, z.value.to_u32(), f.list_of(f.fact_of(z.input - REF)))) } else if not { 1.0 - z.value } else { z.value }
-    t.add_ask(states.Ask { input, how, value })
+    t.add_ask(states.Ask { input, how, value, both: false })
     true
 }
 
 /// What sets a value: to one that the file has, or to another value.
+@inline(never)
 priv fn change(mut w: Work, f: File, x: Act) -> Option<(states.Do, u32, f32)> fails { Unfit } {
     let (not, other) = (false, false)
     let to = f.fact_of(x.what - REF)
@@ -292,6 +305,8 @@ priv fn touched(mut w: Work, f: File, a: Board, m: Machine, mut t: states.Table)
         } else if root {
             let (wide, high) = (reg(mut w, f, s, BOARD_W), reg(mut w, f, s, BOARD_H))
             words = [1, frame(mut w, f, s, wide, high), seat_of(w, s), w.there[s - w.first]]
+        } else if f.nodes[s].class == .Box {
+            words = [1, box_edge(mut w, f, s), whole(mut w, s), w.there[s - w.first]]
         } else if f.nodes[s].class == .Picture {
             within_image(mut w, f, s, mut words)?
         } else {
@@ -305,13 +320,17 @@ priv fn touched(mut w: Work, f: File, a: Board, m: Machine, mut t: states.Table)
         w.b.draw(prog.TOUCH, words)
     }
 }
+priv fn box_edge(mut w: Work, f: File, s: u32) -> u32 { let (wide, high) = (reg(mut w, f, s, BOARD_W), reg(mut w, f, s, BOARD_H)); box(mut w, w.zero, w.zero, wide, high, [w.zero, w.zero, w.zero, w.zero]) }
 /// From the front to the back. What is hidden is there, but not the artboards in it.
 priv fn targets_in(mut w: Work, f: File, a: Board, level: u64, mut out: Vec<u32>) fails { Unfit } {
     let l = w.levels[level]
     out.push(l.root)
     let order = painted(mut w, f, a, l)?
     order.reverse()
-    for s in order {
+    let seen: Set<u32> = Set.new()
+    for (s, _) in order {
+        // Where it can be on top of most.
+        if !seen.insert(s) { continue }
         if f.nodes[s].class != .Inner { out.push(s); continue }
         if set_in(w, f, s, DRAW_FLAGS) & 1 != 0 { continue }
         for k in 1..w.levels.len() { if w.levels[k].host == s { targets_in(mut w, f, a, k, mut out)? } }
@@ -328,9 +347,11 @@ priv fn gates(mut w: Work, f: File, m: Machine) {
         let alone = f.nodes[node].class == .InnerClip
         let (pace, much) = if alone { (reg(mut w, f, node, RATE), reg(mut w, f, node, MUCH)) } else { (w.one, w.one) }
         let words: Vec<u32> = [k, if alone { 1 } else { 0 }, pace, much]
-        if alone { only_at(mut w, f, node, PLAYS, 1, mut words) }
+        // One that does not play still shows, as much as it is told to, so that comes first.
+        if alone { words.push(reg(mut w, f, node, PLAYS)); words.push(w.b.constant(1)) }
+        let least = if alone && fixed(w, f, node, PLAYS) == .Some(1) { 6u64 } else { 4 }
         while_there(mut w, f, node, mut words)
-        if words.len() > 4 || pace != w.one || much != w.one { w.b.draw(prog.WHILE, words) }
+        if words.len() > least || pace != w.one || much != w.one { w.b.draw(prog.WHILE, words) }
     }
     if m.crew.len < 2 { return }
     let own = f.own(m).inputs.len
@@ -338,7 +359,7 @@ priv fn gates(mut w: Work, f: File, m: Machine) {
 }
 /// Asks for all that has to be so for what is in an artboard to go on.
 priv fn while_there(mut w: Work, f: File, node: u32, mut words: Vec<u32>) {
-    let i = f.nodes[node].up
+    let i = if f.nodes[node].class == .Inner { node } else { f.nodes[node].up }
     while i != NONE {
         let n = f.nodes[i]
         if n.class == .Inner { only_at(mut w, f, i, PAUSED, 0, mut words) }
@@ -362,8 +383,8 @@ priv fn only_at(mut w: Work, f: File, node: u32, slot: u32, x: u32, mut words: V
 /// A shape is one thing: what is in it has no listeners of its own, and neither do shapes in it.
 priv fn within_shape(f: File, s: u32, target: u32) -> bool {
     let i = s
-    while i != target && i != NONE { i = f.nodes[i].up; if i != target && i != NONE && f.nodes[i].class is .Shape | .Picture | .Artboard { return false } }
-    !(f.nodes[target].class is .Shape | .Picture) || s == target
+    while i != target && i != NONE { i = f.nodes[i].up; if i != target && i != NONE && f.nodes[i].class is .Shape | .Picture | .Artboard | .Box { return false } }
+    !(f.nodes[target].class is .Shape | .Picture | .Box) || s == target
 }
 
 /// All names as JSON, for the page. It hears nothing of what is in the artboards inside.

@@ -181,3 +181,14 @@ test "a click finds what is inside, where it is shown" {
         assert s.at() == [now]
     }
 }
+
+test "of a picture around a machine nobody hears" {
+    let m = started()
+    m.add(92, [(5, 0), (197, 1)], [], [])
+    m.add(95, [(5, 1), (198, 0)], [], [])
+    m.door()
+    let s = show(m)
+    s.go(0.02)
+    // What has no name is not told.
+    assert s.at() == [20.0] && s.names().contains("\"states\":[],")
+}

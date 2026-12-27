@@ -24,7 +24,9 @@ priv fn units_of(mut w: Work, f: File, a: Board, l: Laid, r: u32) -> Units fails
             let len = 0u32
             if f.nodes[i].class == .Run {
                 let .Some(says) = fixed(w, f, i, SAYS) else { fail Unfit { reason: TOO_FREE } }
-                if f.words.lookup(says) is .Some(x) { w.spend(x.len.to_u64())?; for k in x.at..x.at + x.len { if f.letters[k] & 0xC0 != 0x80 { len += 1 } } }
+                let text = w.said_as(f, says)
+                w.spend(text.len())?
+                for c in text { if c & 0xC0 != 0x80 { len += 1 } }
             }
             if i == a.nodes.at + run { u.end = std.num.min(start + len, n); break }
             start += len

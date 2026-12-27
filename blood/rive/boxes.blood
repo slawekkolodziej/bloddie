@@ -1,0 +1,376 @@
+/// Layouts. The build works out where every box is, once, and writes that into the nodes, so what comes after this has only things in places. That needs
+/// boxes that stay as they are: a file whose boxes change while it plays says so in `File.odd`, and `flows.blood` goes on from there.
+namespace rive
+
+priv const RESTLESS: str = "it has layouts that change while it plays, which Bloddie can't play yet"
+priv const STRANGE: str = "it has a kind of layout that Bloddie can't play yet"
+
+/// What `solve` works with, and what else has to be known about where things are.
+priv struct Plan { b: Boxes, host_of: Map<u32, u32>, root_of: Map<u32, u32>, dead: Set<u32>, whole: Set<u32>, boxes: Vec<u32> }
+priv fn no_plan(f: File) -> Plan {
+    let p = Plan { b: Boxes { all: [], nodes: [] }, host_of: Map.new(), root_of: Map.new(), dead: Set.new(), whole: Set.new(), boxes: [] }
+    for l in f.levels { if l.host != NONE { p.host_of.insert(l.root, l.host); p.root_of.insert(l.host, l.root) } }
+    p
+}
+
+/// Whether an artboard needs any of this.
+priv fn has_boxes(f: File, a: Board) -> bool {
+    for i in a.nodes.at..a.nodes.at + a.nodes.len { let n = f.nodes[i]; if n.class == .Box || n.type is 451 | 452 || is_row(f, i) { return true } }
+    false
+}
+
+/// Works out all layouts of the artboard that `unfold` has made.
+@inline(never)
+pub fn File.arrange(mut f: File, board: u32) {
+    let a = f.boards[board]
+    let raw = f.vals.clone()
+    match move try arranged(mut f, a) {
+        .Ok(_) => {}
+        .Err(Unfit { reason }) => {
+            f.odd = reason
+            f.vals = move raw
+            f.fits.clear()
+            f.gone.clear()
+        }
+    }
+}
+
+priv fn arranged(mut f: File, a: Board) fails { Unfit } {
+    let w = Work.new(f, a, f.levels.clone(), NONE, false)
+    changing(mut w, f, a)?
+    let p = no_plan(f)
+    solved(mut w, mut f, a, mut p)?
+    // What a layout decides, no animation can change.
+    for t in 0..f.tracks.len() {
+        let x = f.tracks[t]
+        if x.node == NONE || x.slot == NONE || x.node < a.nodes.at { continue }
+        if p.dead.contains(f.nodes[x.node].vals + x.slot) { f.tracks[t].slot = NONE }
+    }
+}
+
+priv fn solved(mut w: Work, mut f: File, a: Board, mut p: Plan) fails { Unfit } {
+    let known: Set<u32> = Set.new()
+    for l in f.levels.clone() {
+        if known.contains(l.root) { continue }
+        if l.host != NONE && f.nodes[l.host].type == 451 { seated(mut w, mut f, a, mut p, l)? }
+        if layout_of(f, a, l.root) == NONE {
+            // Boxes in an artboard that says nothing of its layout.
+            if !provided(mut w, f, a, l.root)?.is_empty() { fail Unfit { reason: STRANGE } }
+            continue
+        }
+        gathered(mut w, f, a, mut p, l.root)?
+        let s = layout_of(f, a, l.root)
+        let room = [num_in(mut w, f, l.root, BOARD_W)?, num_in(mut w, f, l.root, BOARD_H)?]
+        if set(f, s, UNITS_FROM + 10) != 0 { room = [std.f32.NAN; 2] }
+        solve_all(mut p.b, mut w, f, a, 0, room)?
+        let lost = Vec.filled<bool>(p.b.all.len(), false)
+        for j in 0..p.b.all.len() {
+            let _ = known.insert(p.b.nodes[j])
+            if w.lax && (p.b.all[j].hidden || lost[j]) {
+                // How large something is that nobody sees does not matter.
+                for k in p.b.all[j].kids { lost[k] = true }
+                if j > 0 { let me = p.host_of.lookup(p.b.nodes[j]) ?? p.b.nodes[j]; p.boxes.push(me); if p.b.all[j].hidden { let _ = f.gone.insert(me) }; continue }
+            }
+            placed(mut w, mut f, a, mut p, j)?
+        }
+    }
+}
+
+/// Which numbers something changes: `Work.driven` has their places.
+priv fn changing(mut w: Work, f: File, a: Board) fails { Unfit } {
+    for x in f.tracks {
+        w.spend(1)?
+        if x.node == NONE || x.slot == NONE || x.node < a.nodes.at || x.node >= a.nodes.at + a.nodes.len { continue }
+        let at = f.nodes[x.node].vals + x.slot
+        w.spend(x.keys.len.to_u64())?
+        for k in x.keys.at..x.keys.at + x.keys.len { if f.keys[k].value != f.vals[at] { let _ = w.driven.insert(at); break } }
+    }
+    for i in a.binds.at..a.binds.at + a.binds.len {
+        let b = f.binds[i]
+        if slot_of(f.nodes[b.node].class, b.key) is .Some(s) { let _ = w.driven.insert(f.nodes[b.node].vals + s.at) }
+    }
+}
+
+priv fn set(f: File, node: u32, slot: u32) -> u32 { f.vals[f.nodes[node].vals + slot] }
+priv fn num(f: File, node: u32, slot: u32) -> f32 { let x = f32.from_bits(set(f, node, slot)); if x.is_finite() { x } else { 0.0 } }
+priv fn set_still(mut w: Work, f: File, node: u32, slot: u32) -> u32 fails { Unfit } { w.touch(f, node, slot, true)?; set(f, node, slot) }
+/// Notes that a layout depends on something that changes, or gives up.
+priv fn Work.touch(mut w: Work, f: File, node: u32, slot: u32, whole: bool) fails { Unfit } {
+    let at = f.nodes[node].vals + slot
+    if !w.driven.contains(at) { return }
+    if !w.lax { fail Unfit { reason: RESTLESS } }
+    if w.known.insert(at) { w.touched.push((at, whole)) }
+}
+priv fn num_in(mut w: Work, f: File, node: u32, slot: u32) -> f32 fails { Unfit } { w.touch(f, node, slot, false)?; num(f, node, slot) }
+
+/// The layout of a box or an artboard.
+priv fn layout_of(f: File, a: Board, node: u32) -> u32 {
+    let s = set(f, node, STYLED)
+    if s < a.nodes.len && f.nodes[a.nodes.at + s].class == .Layout { a.nodes.at + s } else { NONE }
+}
+
+/// Finds all boxes that are laid out together, from an artboard on.
+priv fn gathered(mut w: Work, f: File, a: Board, mut p: Plan, root: u32) fails { Unfit } {
+    p.b = Boxes { all: [boxed(mut w, f, a, p, root, NONE, true)?], nodes: [root] }
+    let j: u64 = 0
+    while j < p.b.nodes.len() {
+        let me = p.b.nodes[j]
+        let down = p.b.all[j].down
+        for k in provided(mut w, f, a, me)? {
+            let node = if f.nodes[k].class == .Inner { p.root_of.lookup(k) ?? NONE } else { k }
+            if node == NONE { continue }
+            p.b.all[j].kids.push(p.b.nodes.len().to_u32())
+            p.b.nodes.push(node)
+            p.b.all.push(boxed(mut w, f, a, p, node, k, !down)?)
+        }
+        if p.b.nodes.len() > 1 << 16 { fail Unfit { reason: TOO_LARGE } }
+        let s = layout_of(f, a, me)
+        let leaf = p.b.all[j].kids.is_empty()
+        p.b.all[j].leaf = leaf && set_still(mut w, f, s, UNITS_FROM + 10)? != 0
+        // Older files say of a box that is as large as what is in it that its size is fixed, but in no unit.
+        if p.b.all[j].leaf && f.nodes[me].class == .Box && !p.b.all[j].away && set(f, s, FILLS_W) == 0 && set(f, s, FILLS_H) == 0 { for n in 0..2u32 { if !(set(f, s, UNITS_FROM + 11 + n) is 1 | 2) { p.b.all[j].size[n] = Len { x: 0.0, unit: .Auto } } } }
+        j += 1
+    }
+}
+
+/// One of a list in a layout: a box like any other.
+pub fn is_row(f: File, i: u32) -> bool {
+    let n = f.nodes[i]
+    n.type == 559 && n.class == .Inner && f.nodes[f.nodes[n.up].up].class is .Box | .Artboard
+}
+
+/// An artboard that is a box where it is shown.
+priv fn is_guest(n: Node) -> bool { n.type == 452 || n.type == 559 && n.class == .Inner }
+
+/// The boxes right in one, through groups and what shows one of several things.
+priv fn provided(mut w: Work, f: File, a: Board, node: u32) -> Vec<u32> fails { Unfit } {
+    let out: Vec<u32> = []
+    let left: Vec<u32> = [f.nodes[node].first]
+    while !left.is_empty() {
+        let i = left.pop() ?? NONE
+        if i == NONE { continue }
+        w.spend(1)?
+        let n = f.nodes[i]
+        left.push(n.next)
+        if n.up != NONE && f.nodes[n.up].class == .Solo && n.up != node {
+            if n.class == .Box || is_guest(n) { let _ = set_still(mut w, f, n.up, ACTIVE)? }
+            if set(f, n.up, ACTIVE) != i - a.nodes.at { continue }
+        }
+        if n.class == .Box || is_guest(n) { out.push(i) } else if n.type == 2 || n.type == 559 && n.up == node || n.class == .Solo { left.push(n.first) }
+    }
+    out
+}
+
+/// A box as `solve` wants it. `host`: what shows it if it is an artboard. `across`: whether it is in a row.
+priv fn boxed(mut w: Work, f: File, a: Board, p: Plan, node: u32, host: u32, across: bool) -> Flex fails { Unfit } {
+    let s = layout_of(f, a, node)
+    if s == NONE { fail Unfit { reason: STRANGE } }
+    if w.lax && set(f, s, EASES) != 0 && set(f, s, EASES_HOW) != 0 && (num(f, s, EASE_TIME) > 0.0 || w.driven.contains(f.nodes[s].vals + EASE_TIME)) { fail Unfit { reason: "it has layouts that take their time to change, which Bloddie can't play yet" } }
+    let q = Flex.new()
+    let shown = host != NONE && f.nodes[host].class == .Inner
+    let way = set_still(mut w, f, s, UNITS_FROM + 2)?
+    let wrap = set_still(mut w, f, s, UNITS_FROM + 8)?
+    if way is 1 | 3 || way > 3 || wrap > 1 || set_still(mut w, f, s, UNITS_FROM + 3)? > 1 || set_still(mut w, f, s, UNITS_FROM + 9)? > 1 || num_in(mut w, f, s, LAID + 26)? > 0.0 || set_still(mut w, f, s, LAID_AS)? != 0 { fail Unfit { reason: STRANGE } }
+    q.down = way < 2
+    q.wraps = wrap == 1
+    q.away = set_still(mut w, f, s, UNITS_FROM + 1)? == 2
+    q.hidden = set_still(mut w, f, s, UNITS_FROM)? == 1
+    let main: u64 = if across { 0 } else { 1 }
+    for n in 0..2u64 {
+        let k = n.to_u32()
+        let (kind, unit) = (set_still(mut w, f, s, FILLS_W + k)?, set_still(mut w, f, s, UNITS_FROM + 11 + k)?)
+        let own = (q.away && kind != 2) || kind == 0
+        let (from, at) = (node, BOARD_W + k)
+        if shown {
+            let how = set_still(mut w, f, host, GIVEN_KIND + k)?
+            if how < 2 {
+                if num_in(mut w, f, host, GIVEN_W + k)? != -1.0 { from = host; at = GIVEN_W + k }
+                unit = if how == 0 { set_still(mut w, f, host, GIVEN_UNIT + k)? } else { 3 }
+                kind = if unit == 3 { 1 } else { 0 }
+                own = true
+            } else if set_still(mut w, f, host, GIVEN_KIND)? == 2 { kind = 2; unit = 3; own = true }
+        }
+        let it: Unit = if !own { .Auto } else { match unit { 1 => .Point, 2 => .Part, _ => if shown || q.away { .Auto } else { .Point } } }
+        q.size[n] = Len { x: if it == .Auto { 0.0 } else { top(0.0, num_in(mut w, f, from, at)?) }, unit: it }
+        if kind != 1 { continue }
+        if n == main {
+            q.grow = num_in(mut w, f, node, GROWS + k)?
+            q.basis = len_of(mut w, f, s, LAID + 25, BASIS_UNIT)?
+        } else { q.fills = true }
+    }
+    for n in 0..2u64 {
+        let k = n.to_u32()
+        q.most[n] = len_of(mut w, f, s, LAID + 2 + k, UNITS_FROM + 33 + k)?
+        q.least[n] = len_of(mut w, f, s, LAID + 4 + k, UNITS_FROM + 31 + k)?
+        q.gap[n] = len_of(mut w, f, s, LAID + k, UNITS_FROM + 29 + k)?
+    }
+    let sides = [0u32, 2, 1, 3]
+    for n in 0..4u64 {
+        let k = sides[n]
+        q.border[n] = len_of(mut w, f, s, LAID + 6 + k, UNITS_FROM + 13 + k)?
+        q.margin[n] = len_of(mut w, f, s, LAID + 10 + k, UNITS_FROM + 17 + k)?
+        if f.nodes[node].class == .Artboard { q.margin[n].unit = .Point }
+        q.pad[n] = len_of(mut w, f, s, LAID + 14 + k, UNITS_FROM + 21 + k)?
+        q.place[n] = len_of(mut w, f, s, LAID + 18 + k, UNITS_FROM + 25 + k)?
+    }
+    let t = set_still(mut w, f, s, UNITS_FROM + 36)?
+    if t >= 9 { q.main = 3; q.cross = std.num.min(t - 9, 2) } else if q.down { q.main = t / 3; q.cross = t % 3 } else { q.main = t % 3; q.cross = t / 3 }
+    q
+}
+priv fn len_of(mut w: Work, f: File, s: u32, at: u32, unit: u32) -> Len fails { Unfit } { Len { x: num_in(mut w, f, s, at)?, unit: match set_still(mut w, f, s, unit)? { 1 => .Point, 2 => .Part, 3 => .Auto, _ => .None } } }
+
+/// How large what is in a box would like to be, up to `room`.
+priv fn content(mut w: Work, f: File, a: Board, node: u32, room: [f32; 2], how: [Offer; 2]) -> [f32; 2] fails { Unfit } {
+    let s = layout_of(f, a, node)
+    let (space, mode) = (room, how)
+    if set_still(mut w, f, s, UNBOUND)? != 0 { for n in 0..2u64 { if mode[n] == .AtMost && (set(f, s, FILLS_W + n.to_u32()) == 2 || set(f, s, FILLS_W) != 2 && set(f, s, FILLS_H) != 2) { space[n] = std.f32.INFINITY; mode[n] = .Free } } }
+    let out = [0.0f32; 2]
+    let i = f.nodes[node].first
+    while i != NONE {
+        let (me, n) = (i, f.nodes[i])
+        i = n.next
+        w.spend(1)?
+        let its = [0.0f32; 2]
+        match n.class {
+            .Shape => {
+                w.spend(w.under[me - w.first].to_u64())?
+                for q in paths_in(f, me) { if f.nodes[q].class != .Points { for k in 0..2u64 { its[k] = top(its[k], low(space[k], num_in(mut w, f, q, WIDTH + k.to_u32())?)) } } }
+            }
+            .Picture => {
+                let id = set_still(mut w, f, me, ASSET)?
+                let size = if id.to_u64() < f.assets.len() { [f.assets[id].width.to_f32(), f.assets[id].height.to_f32()] } else { [0.0f32; 2] }
+                for k in 0..2u64 { its[k] = if mode[k] == .Exactly { space[k] } else { size[k] } }
+            }
+            .Text => { its = measured(mut w, f, a, me, space)? }
+            .Inner => { for l in f.levels { if l.host == me { for k in 0..2u64 { its[k] = low(space[k], num_in(mut w, f, l.root, BOARD_W + k.to_u32())?) } } } }
+            _ => {}
+        }
+        for k in 0..2u64 { out[k] = top(out[k], its[k]) }
+    }
+    out
+}
+
+/// How much room a text takes.
+@inline(never)
+priv fn measured(mut w: Work, f: File, a: Board, t: u32, room: [f32; 2]) -> [f32; 2] fails { Unfit } {
+    let i = f.nodes[t].first
+    while i != NONE {
+        let slots: Vec<u32> = match f.nodes[i].class { .Run => [SAYS, STYLE], .Letters => [SIZE, FONT, HEAD, GAP], _ => [] }
+        for s in slots { w.touch(f, i, s, s == SAYS && f.nodes[i].class == .Run || s == STYLE && f.nodes[i].class == .Run || s == FONT && f.nodes[i].class == .Letters)? }
+        i = f.nodes[i].next
+    }
+    for s in [SIZING, OVER, ORIGIN, CUTS, WRAP] { let _ = set_still(mut w, f, t, s)? }
+    for s in [TEXT_W, TEXT_H, APART] { let _ = num_in(mut w, f, t, s)? }
+    let sizing = set(f, t, SIZING)
+    let own = [num(f, t, TEXT_W), num(f, t, TEXT_H)]
+    if set(f, t, OVER) == 5 && sizing != 2 && f.minor >= 4 { fail Unfit { reason: STRANGE } }
+    let q = Say { bits: Map.new() }
+    let base = f.nodes[t].vals
+    let wide = if sizing == 0 { room[0] } else { low(room[0], own[0]) }
+    if wide.is_finite() && !(sizing == 0 && set(f, t, WRAP) == 1) { q.bits.insert(base + SIZING, 1); q.bits.insert(base + TEXT_W, wide.to_bits()) }
+    // How it is cut off does not matter for how large it is.
+    q.bits.insert(base + OVER, 0)
+    q.bits.insert(base + UPRIGHT, 0)
+    if sizing == 2 { return [low(room[0], own[0]), low(room[1], own[1])] }
+    let (l, _) = laid_at(mut w, f, a, t, q, 1.0)?
+    if l.pieces.is_empty() { return [0.0; 2] }
+    [low(room[0], if sizing == 0 { l.widest } else { own[0] }), low(room[1], l.height)]
+}
+
+/// Writes down where a box has come to be, and gives what is in it its size.
+priv fn placed(mut w: Work, mut f: File, a: Board, mut p: Plan, j: u64) fails { Unfit } {
+    let (node, at, size) = (p.b.nodes[j], p.b.all[j].at, p.b.all[j].done)
+    p.keep(mut f, node, BOARD_W, size[0])
+    p.keep(mut f, node, BOARD_H, size[1])
+    if j == 0 { return }
+    let inside = f.nodes[node].class == .Artboard
+    let me = if inside { p.host_of.lookup(node) ?? node } else { node }
+    p.boxes.push(me)
+    if p.b.all[j].hidden { let _ = f.gone.insert(me) }
+    let fit = Fit { x: at[0], y: at[1], ..NO_FIT }
+    let up = f.nodes[me].up
+    if f.nodes[up].class == .Artboard { fit.x -= num(f, up, BOARD_X) * num(f, up, BOARD_W); fit.y -= num(f, up, BOARD_Y) * num(f, up, BOARD_H) }
+    f.fits.insert(me, fit)
+    if inside { return }
+    // Before 7.3 a box had no place, angle or size of its own.
+    if f.minor < 3 { for (slot, x) in [(X, 0.0f32), (Y, 0.0), (TURN, 0.0), (SCALE_X, 1.0), (SCALE_Y, 1.0)] { p.keep(mut f, node, slot, x) } }
+    if p.b.all[j].hidden || at == [0.0f32; 2] && size == [0.0f32; 2] { return }
+    let s = layout_of(f, a, node)
+    let hugs = set(f, s, FILLS_W) == 2 || set(f, s, FILLS_H) == 2
+    let left: Vec<u32> = [f.nodes[node].first]
+    while !left.is_empty() {
+        let i = left.pop() ?? NONE
+        if i == NONE { continue }
+        w.spend(1)?
+        let n = f.nodes[i]
+        left.push(n.next)
+        if n.class == .Box || n.type is 2 | 452 | 559 { continue }
+        left.push(n.first)
+        match n.class {
+            .Shape => { w.spend(w.under[i - w.first].to_u64())?; for q in paths_in(f, i) { if f.nodes[q].class != .Points { p.sized(mut f, q, WIDTH, size); break } } }
+            .Rect | .Ellipse | .Triangle | .Polygon | .Star => p.sized(mut f, i, WIDTH, size)
+            .Text => {
+                // Where the player works it out, no word may miss its line by a hair.
+                let more: f32 = if w.lax { 0.01 } else { 0.0 }
+                p.sized(mut f, i, TEXT_W, [size[0] + more, size[1] + more])
+                // Before 7.3 a text was as high as its lines, though its box had them broken.
+                let old = hugs && f.minor < 3
+                if old && set(f, i, SIZING) == 0 && (num(f, i, TEXT_X) != 0.0 || set(f, i, OVER) == 2) { fail Unfit { reason: STRANGE } }
+                let v = f.nodes[i].vals + SIZING
+                if !old || f.vals[v] == 0 { f.vals[v] = if old { 1 } else { 2 } }
+                let _ = p.dead.insert(v)
+                let _ = p.whole.insert(v)
+            }
+            .Picture => p.pictured(mut f, i, size)
+            _ => {}
+        }
+    }
+}
+priv fn Plan.keep(mut p: Plan, mut f: File, node: u32, slot: u32, x: f32) { let v = f.nodes[node].vals + slot; f.vals[v] = x.to_bits(); let _ = p.dead.insert(v) }
+priv fn Plan.sized(mut p: Plan, mut f: File, node: u32, slot: u32, size: [f32; 2]) { p.keep(mut f, node, slot, size[0]); p.keep(mut f, node, slot + 1, size[1]) }
+
+/// Fits an image into a box.
+priv fn Plan.pictured(mut p: Plan, mut f: File, i: u32, size: [f32; 2]) {
+    let id = set(f, i, ASSET)
+    if id.to_u64() >= f.assets.len() || f.assets[id].width == 0 || f.assets[id].height == 0 { return }
+    let own = [f.assets[id].width.to_f32(), f.assets[id].height.to_f32()]
+    let how = set(f, i, IMAGE_FIT)
+    let s = scales(match how { 0 | 7 => 0, _ => how }, size, own)
+    // Older files have it in the place of the scale of the image.
+    if f.minor < 2 { for k in 0..2u64 { let v = f.nodes[i].vals + SCALE_X + k.to_u32(); f.vals[v] = s[k].to_bits() } }
+    let fit = Fit { sx: if f.minor < 2 { 1.0 } else { s[0] }, sy: if f.minor < 2 { 1.0 } else { s[1] }, ..NO_FIT }
+    if how != 0 {
+        let mesh = child(f, i, .Net) != NONE
+        let from = if mesh { [0.5f32; 2] } else { [num(f, i, ORIGIN_X), num(f, i, ORIGIN_Y)] }
+        let to = [num(f, i, IMAGE_FIT + 1), num(f, i, IMAGE_FIT + 2)]
+        fit.x = own[0] * from[0] * s[0] + (size[0] - own[0] * s[0]) * (to[0] + 1.0) * 0.5
+        fit.y = own[1] * from[1] * s[1] + (size[1] - own[1] * s[1]) * (to[1] + 1.0) * 0.5
+    }
+    f.fits.insert(i, fit)
+}
+
+/// How much something has to grow for a room. `how`: 0 fills it, 1 fits in, 2 covers it, 3 is as wide, 4 as high, 5 stays, and 6 fits in but does not grow.
+priv fn scales(how: u32, room: [f32; 2], own: [f32; 2]) -> [f32; 2] {
+    let (x, y) = (room[0] / own[0], room[1] / own[1])
+    match how { 0 => [x, y], 1 => [low(x, y); 2], 2 => [top(x, y); 2], 3 => [x; 2], 4 => [y; 2], 6 => [low(low(x, y), 1.0); 2], _ => [1.0; 2] }
+}
+
+/// Fits an artboard into the box around it.
+priv fn seated(mut w: Work, mut f: File, a: Board, mut p: Plan, l: Level) fails { Unfit } {
+    let up = f.nodes[l.host].up
+    if set(f, l.host, FIT_FAR) != 0 { while up != NONE && f.nodes[up].class == .Solo { w.spend(1)?; up = f.nodes[up].up } }
+    if up == NONE || !(f.nodes[up].class is .Box | .Artboard) || layout_of(f, a, up) == NONE { return }
+    let how = set_still(mut w, f, l.host, FIT)?
+    // A box has its size by now, whatever wanted to change it.
+    if f.nodes[up].class == .Artboard { for k in 0..2u32 { let _ = num_in(mut w, f, up, BOARD_W + k)? } }
+    let room = [num(f, up, BOARD_W), num(f, up, BOARD_H)]
+    if how == 7 { p.sized(mut f, l.root, BOARD_W, room) }
+    let own = [num(f, l.root, BOARD_W), num(f, l.root, BOARD_H)]
+    if !(own[0] > 0.0 && own[1] > 0.0) { return }
+    let s = scales(how, room, own)
+    let to = [num_in(mut w, f, l.host, FIT_X)?, num_in(mut w, f, l.host, FIT_Y)?]
+    let from = [num(f, l.root, BOARD_X), num(f, l.root, BOARD_Y)]
+    let d = [0.0f32; 2]
+    for k in 0..2u64 { d[k] = room[k] * 0.5 * (1.0 + to[k]) - s[k] * own[k] * (0.5 * (1.0 + to[k]) - from[k]) }
+    f.fits.insert(l.host, Fit { dx: d[0], dy: d[1], sx: s[0], sy: s[1], ..NO_FIT })
+}
