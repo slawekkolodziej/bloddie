@@ -56,6 +56,8 @@ toggle.addEventListener('stateMachineCustomEvent', ({ detail }) => console.log(d
 
 In imports, write it into the import: `./toggle.riv?bloddie&state-machine=Name`.
 
+Visitors who ask for less motion only see the still. Nothing else is downloaded until your script uses the player. Listening to an event of the state machine counts as using it.
+
 ## Data binding
 
 Set the values of a view model as you set inputs, by their names:
@@ -73,8 +75,6 @@ For a model inside of another one, write both names: `card/price`.
 - You need a state machine in the file. Without one, its values stay as they are.
 - You get an event when a number, a flag or a trigger changes, but none for colors and choices.
 - You can't set a value that a text shows, not even a number. The file only has the letters that it uses itself.
-
-Visitors who ask for less motion only see the still. Nothing else is downloaded until your script uses the player. Listening to an event of the state machine counts as using it.
 
 ## What plays
 
