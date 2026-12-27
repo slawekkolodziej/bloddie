@@ -79,7 +79,9 @@ them too.
 
 - The build turns a file that only plays an animation into CSS or a compiled file, like a Lottie file.
 - A file with a state machine becomes a program. `packages/rive` plays it with the same `Player` and worker, but with `blood/reel` behind them.
-- `bloddie/riv` does this translation in the browser instead.
+- `bloddie/riv` runs the program writer in the worker. It copies out the program and embedded images,
+  releases the translator instance, then loads the smallest raster player that fits.
+  The worker keeps one player per build and caches compiled wasm modules across translations.
   Texts, layouts, data and artboards inside of others are modules, such as `riv-text.wasm`. Each loads for files that have some. `rive.parts_for` says which.
   `scripts/split-wasm.sh` cuts them off, by the rules in `scripts/riv-modules.txt`.
 

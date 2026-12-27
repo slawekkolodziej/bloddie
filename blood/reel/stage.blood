@@ -33,7 +33,7 @@ pub struct Stage {
     priv surface: raster.Surface
 }
 
-/// What a file has: `rive` puts another function in the place of this one, which translates it.
+/// A program and, if present, its machine table.
 priv fn opened(data: [u8]) -> Option<(prog.Program, Option<states.Table>)> {
     let .Some(p) = move prog.load(data) else { return .None }
     if !states.BUILT {

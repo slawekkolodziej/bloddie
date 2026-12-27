@@ -6,14 +6,29 @@ const by = <T extends HTMLElement>(id: string) => document.getElementById(id) as
 const patient = document.querySelector<HTMLElementTagNameMap['bloddie-player']>('bloddie-player')!
 const bed = by('bed'), said = by('said'), frame = by<HTMLInputElement>('frame'), toggle = by('toggle'), paper = by('paper')
 
+let current = 0
+let counters = stats
 async function admit(file: File) {
+  const id = ++current
   said.textContent = ''
-  if (/\.riv$/i.test(file.name)) return void (said.textContent = 'That is a Rive file. This page only plays Lottie files. The build plugins take both.')
   if (file.size > 60e6) return void (said.textContent = 'That is too much blood. Up to 60 MB, please.')
+  const rive = /\.riv$/i.test(file.name)
+  let bytes: ArrayBuffer
+  try {
+    bytes = await file.arrayBuffer()
+    if (rive && new TextDecoder().decode(bytes.slice(0, 4)) !== 'RIVE') throw new Error('This is not a Rive file.')
+    const read = rive ? (await import('bloddie/riv')).stats : stats
+    if (id !== current) return
+    counters = read
+    before = undefined
+  } catch (error) {
+    if (id === current) said.textContent = (error as Error).message
+    return
+  }
   by('name').textContent = file.name
   patient.removeAttribute('width')
   patient.removeAttribute('height')
-  patient.src = await file.arrayBuffer()
+  patient.src = bytes
   play(true)
 }
 let playing = true
@@ -52,7 +67,9 @@ addEventListener('drop', (event) => {
 
 let before: [Stats, number] | undefined
 setInterval(async () => {
-  const now = document.hidden ? undefined : await stats(), time = performance.now()
+  const read = counters
+  const now = document.hidden ? undefined : await read(), time = performance.now()
+  if (read !== counters) return
   if (!now) return
   if (before && now.renders > before[0].renders) {
     const frames = now.renders - before[0].renders

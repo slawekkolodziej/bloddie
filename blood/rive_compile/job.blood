@@ -10,6 +10,8 @@ priv const DAMAGED: i32 = -6
 priv const NEWER: i32 = -7
 
 priv const NONE: u32 = 0xFFFF_FFFF
+/// The browser sends the result directly to the validating reader.
+priv const TRANSLATOR: bool = false
 
 /// Why something cannot be had, for people.
 @derive(Eq, Show)
@@ -99,10 +101,21 @@ pub fn part_of(f: rive.File, how: u32, machine: [u8]) -> Part fails { Unfit } {
     if m == NONE && b.plain != NONE { m = b.plain }
     let only: Option<u32> = if m == NONE { if b.anims.len > 0 { .Some(b.anims.at) } else { .None } } else if how == 0 { f.only_animation(m) } else { .None }
     if only is .Some(anim) { return Part { program: translated(f, anim, false)?, table: states.Table.new(), anim: .Some(anim) } }
-    if m == NONE { fail Unfit { reason: "it has no animation" } }
+    if m == NONE {
+        if TRANSLATOR && how == 2 {
+            // A preview can show a still artboard. Give it a one-frame clock.
+            let p = try { rive.translate(f, 0, [], false)? } catch { rive.Unfit { reason } => fail Unfit { reason } }
+            p.clips.push(prog.Clip { fps: 60.0, start: 0.0, end: 1.0, speed: 1.0, loops: .Once, steps: false, channels: prog.Span { at: 0, len: 0 } })
+            return Part { program: move p, table: states.Table.new(), anim: .Some(NONE) }
+        }
+        fail Unfit { reason: "it has no animation" }
+    }
     let (p, t) = try { rive.make(f, 0, [], m, false)? } catch { rive.Unfit { reason } => {
         // Without its machine it can still have something else that nobody can play.
-        if m != b.plain && translates(f) { fail Unfit { reason: "its state machine: $reason$OTHERWISE" } }
+        if m != b.plain && translates(f) {
+            if TRANSLATOR && how == 0 { fail Unfit { reason: "$reason, so only its first animation plays" } }
+            fail Unfit { reason: "its state machine: $reason$OTHERWISE" }
+        }
         fail Unfit { reason }
     } }
     Part { program: move p, table: move t, anim: .None }
@@ -187,7 +200,7 @@ priv fn filmed_of(j: Job) -> Vec<u8> fails { Unfit } {
 pub fn program(h: u64) -> i32 { with_job(h) { mut j => let made = move try programmed(j); told(mut j, move made) } }
 priv fn programmed(j: Job) -> Vec<u8> fails { Unfit } {
     let part = part(j)?
-    let facts = facts_of(part.program, begun(part))
+    let facts = if TRANSLATOR { drawing_facts(part.program) } else { facts_of(part.program, begun(part)) }
     // Where in the file its images are.
     for i in prog.images_of(part.program) { let a = j.file.assets[i]; facts.push(" @$i=${a.at}+${a.len}") }
     let out = bytes("$facts\n")
@@ -199,10 +212,12 @@ priv const ACTS: str = "a state machine controls it"
 
 pub fn packed(part: Part) -> Vec<u8> fails { Unfit } {
     let out = prog.write(part.program)
-    let .Some(q) = move prog.load(out) else { fail Unfit { reason: "the compiled file is not valid" } }
+    let table = if part.anim is .None { states.write(part.table) } else { [] }
+    if !TRANSLATOR {
+        let .Some(q) = move prog.load(out) else { fail Unfit { reason: "the compiled file is not valid" } }
+        if part.anim is .None && !(states.load(table, q) is .Some(_)) { fail Unfit { reason: "its state machine does not match its artboard" } }
+    }
     if part.anim is .None {
-        let table = states.write(part.table)
-        if !(states.load(table, q) is .Some(_)) { fail Unfit { reason: "its state machine does not match its artboard" } }
         // Between the head and the streams, for blood/reel: a 0, how long the table is, and the table.
         let size = table.len().to_u32()
         while table.len() % 4 != 0 { table.push(0) }

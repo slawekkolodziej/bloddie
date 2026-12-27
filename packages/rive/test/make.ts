@@ -58,6 +58,7 @@ const green = 0xff1a8033
 
 /** Slides there and back. */
 export const slide = (width?: number) => riv([...square(120, red, width), ...slides])
+export const stillSquare = () => riv(square(120, red))
 /** The same with the state machine that editors put next to every animation. */
 export const idle = () => riv([...square(120, red), ...slides, ...only])
 /** Red, and green while it is open, which a click changes, and the input "open". It says "Opened". */

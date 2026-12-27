@@ -3,6 +3,7 @@ import { expect, test as base, type Locator, type Page } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import { sizes, type Measured } from '../scripts/measure.ts'
 import { serve } from '../scripts/serve.ts'
+import { slide } from '../../rive/test/make.ts'
 
 const test = base.extend<{ said: string[] }, { url: string }>({
   url: [async ({}, use) => { const server = await serve(process.env.DIST); await use(server.url); server.close() }, { scope: 'worker' }],
@@ -230,13 +231,26 @@ test.describe('the page for own files', () => {
     await page.waitForTimeout(400)
     expect(await moves(page, page.locator('#patient'), 700)).toBe(false)
   })
+  test('loads the translator only for a Rive file and can return to Lottie', async ({ page }) => {
+    const wasm: string[] = []
+    page.on('request', request => { if (request.url().endsWith('.wasm')) wasm.push(request.url()) })
+    await page.goto('/try.html')
+    await expect(page.locator('#info')).toHaveText(/700/)
+    expect(wasm.some(url => url.includes('/riv-'))).toBe(false)
+    await page.locator('#file').setInputFiles({ name: 'slide.riv', mimeType: 'application/octet-stream', buffer: slide() })
+    await expect(page.locator('#info')).toHaveText('200 × 200, 1.0 s, 60 fps')
+    expect(await moves(page, page.locator('#patient'))).toBe(true)
+    expect(wasm.some(url => url.includes('reel-shapes-core'))).toBe(true)
+    await page.locator('#file').setInputFiles(new URL('../src/anim/hop.json', import.meta.url).pathname)
+    await expect(page.locator('#info')).toHaveText('320 × 200, 3.0 s, 60 fps')
+  })
   test('says what is wrong with others', async ({ page }) => {
     await page.goto('/try.html')
     await expect(page.locator('#info')).toHaveText(/700/)
     await page.locator('#file').setInputFiles({ name: 'song.txt', mimeType: 'text/plain', buffer: Buffer.from('la la la') })
     await expect(page.locator('#said')).toContainText('No luck')
-    await page.locator('#file').setInputFiles({ name: 'toggle.riv', mimeType: 'application/octet-stream', buffer: Buffer.from('RIVE') })
-    await expect(page.locator('#said')).toContainText('Rive file')
+    await page.locator('#file').setInputFiles({ name: 'slide.riv', mimeType: 'application/octet-stream', buffer: slide().subarray(0, 90) })
+    await expect(page.locator('#said')).toContainText('it is damaged')
   })
 })
 

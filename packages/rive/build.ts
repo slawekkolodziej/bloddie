@@ -20,7 +20,7 @@ mkdirSync(outdir, { recursive: true })
 
 /** What the script gets, and what the file may take in KB of gzip. */
 const wasm: Record<string, [string[], number]> = live
-  ? { riv: [['live', 'acts', ...SHAPES.full!], 163] }
+  ? {}
   : {
       'reel-shapes': [SHAPES.shapes!, 39], 'reel-lines': [SHAPES.lines!, 43.5], 'reel-drawings': [SHAPES.drawings!, 50.5], 'reel-all': [SHAPES.all!, 66], 'reel-pictures': [SHAPES.pictures!, 58.5], 'reel-full': [SHAPES.full!, 74.5], [`reel-${SHEET}`]: [['sheet'], 28.5],
       'acts-shapes': [['acts', ...SHAPES.shapes!], 53.5], 'acts-lines': [['acts', ...SHAPES.lines!], 58.5], 'acts-drawings': [['acts', ...SHAPES.drawings!], 65.5], 'acts-all': [['acts', ...SHAPES.all!], 81], 'acts-pictures': [['acts', ...SHAPES.pictures!], 73.5], 'acts-full': [['acts', ...SHAPES.full!], 89], [`acts-${SHEET}`]: [['sheet', 'acts'], 43.5],
@@ -73,7 +73,7 @@ const page = { 'index.js': '../player/src/index.ts', 'interact.js': '../player/s
 
 await Promise.all(live
   ? [
-      worker('riv-worker', { 'engine.ts': 'src/engine.ts', 'load.ts': 'src/load-live.ts' }, pictured),
+      worker('riv-worker', { 'engine.ts': 'src/translate.ts', 'animation.ts': 'src/translate.ts', 'load.ts': 'src/load-translate.ts' }, pictured),
       build({ ...common, entryPoints: { riv: 'src/page.ts' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [named, replace(page)] }),
     ]
   : [
@@ -88,9 +88,17 @@ function aliased(): Plugin {
   return { name: 'element', setup: (b) => b.onResolve({ filter: /^bloddie\/element$/ }, ({ importer }) => ({ path: importer.endsWith('/core/src/element.ts') ? `${player}/element.ts` : here('../core/src/element.ts') })) }
 }
 if (live) copyFileSync(here('src/riv.d.ts'), `${outdir}/riv.d.ts`)
-if (!process.argv.includes('--js')) await Promise.all(Object.entries(wasm).map(([name, [parts]]) => promisify(execFile)(here('../../scripts/build-reel-wasm.sh'), [`${outdir}/${name}.wasm`, ...parts])))
+if (live) {
+  // The plugins later install the same files at these paths.
+  mkdirSync(`${outdir}/plugins/riv`, { recursive: true })
+  for (const kind of ['acts', 'reel']) for (const name in SHAPES) for (const suffix of CORE[name] ? ['', '-core'] : ['']) {
+    const file = `${kind}-${name}${suffix}.wasm`
+    copyFileSync(here(`../core/dist/riv/${file}`), `${outdir}/plugins/riv/${file}`)
+  }
+  if (!process.argv.includes('--js')) await promisify(execFile)('sh', ['scripts/build-translator.sh', outdir], { cwd: here('../..') })
+} else if (!process.argv.includes('--js')) await Promise.all(Object.entries(wasm).map(([name, [parts]]) => promisify(execFile)(here('../../scripts/build-reel-wasm.sh'), [`${outdir}/${name}.wasm`, ...parts])))
 
-const limits: Record<string, number> = { ...(live ? { 'riv.js': 6, 'riv-worker.js': 10.9, 'riv-text.wasm': 38.5, 'riv-layouts.wasm': 24, 'riv-data.wasm': 10.5, 'riv-nested.wasm': 10.2 } : { 'page.js': 6.6, 'gate.js': 1.4, 'acts.js': 9.2, 'acts-images.js': 10.5, 'canvas.js': 10.2 }), ...Object.fromEntries(Object.entries(wasm).map(([name, [, limit]]) => [`${name}.wasm`, limit])) }
+const limits: Record<string, number> = { ...(live ? { 'riv.js': 6, 'riv-worker.js': 13, 'riv.wasm': 104, 'riv-text.wasm': 38.5, 'riv-layouts.wasm': 24, 'riv-data.wasm': 10.5, 'riv-nested.wasm': 10.2 } : { 'page.js': 6.6, 'gate.js': 1.4, 'acts.js': 9.2, 'acts-images.js': 10.5, 'canvas.js': 10.2 }), ...Object.fromEntries(Object.entries(wasm).map(([name, [, limit]]) => [`${name}.wasm`, limit])) }
 let over = false
 for (const [name, limit] of Object.entries(limits)) {
   if (!existsSync(`${outdir}/${name}`)) continue

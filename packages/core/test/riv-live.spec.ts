@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { build } from 'vite'
-import { bent, curtain, door, glow, GREEN, gate, inside, lamp, letter, photo, RED, row, slide, words } from '../../rive/test/make.ts'
+import { bent, curtain, door, glow, GREEN, gate, inside, lamp, letter, photo, RED, row, slide, stillSquare, words } from '../../rive/test/make.ts'
 import { colorAt, middle, watch } from './page.ts'
 import { serve } from './serve.ts'
 
@@ -11,6 +11,7 @@ const root = fileURLToPath(new URL('./.site/live/', import.meta.url))
 const tag = (id: string, src: string, more = '') => `<bloddie-player id="${id}" src="${src}" style="width:200px" autoplay loop ${more}></bloddie-player>`
 const pages: Record<string, [script: string, body: string]> = {
   alone: [`import 'bloddie/riv'`, tag('door', './files/door.riv')],
+  preview: [`import 'bloddie/riv'`, tag('still', './files/still.riv') + tag('door', './files/door.riv')],
   // In a bundle, both run before the page is looked at once more.
   before: [`import 'bloddie/riv'\nimport 'bloddie/element'`, tag('door', './files/door.riv') + tag('line', './files/line.json')],
   after: [`import 'bloddie/element'\nimport 'bloddie/riv'`, tag('door', './files/door.riv') + tag('line', './files/line.json')],
@@ -50,6 +51,7 @@ test.beforeAll(async ({ browserName }) => {
   const at = `${root}${browserName}/`
   rmSync(at, { recursive: true, force: true })
   mkdirSync(`${at}public/files`, { recursive: true })
+  writeFileSync(`${at}public/files/still.riv`, stillSquare())
   for (const [name, data] of Object.entries({ photo: photo(), row: row(), bent: bent(), curtain: curtain(), door: door(), gate: gate(), glow: glow(), inside: inside(), lamp: lamp(), letter: letter(), slide: slide(), words: words(), damaged: door().subarray(0, 90) })) writeFileSync(`${at}public/files/${name}.riv`, data)
   writeFileSync(`${at}door.riv`, door())
   for (const [name, data] of Object.entries({ row: row(), glow: glow(), inside: inside(), lamp: lamp(), letter: letter(), photo: photo(), bent: bent(), curtain: curtain() })) writeFileSync(`${at}${name}.riv`, data)
@@ -78,11 +80,23 @@ for (const name of ['alone', 'before', 'after', 'late', 'lottie', 'built/compile
       await is(page, id, GREEN)
     }
     if (/before|after|late|lottie/.test(name)) await plays(page, '#line')
-    if (name === 'alone') expect(wasm()).toHaveLength(1)
+    if (name === 'alone') {
+      expect(wasm()).toHaveLength(2)
+      expect(wasm().some(url => url.includes('acts-shapes-core'))).toBe(true)
+    }
     // Until both are there, one cannot know the files of the other.
     expect(wrong.filter((text) => !/late|lottie/.test(name) || !/^bloddie:/.test(text))).toEqual([])
   })
 }
+
+test('a still artboard next to a machine shows one build hint', async ({ page }) => {
+  const hints: string[] = []
+  page.on('console', message => { if (message.text().includes('optimize()')) hints.push(message.text()) })
+  await page.goto(`${host.url}preview.html`)
+  await is(page, '#still', RED)
+  await is(page, '#door', RED)
+  expect(hints).toHaveLength(1)
+})
 
 for (const name of ['data', 'built/data-built']) {
   test(`${name}: a page and a click set values of the file`, async ({ page }) => {
@@ -171,7 +185,7 @@ for (const name of ['images', 'built/pictures', 'built/photo']) test(`${name}: i
   if (name !== 'built/photo') {
     await page.locator('#curtain').click()
     await is(page, '#curtain', GREEN)
-    expect(wasm()).toHaveLength(1)
+    expect(wasm()).toHaveLength(name === 'images' ? 4 : 1)
   }
   expect(wrong).toEqual([])
 })

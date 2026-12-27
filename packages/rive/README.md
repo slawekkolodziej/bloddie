@@ -29,6 +29,9 @@ Lottie and `.riv` files can be on the same page. Each kind then loads a player o
 
 ## Without a build
 
+Use this for development or to preview an upload. The browser downloads a translator and then a player.
+For production, compile each file once with a build plugin or `optimize()` on your server.
+
 ```html
 <script type="module" src="https://cdn.jsdelivr.net/npm/bloddie@0.1.0/dist/riv.js"></script>
 

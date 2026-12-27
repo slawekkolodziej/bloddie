@@ -172,7 +172,6 @@ pub fn parts_of(p: prog.Program) -> str {
 pub fn facts_of(all: prog.Program, at: prog.Program) -> str {
     let (view, w, h) = view_of(at, still.SIDE)
     let (r, l) = (prog.Runner.new(at), dlist.List.new())
-    let parts = parts_of(all)
     let (clip, draw, area) = (0u32, 0u32, 0.0f32)
     for i in 0..9u32 {
         if !at.clips.is_empty() {
@@ -192,9 +191,15 @@ pub fn facts_of(all: prog.Program, at: prog.Program) -> str {
         draw = std.num.max(draw, draws)
         area = geom.max(area, paint / (w * h).to_f32())
     }
+    "${drawing_facts(all)} clip=$clip draw=$draw area=$area"
+}
+
+/// Choosing a raster player needs no sample frames.
+priv fn drawing_facts(all: prog.Program) -> str {
+    let parts = parts_of(all)
     let (stroke, linear, blend) = (if parts.contains("LINES") { 1u32 } else { 0u32 }, if parts.contains("RAMPS") { 1u32 } else { 0u32 }, if parts.contains("FX") { 1u32 } else { 0u32 })
     let soft = if parts.contains("SOFT") { 1u32 } else { 0u32 }
     let (image, mesh) = (if parts.contains("IMAGES") { 1u32 } else { 0u32 }, if parts.contains("MESH") { 1u32 } else { 0u32 })
     let core = if all.core() { 1u32 } else { 0u32 }
-    "stroke=$stroke linear=$linear blend=$blend image=$image mesh=$mesh soft=$soft clip=$clip draw=$draw area=$area core=$core"
+    "stroke=$stroke linear=$linear blend=$blend image=$image mesh=$mesh soft=$soft core=$core"
 }
