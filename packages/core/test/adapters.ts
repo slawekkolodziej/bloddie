@@ -287,7 +287,7 @@ export default ${JSON.stringify(html({ ...it, items: [] }, `${style}<script type
   }
   const names = Object.keys(pages)
   const both = { absWorkingDir: root, bundle: true, format: 'esm', outdir: 'dist', publicPath: '/', write: true, define: { 'process.env.NODE_ENV': '"production"', __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false' } }
-  async function start(hot = false) {
+  async function start(logLevel: 'info' | 'error', hot = false) {
     const { default: bloddie } = await import('bloddie/esbuild')
     const found = await load('esbuild', 'esbuild')
     let times = 0
@@ -296,7 +296,7 @@ export default ${JSON.stringify(html({ ...it, items: [] }, `${style}<script type
       setup: (build: any) =>
         build.onEnd(async ({ errors }: { errors: unknown[] }) => {
           if (errors.length) return
-          await found.build({ ...both, entryPoints: names.map((page) => `server/${page}.js`), outdir: 'made', platform: 'node', plugins: [bloddie()], logLevel: hot ? 'error' : 'info' })
+          await found.build({ ...both, entryPoints: names.map((page) => `server/${page}.js`), outdir: 'made', platform: 'node', plugins: [bloddie()], logLevel })
           times++
           for (const page of names) write(`dist/${page}.html`, (await import(`${root}made/${page}.js?${times}`)).default)
         }),
@@ -306,12 +306,13 @@ export default ${JSON.stringify(html({ ...it, items: [] }, `${style}<script type
   return {
     name: 'esbuild', files: root, path: (page) => `${page}.html`,
     async build() {
-      const { found, options } = await start()
+      const { found, options } = await start('info')
       const [, said] = await listen(() => found.build(options))
       return { folder: `${root}dist/`, said }
     },
     async dev(hot) {
-      const { found, options } = await start(hot)
+      // Its server builds again whenever somebody asks for a page, also while the next tool builds, whose report would have this one in it.
+      const { found, options } = await start('error', hot)
       const context = await found.context({ ...options, logLevel: 'error' })
       const [{ port }] = await listen(async () => {
         // It tells of the first time, too.
