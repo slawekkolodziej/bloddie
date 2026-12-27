@@ -1,7 +1,7 @@
-/** node packages/core/test/rive-core.ts OPEN [--verify] > builds.tsv
+/** node packages/core/test/rive-core.ts [--verify] > builds.tsv, with the files of scripts/fetch-corpus.sh in corpus/
  * Compare program builds, including for loops that could also be CSS or flat. */
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import sharp from 'sharp'
 import { rivPlayer, rivPlays } from '../src/compiled.ts'
 import { instance } from '../src/convert.ts'
@@ -50,9 +50,9 @@ function player(build: string, data: Buffer) {
 const counts: Record<string, number> = {}
 let checked = 0
 for (const line of readFileSync('scripts/rive-corpus.tsv', 'utf8').split('\n')) {
-  const [id,,,,split] = line.split('\t')
-  if (split !== 'open' || !id) continue
-  const source = readFileSync(`${process.argv[2]}/${id.slice(0, 2)}/${id}/file.riv`)
+  const [id, , , , , , holdout] = line.split('\t')
+  if (holdout || !id?.endsWith('.riv') || !existsSync(`corpus/${id}`)) continue
+  const source = readFileSync(`corpus/${id}`)
   const x = open('rive-compile')
   const h = x.rc_open(put(x, source), source.length, 0, 0), mode = x.rc_choose(h, 0, 0, 0)
   if (mode < 0) continue

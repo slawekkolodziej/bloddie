@@ -1,20 +1,30 @@
 # The test corpus
 
-`corpus/` is ignored by Git. `scripts/fetch-corpus.sh` fills it. Only the list of files is committed.
+These are 10,000 Lottie files and 5,000 Rive files that we test with. They are not in the repository, because most of them have no clear licence. The repository has two lists of links, and a script that
+downloads the files into `corpus/`. Git ignores that folder.
+
+```sh
+scripts/fetch-corpus.sh --sample 200    # 200 files of each list, to have a look
+scripts/fetch-corpus.sh                 # all, about 6 GB and 10 minutes
+pnpm browser                            # shows them, next to other players
+```
+
+You find more about the script [below](#download-the-files), and about `pnpm browser` in [packages/browser](../packages/browser).
 
 | Folder | What | Use it for |
 |---|---|---|
-| `real/<category>/` | 9,749 animations found in use: live sites, published apps, icon and emoji sets | deciding what goes in the core |
+| `real/<category>/` | 9,748 animations found in use: live sites, published apps, icon and emoji sets | deciding what goes in the core |
 | `suites/` | 251 files from the tests and demos of other players | finding bugs |
 | `lottiefiles/`, `skottie/` | feature tests, some with After Effects frames | correctness |
 | `android/`, `web/` | lottie-android's snapshot tests, lottie-web's demos | comparing with older numbers |
+| `rive/` | 5,015 `.riv` files from repositories | everything about Rive |
 
 No two files in `real` and `suites` have the same structure. They also differ from the files in the older folders. A copy in other colors or another size counts as a
 duplicate.
 
-## The list
+## The lists
 
-`scripts/corpus.tsv` has one row per file: `path`, `url` (pinned to a commit or package version; live sites can't be pinned), `member` (the file inside a package),
+`scripts/corpus.tsv` has one row per Lottie file: `path`, `url` (pinned to a commit or package version; live sites can't be pinned), `member` (the file inside a package),
 `sha256`, `kind` (`real`, `suite`, or `image` for a picture that an animation uses), `category`, `exporter`, `platform`, `licence`, `pick`, `holdout` and `batch`.
 
 - **`pick`** is `broad` for files that were chosen without looking at their content. `targeted` files were chosen *for* a feature, a format or an exporter. So leave them out
@@ -30,15 +40,34 @@ duplicate.
 - **`platform`:** `web` is a page of a popular site, `web-crawl` a page from anywhere on the web.
 - **`licence`** is what the repository or package declares. It may not cover the animation. Empty means unknown.
 
-**Three quarters of the files have no clear licence. They are for local testing only.** Don't commit, publish or upload any corpus file. Don't use one in a demo or report that leaves your
+`scripts/rive-corpus.tsv` has one row per Rive file: `path`, `url` (pinned to a commit), `sha256`, `licence`, `bytes`, `copies` (how many repositories have the same file) and `holdout`.
+The columns mean the same as above.
+
+**Three quarters of the Lottie files and two thirds of the Rive files have no clear licence. They are for local testing only.** Don't commit, publish or upload any corpus file. Don't use one in a demo or report that leaves your
 computer.
 
-## Fetching
+## Download the files
 
-`scripts/fetch-corpus-wild.sh` downloads the files of the list. You can also run it alone. It downloads what is missing and checks every hash. If a file is gone or has changed, it warns
-you and continues. Live sites change, so expect a few more warnings each month. Delete such rows, and don't update the hash. Packages are only read, never installed or unpacked.
+`scripts/fetch-corpus.sh` downloads what is missing, and checks the hash of every file. You can stop it and run it again at any time.
 
-## Where the files come from
+| Command | What it does |
+|---|---|
+| `scripts/fetch-corpus.sh` | Downloads everything |
+| `scripts/fetch-corpus.sh lottie` | Downloads only the Lottie files. Use `rive` for the others |
+| `scripts/fetch-corpus.sh --sample 200` | Downloads 200 files of each list. You always get the same ones |
+| `scripts/fetch-corpus.sh --prune` | Takes dead links out of the lists |
+
+**Some links die.** Live sites change, so expect a few more each month. The script warns you, leaves the file out and goes on. At the end it says how many links are dead, and which command removes them:
+
+- A file is dead if the server says that it is gone, or if its content has changed. `--prune` removes these rows from the lists. It also removes the pictures of a removed animation. Commit the result.
+- If a server doesn't answer, the file stays in the list. Run the script again later.
+- Don't update the hash of a changed file. Nobody has looked at the new one.
+
+On 27 December 2026, we downloaded all 15,000 files. Two animations were gone, one of each format. One site had changed the 26 pictures of its three animations. Nine files didn't arrive that day.
+
+Packages are only read, never installed or unpacked.
+
+## Where the Lottie files come from
 
 - **Popular sites** (1,434 files, 572 sites): pages of a random sample of the Tranco list. We followed robots.txt and took at most five animations per site. The first round (470 files) read
   home pages and what their HTML names. Later rounds took other domains, and also read inner pages and what scripts load. 9,000 of these domains are from Arabic-speaking countries, Iran,
@@ -55,6 +84,18 @@ We didn't use:
 - LottieFiles' own site, because its terms forbid automatic downloads,
 - GitLab and Codeberg, because their robots.txt blocks the paths that we would need,
 - the large datasets on Hugging Face, because of their license.
+
+## Where the Rive files come from
+
+All are from public repositories on GitHub. We collected them on 25 and 26 December 2026:
+
+1. We searched the code on GitHub for `.riv` in 16 kinds of files (Dart, TypeScript, Swift, Kotlin, HTML and others), and for the names of Rive's packages and components, such as `useRive` and `RiveAnimation.asset`.
+2. We left out forks, and read the list of files of each repository that we found: 3,300 repositories.
+3. We downloaded every `.riv` file between 60 bytes and 5 MB. Files with the same content count once. If several repositories have a file, the link leads to one with a licence.
+4. We left out 144 files that are only called `.riv`. Most of them are placeholders of Git LFS.
+
+What remains are 5,015 files from 763 repositories. A quarter of them is the holdout, picked by hash. There was no selection by content, so they show what people put into repositories. Rive's own
+tests and copies of them are among them. Count by author if a statement should be about real use.
 
 ## What it shows
 

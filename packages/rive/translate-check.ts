@@ -1,7 +1,7 @@
-/** node packages/rive/translate-check.ts OUT OPEN */
+/** node packages/rive/translate-check.ts OUT, with the files of scripts/fetch-corpus.sh in corpus/ */
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-const [, , out, open] = process.argv
+import { existsSync, readFileSync } from 'node:fs'
+const [, , out] = process.argv
 const wasm = (file: string) => new WebAssembly.Module(readFileSync(file))
 const compiler = wasm('packages/core/dist/rive-compile.wasm')
 const translator = wasm(`${out}/riv.wasm`)
@@ -35,9 +35,9 @@ function program(module: WebAssembly.Module, data: Buffer) {
 }
 let checked = 0, refused = 0, extra = 0
 for (const line of readFileSync('scripts/rive-corpus.tsv', 'utf8').split('\n')) {
-  const [id,,,,split] = line.split('\t')
-  if (split !== 'open' || !id) continue
-  const source = readFileSync(`${open}/${id.slice(0, 2)}/${id}/file.riv`)
+  const [id, , , , , , holdout] = line.split('\t')
+  if (holdout || !id?.endsWith('.riv') || !existsSync(`corpus/${id}`)) continue
+  const source = readFileSync(`corpus/${id}`)
   const a = program(compiler, source), b = program(translator, source)
   if (!a) { if (b) extra++; else refused++; continue }
   assert(b && b.bytes.equals(a.bytes), id)
