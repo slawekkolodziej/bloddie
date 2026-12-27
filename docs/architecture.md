@@ -508,7 +508,7 @@ Files are untrusted, so there are limits:
 |---|---|
 | Main-thread entry | 3.14 KB |
 | Worker | 8.6 KB |
-| Core | 76.29 KB |
+| Core | 76.40 KB |
 
 These include 0.1, 0.2 and 0.25 KB of hooks for state machines. Pages without a state machine pay for them too, but pages with only compiled files don't.
 
@@ -542,6 +542,9 @@ file that is made to be too much.
 Anything above a limit is left out. It never causes a trap, and `info.warnings` gets "Too much to draw: part of it was left out". From then on, this animation gets a 16th of the time
 and points, because it would block all others again and again. How often it draws depends on the budget of the page, as always. The first frame of the worst files takes some tenths of a second at the
 size of a card. A file of megabytes can still be slow within the limits: one with 100,000 lines from edge to edge takes seconds for a frame.
+
+A frame is redrawn in up to four parts, and what lies in several of them is drawn for each. If that takes too much time, the engine draws the frame again in one part. So a frame never
+loses content only because its changes are far apart.
 
 A boolean gets a quarter of the points that are left. That is 20 times what any of the real files needs. If it takes more, its paths are drawn as if they were not merged, and what
 comes after it is still drawn. It still counts as too much, so the next frames get less time.
