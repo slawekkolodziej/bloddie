@@ -257,6 +257,18 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .bed.paper { background: var(--bone) }
 .bed.over { box-shadow: inset 0 0 0 3px var(--red) }
 .bed bloddie-player { width: 100%; height: 100% }
+.bed > :is(bloddie-player, iframe) { position: absolute; inset: 0 }
+/* Both play in full, and each shows its half. That costs no drawing. */
+.bed.compare { --at: 50% }
+.bed.compare #patient { clip-path: inset(0 calc(100% - var(--at)) 0 0) }
+.bed.compare > :is(#result, iframe) { clip-path: inset(0 0 0 var(--at)) }
+.bed.compare::before, .bed.compare::after { position: absolute; top: 10px; z-index: 1; font-size: 13px; color: var(--grey); pointer-events: none }
+.bed.compare::before { content: "original"; left: 14px }
+.bed.compare::after { content: "optimized"; right: 14px }
+#split { position: absolute; z-index: 2; inset: 0 auto 0 var(--at); width: 44px; margin-left: -22px; cursor: ew-resize; touch-action: none; background: linear-gradient(var(--red), var(--red)) 50% 0 / 2px 100% no-repeat }
+#split:focus-visible { outline: none }
+#split:focus-visible::after { outline: 2px solid var(--bone); outline-offset: 2px }
+#split::after { content: "↔"; position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: 34px; line-height: 34px; border-radius: 50%; background: var(--red); color: var(--ink); text-align: center; font-size: 22px; font-weight: 700 }
 .controls { display: flex; align-items: center; gap: 22px; margin-top: 16px }
 .controls input { flex: 1; min-width: 80px; accent-color: var(--red); height: 24px }
 .pick { display: inline-block; cursor: pointer }
@@ -275,15 +287,17 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .ward #sizes { width: 100%; margin: 0; border-collapse: collapse; color: var(--grey); font-size: 14px; line-height: 26px }
 .ward #sizes :is(th, td) { padding: 0; font-weight: 400; text-align: left; white-space: nowrap }
 .ward #sizes :is(th, td):nth-child(n+2) { width: 11ch; text-align: right }
+.ward #sizes caption { text-align: left; color: var(--bone) }
 .ward #sizes thead { font-size: 13px }
 .ward #sizes .part th { padding-left: 2ch }
 .ward #sizes tbody tr:not(.part) { color: var(--bone) }
 .ward #sizes tbody td:last-child { color: var(--red) }
 .ward #sizes .total :is(th, td) { padding-top: 10px; font-weight: 700 }
 .ward #sizes #share { color: var(--red); text-align: right; white-space: pre-line; height: 26px }
-.ward #sizes del { text-decoration-color: color-mix(in srgb, var(--red) 75%, transparent); text-decoration-thickness: 1px; color: var(--grey); font-weight: 400 }
-.ward #note, .ward #first { margin: 14px 0 0; color: var(--grey); font-size: 14px; line-height: 21px }
+.ward #sizes del { text-decoration-color: color-mix(in srgb, var(--red) 75%, transparent); text-decoration-thickness: 2px; color: var(--grey); font-weight: 400 }
+.ward #note, .ward #versus, .ward #first { margin: 14px 0 0; color: var(--grey); font-size: 14px; line-height: 21px }
 .ward #note { white-space: pre-line }
+.ward #versus strong { color: var(--bone) }
 .ward #note:empty { display: none }
 .ward #first img { display: block; width: 100%; height: 130px; object-fit: contain; background: var(--box); margin-bottom: 10px }
 .ward #save:not([hidden]) { display: inline-block; margin-top: 16px; font-size: 14px }
@@ -310,3 +324,4 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .film td span { display: block; aspect-ratio: 1; max-width: 110px; border: 1px solid #3a3330; background: no-repeat }
 .film .text { background-image: linear-gradient(#8b827c, #8b827c), linear-gradient(#57504c, #57504c), linear-gradient(#57504c, #57504c); background-size: 46% 5%, 78% 3%, 64% 3%; background-position: 20% 10%, 50% 22%, 31% 30% }
 .film .seen { background-image: linear-gradient(#8b827c, #8b827c), linear-gradient(#57504c, #57504c), linear-gradient(#57504c, #57504c), var(--drop); background-size: 46% 5%, 78% 3%, 64% 3%, auto 62%; background-position: 20% 10%, 50% 22%, 31% 30%, 50% 92% }
+@media (max-width: 420px) { .versions button { padding-inline: 8px; letter-spacing: 0 } }

@@ -22,7 +22,7 @@ export default { plugins: [bloddie()] }
   },
   rspack: {
     name: 'rspack, rsbuild',
-    say: 'The same plugin, for Rspack and Rsbuild. It works in webpack 5, too.',
+    say: 'The same plugin, for Rspack and Rsbuild. It works in webpack 5 too.',
     code: `import { BloddiePlugin } from 'bloddie/rspack'
 
 // rspack.config.js

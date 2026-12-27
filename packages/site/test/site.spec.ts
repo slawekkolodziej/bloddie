@@ -245,7 +245,7 @@ test.describe('the page for own files', () => {
       await expect(names).toHaveText(['your file', 'Bloddie player', 'page script', 'worker script', ...(rive ? ['translator'] : []), 'engine', 'in total'])
       for (const it of await was.allTextContents()) expect(it).toMatch(/^[\d.]+ KB$/)
       await expect(optimized).toBeEnabled({ timeout: 15000 })
-      await expect(page.locator('#note')).toHaveText(new RegExp(`For comparison, the ${rive ? 'Rive lite' : 'lottie-web light'} player is [\\d.]+ KB\\.$`))
+      await expect(page.locator('#versus')).toHaveText(new RegExp(`Your file \\([\\d.]+\\sKB\\) and ${rive ? 'Rive lite' : 'lottie-web light'} \\([\\d.]+\\sKB\\) weigh [\\d.]+ KB in total\\.$`))
 
       await optimized.click()
       await expect(optimized).toHaveAttribute('aria-pressed', 'true')
@@ -254,7 +254,7 @@ test.describe('the page for own files', () => {
         await expect(is).toHaveText([/KB/, kb(sizes[0]! + sizes[1]! + sizes[2]!), kb(sizes[0]!), kb(sizes[1]!), kb(sizes[2]!), /KB/])
       }
       const [whole, rest] = await page.locator('#parts .total td').evaluateAll((all) => all.map((it) => parseFloat(it.textContent!))) as [number, number]
-      const share = Number(/^(\d+)% of the original$/.exec((await page.locator('#share').textContent())!)?.[1])
+      const share = Number(/^(\d+)% of the base$/.exec((await page.locator('#share').textContent())!)?.[1])
       expect(Math.abs(share - (rest / whole) * 100)).toBeLessThan(1)
       // What it no longer needs is crossed out.
       if (rive) await expect(page.locator('#parts tr', { hasText: 'translator' }).locator('del')).toHaveText(/KB/)
@@ -262,7 +262,7 @@ test.describe('the page for own files', () => {
         await expect(page.locator('#note')).toContainText('The browser plays it without a player.')
         await expect(is).toHaveText([/KB/, '–', '–', '–', '–', /KB/])
         await expect(page.locator('#rate')).toHaveText('–')
-      }
+      } else if (!rive) await expect(page.locator('#rate')).toHaveText(/^\d+$/)
       await expect(page.locator('#build')).not.toContainText('NaN')
       if (css) await expect(page.locator('#first')).toBeHidden()
       else await expect.poll(() => page.locator('#first img').evaluate((it: HTMLImageElement) => it.complete && it.naturalWidth > 0)).toBe(true)
@@ -277,22 +277,44 @@ test.describe('the page for own files', () => {
       else {
         // A state machine can wait for input after its first frame.
         await page.waitForFunction(() => {
-          const it = document.querySelector('bloddie-player')!
-          return String(it.src).startsWith('blob:') && !!it.player?.info
+          const it = document.querySelector<HTMLElementTagNameMap['bloddie-player']>('#result')!
+          return String(it?.src).startsWith('blob:') && !!it.player?.info
         })
         // It pauses out of view.
         await bed.scrollIntoViewIfNeeded()
-        if (!rive) await draws(page.locator('#patient'))
+        if (!rive) await draws(page.locator('#result'))
       }
       if (process.env.SHOTS && browserName === 'chromium') {
         await page.waitForTimeout(1500)
         await page.evaluate(() => window.scrollTo(0, 0))
         await page.screenshot({ fullPage: true, path: `${process.env.SHOTS}/${file.split('.')[0]}-${width}.png` })
       }
+      // Both at the same moment, each on its side of the line, which a pointer and the keys move.
+      await page.locator('#compare').click()
+      const line = page.locator('#split'), other = page.locator(css ? '#bed iframe' : '#result')
+      await expect(line).toBeVisible()
+      await line.scrollIntoViewIfNeeded()
+      const box = (await line.boundingBox())!, room = (await bed.boundingBox())!
+      await page.mouse.move(box.x + box.width / 2, box.y + 20)
+      await page.mouse.down()
+      await page.mouse.move(room.x + room.width / 4, box.y + 20, { steps: 4 })
+      await page.mouse.up()
+      await expect(line).toHaveAttribute('aria-valuenow', '25')
+      await page.keyboard.press('ArrowRight')
+      await expect(line).toHaveAttribute('aria-valuenow', '27')
+      await expect(page.locator('#patient')).toHaveCSS('clip-path', /73%/)
+      await expect(other).toHaveCSS('clip-path', /27%/)
+      if (!rive) {
+        await expect(page.locator('#rate')).toHaveText(css ? /^\d+ \/ –$/ : /^\d+ \/ \d+$/)
+        const at = () => page.locator('#frame').evaluate((it: HTMLInputElement) => Number(it.value)), was = await at()
+        await expect.poll(at).not.toBe(was)
+      }
+      if (process.env.SHOTS && browserName === 'chromium') await page.screenshot({ path: `${process.env.SHOTS}/${file.split('.')[0]}-${width}-compare.png` })
       await original.click()
-      await expect(page.locator('#bed iframe')).toHaveCount(0)
+      await expect(line).toBeHidden()
+      await expect(other).toBeHidden()
       await page.waitForFunction(() => {
-        const it = document.querySelector('bloddie-player')!
+        const it = document.querySelector<HTMLElementTagNameMap['bloddie-player']>('#patient')!
         return it.src instanceof ArrayBuffer && !!it.player?.info
       })
       if (process.env.SHOTS && browserName === 'chromium') {

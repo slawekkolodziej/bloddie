@@ -1,32 +1,36 @@
-/** Play the local file first. The compiler runs in its own worker after the player is ready. */
+/** Play the local file first. The compiler runs in its own worker after the player is ready. Then both versions can play at the same moment. */
 import { stats, type AnimationInfo, type Stats } from 'bloddie'
 import 'bloddie/element'
 import type { Report } from 'bloddie/optimize/browser'
 import type { Parts } from '../../scripts/player-sizes.ts'
 
 const by = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
-let patient = document.querySelector<HTMLElementTagNameMap['bloddie-player']>('bloddie-player')!
+type Tag = HTMLElementTagNameMap['bloddie-player']
+const patient = document.querySelector<Tag>('bloddie-player')!
 const bed = by('bed'), said = by('said'), frame = by<HTMLInputElement>('frame'), toggle = by('toggle'), paper = by('paper')
 
-let counters: () => Promise<Stats | undefined> = stats
+type Read = () => Promise<Stats | undefined>
+let counters: Read[] = [stats]
 let job: AbortController | undefined
-let sheet: HTMLIFrameElement | undefined
-const tabs = { original: by<HTMLButtonElement>('original'), optimized: by<HTMLButtonElement>('optimized') }, save = by<HTMLAnchorElement>('save')
+const tabs = { original: by<HTMLButtonElement>('original'), optimized: by<HTMLButtonElement>('optimized'), compare: by<HTMLButtonElement>('compare') }, save = by<HTMLAnchorElement>('save')
 const total = (parts: Parts) => parts.reduce((sum, [, bytes]) => sum + bytes, 0)
 const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`
 const attributes = { autoplay: true, loop: true }
 const { players, modules, preview: translator, previewModules, others, zip, rich } = JSON.parse(by('build').dataset.sizes!) as ReturnType<typeof import('../../scripts/player-sizes.ts').playerSizes>
 
 /** The file as a visitor would get it, with all that it takes to play it. */
-interface Version { parts?: Parts; note?: string; first?: { src: string; bytes: number }; save?: { url: string; name: string }; play?: () => unknown }
-type Name = keyof typeof tabs
+interface Version { parts?: Parts; note?: string; other?: { name: string; bytes: number }; first?: { src: string; bytes: number }; save?: { url: string; name: string } }
+type Name = 'original' | 'optimized'
 let versions: Record<Name, Version> = { original: {}, optimized: {} }
-let shown: Name = 'original'
+let shown: keyof typeof tabs = 'original'
 
 function tell(name: Name, version: Version) {
   Object.assign(versions[name], version)
   tabs[name].querySelector('small')!.textContent = version.parts ? kb(total(version.parts)) : name === 'optimized' && !version.note ? 'preparing' : ''
-  if (name === 'optimized') tabs.optimized.disabled = !version.parts && !version.note
+  if (name === 'optimized') {
+    tabs.optimized.disabled = !version.parts && !version.note
+    tabs.compare.disabled = !version.parts
+  }
   panel()
 }
 
@@ -43,8 +47,8 @@ function rows(before: Parts, after?: Parts) {
 }
 
 function panel() {
-  const { original: { parts: before, note = '' }, optimized: { parts: after, note: more = '', first, save: file } } = versions
-  for (const name of ['original', 'optimized'] as const) tabs[name].ariaPressed = `${name === shown}`
+  const { original: { parts: before, note = '', other }, optimized: { parts: after, note: more = '', first, save: file } } = versions
+  for (const [name, tab] of Object.entries(tabs)) tab.ariaPressed = `${name === shown}`
   by('sizes').hidden = !before
   by('parts').replaceChildren(...(before ? rows(before, after) : []).map(([name, was, is, kind]) => {
     const row = document.createElement('tr'), old = document.createElement('td'), now = document.createElement('td')
@@ -56,8 +60,13 @@ function panel() {
     return row
   }))
   const share = before && after ? total(after) / total(before) : 1
-  by('share').textContent = share < 0.995 ? `${Math.max(1, Math.round(share * 100))}% of the original${total(after!) < before![0]![1] ? ',\nand less than your file alone' : ''}` : ''
+  by('share').textContent = share < 0.995 ? `${Math.max(1, Math.round(share * 100))}% of the base${total(after!) < before![0]![1] ? ',\nless than your file alone' : ''}` : ''
   by('note').textContent = [more, note].filter(Boolean).join('\n')
+  by('versus').hidden = !other || !before
+  if (other && before) {
+    by('versus').querySelector('span')!.textContent = `Your file (${kb(before[0]![1])}) and ${other.name} (${kb(other.bytes)}) weigh `.replaceAll(' KB', '\u00a0KB')
+    by('versus').querySelector('strong')!.textContent = `${kb(before[0]![1] + other.bytes)} in total`
+  }
   by('first').hidden = !first
   if (first) {
     by('first').querySelector('img')!.src = first.src
@@ -67,21 +76,146 @@ function panel() {
   if (file) Object.assign(save, { href: file.url, download: file.name })
 }
 
-/** From here on, by what this gives. CSS has nobody to ask. */
-function count(read: () => Promise<Stats | undefined> = async () => undefined) {
-  counters = read
-  before = undefined
-  by('busy').textContent = by('rate').textContent = '–'
+/** One of the two on the bed, where they lie on top of each other. */
+interface Side {
+  node: HTMLElement
+  ready: Promise<unknown>
+  seek(frame: number): void
+  run(on: boolean): void
+  /** CSS has nobody to ask. */
+  read?: Read
+  /** Where it is, if it doesn't say so by itself. */
+  at?(): number
+}
+let sides: Partial<Record<Name, Side>> = {}
+let time = { first: 0, frames: 1, rate: 60 }
+/** A state machine decides for itself what comes next, so nobody can seek in it. */
+let free = false
+let playing = true
+let clock = 0
+
+const seated = (node: Tag, read: Read): Side => ({
+  node, read,
+  ready: new Promise((done) => node.addEventListener('ready', done, { once: true })),
+  seek: (frame) => node.player?.seek(frame),
+  run: (on) => on ? node.play() : node.pause(),
+})
+const blank = patient.cloneNode(false) as Tag
+for (const name of ['src', 'width', 'height', 'autoplay', 'id']) blank.removeAttribute(name)
+
+function seat(name: Name, side?: Side) {
+  sides[name]?.node.remove()
+  delete sides[name]
+  if (!side) return
+  sides[name] = side
+  bed.append(side.node)
 }
 
-function show(name: Name) {
+/** A worker owns its canvas for life, so each player has a new one. */
+function seatPlayer(name: Name, src: string | ArrayBuffer, read: Read) {
+  const node = blank.cloneNode(false) as Tag
+  node.id = name === 'original' ? 'patient' : 'result'
+  node.addEventListener('frame', (event) => { if (shown === name && (document.activeElement !== frame || playing)) frame.value = `${(event as CustomEvent<number>).detail}` })
+  node.addEventListener('error', (event) => { said.textContent = `No luck: ${(event as CustomEvent<Error>).detail.message}` })
+  seat(name, seated(node, read))
+  node.src = src
+  return node
+}
+
+function seatSheet(html: string) {
+  const node = document.createElement('iframe')
+  // What only looks at the scroll position has no time to set.
+  const all = () => node.contentDocument?.getAnimations().filter((it) => it.timeline === node.contentDocument!.timeline) ?? []
+  node.title = 'CSS animation'
+  node.sandbox.add('allow-same-origin')
+  node.srcdoc = html
+  seat('optimized', {
+    node,
+    ready: new Promise((done) => { node.onload = done }),
+    seek: (at) => { for (const it of all()) it.currentTime = ((at - time.first) / time.rate) * 1000 },
+    run: (on) => { for (const it of all()) on ? it.play() : it.pause() },
+    at: () => time.first + ((Number(all()[0]?.currentTime ?? 0) / 1000) * time.rate) % time.frames,
+  })
+}
+
+const seen = () => (shown === 'compare' ? ['original', 'optimized'] as const : [shown]).map((name) => sides[name]).filter((it) => it !== undefined)
+
+function play(on: boolean) {
+  playing = on
+  toggle.textContent = on ? 'pause' : 'play'
+  cancelAnimationFrame(clock)
+  const all = seen(), together = shown === 'compare' && !free
+  for (const side of all) side.run(on && !together)
+  if (!on || !(together || all[0]?.at)) return
+  // Both get the same moment from here, in each frame, so they can't drift apart.
+  const from = Number(frame.value) - time.first, start = performance.now()
+  const tick = () => {
+    const now = together ? time.first + (from + ((performance.now() - start) / 1000) * time.rate) % time.frames : all[0]!.at!()
+    if (together) for (const side of all) side.seek(now)
+    frame.value = `${now}`
+    clock = requestAnimationFrame(tick)
+  }
+  tick()
+}
+
+/** Shows what the chosen tab is about, at the frame where the last one was. */
+async function arrange() {
+  const now = shown, all = seen(), at = Number(frame.value)
+  cancelAnimationFrame(clock)
+  for (const side of Object.values(sides)) {
+    side.node.style.visibility = all.includes(side) ? '' : 'hidden'
+    if (!all.includes(side) || now === 'compare') side.run(false)
+  }
+  bed.classList.toggle('compare', now === 'compare')
+  by('split').hidden = now !== 'compare'
+  frame.disabled = free
+  counters = all.map(({ read }) => read ?? (async () => undefined))
+  before = []
+  by('busy').textContent = by('rate').textContent = '–'
+  await Promise.all(all.map(({ ready }) => ready))
+  if (now !== shown || all.some((it) => !Object.values(sides).includes(it))) return
+  if (!free) for (const side of all) side.seek(at)
+  play(playing)
+}
+
+/** What each version needs to start again from its beginning. */
+let restart: Partial<Record<Name, () => void>> = {}
+function show(name: keyof typeof tabs) {
   if (name === shown) return
   shown = name
   panel()
-  count()
-  versions[name].play?.()
+  // Two state machines are only the same if they start together.
+  if (name === 'compare' && free) for (const again of Object.values(restart)) again()
+  else if (name !== 'original' && !sides.optimized) restart.optimized?.()
+  arrange()
 }
-for (const name of ['original', 'optimized'] as const) tabs[name].onclick = () => show(name)
+for (const name of ['original', 'optimized', 'compare'] as const) tabs[name].onclick = () => show(name)
+
+const split = by('split')
+function cut(percent: number) {
+  const at = Math.min(100, Math.max(0, percent))
+  bed.style.setProperty('--at', `${at}%`)
+  split.ariaValueNow = `${Math.round(at)}`
+}
+split.onpointerdown = (event) => { split.setPointerCapture(event.pointerId); event.preventDefault(); split.focus() }
+split.onpointermove = (event) => {
+  if (!split.hasPointerCapture(event.pointerId)) return
+  const { left, width } = bed.getBoundingClientRect()
+  cut(((event.clientX - left) / width) * 100)
+}
+split.onkeydown = ({ key }) => {
+  const step = { ArrowLeft: -2, ArrowRight: 2, Home: -100, End: 100 }[key]
+  if (step) cut(Number(split.ariaValueNow) + step)
+}
+// The hidden half of a state machine feels the same pointer.
+for (const type of ['pointerdown', 'pointerup', 'pointermove', 'click']) bed.addEventListener(type, (event) => {
+  if (shown !== 'compare' || !free || !event.isTrusted) return
+  const target = event.target as Element, other = seen().find(({ node }) => !node.contains(target))
+  if (seen().every(({ node }) => !node.contains(target))) return
+  const Kind = event.constructor as typeof PointerEvent
+  other?.node.querySelector('canvas')?.dispatchEvent(new Kind(type, event as PointerEvent))
+}, { capture: true })
+
 /** What a data URL has in it. */
 function inside(url: string) {
   const [header, body] = url.split(/,(.*)/s)
@@ -133,22 +267,6 @@ function explain(problem: string | undefined) {
   return [...new Set(lines)].join(' ')
 }
 
-// A worker owns its canvas for life. Give each new player a fresh canvas.
-function replacePlayer() {
-  const next = patient.cloneNode(false) as typeof patient
-  for (const name of ['src', 'width', 'height']) next.removeAttribute(name)
-  patient.replaceWith(next)
-  patient = next
-  listen(next)
-}
-
-function clearSheet() {
-  sheet?.remove()
-  sheet = undefined
-  patient.style.visibility = ''
-  frame.disabled = false
-}
-
 type Preview = { build: string; mask: number }
 const chosen = <T>(all: readonly T[], mask: number) => all.filter((_, i) => mask & (1 << i))
 
@@ -181,7 +299,7 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   const variant = player === 'compiled' ? report.build! : /\.((?:acts|reel)-[\w-]+)\.bin$/.exec(src)?.[1] ?? player
   const engine: Parts = [...players.engine!, ...chosen(modules, report.modules | (archive ? zip : 0))]
   const [name, bytes] = others[preview ? (preview.mask & 3 ? 'rive' : 'riveLite') : /\.lottie$/i.test(file.name) ? 'dotLottie' : report.modules & rich ? 'lottie' : 'light']
-  tell('original', { parts: [source, ...(preview ? needs : engine)], note: `For comparison, the ${name} player is ${kb(bytes)}.` })
+  tell('original', { parts: [source, ...(preview ? needs : engine)], note: '', other: { name, bytes } })
   const now = player === 'engine' ? engine : players[variant] ?? []
   let html = ''
   let blob: Blob
@@ -197,69 +315,50 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   signal.throwIfAborted()
   const url = URL.createObjectURL(blob)
   signal.addEventListener('abort', () => URL.revokeObjectURL(url), { once: true })
-  const swap = (src: string | ArrayBuffer) => {
-    clearSheet()
-    replacePlayer()
-    patient.src = src
-    play(true)
+  const readOriginal = preview ? (await import('bloddie/riv')).stats : stats
+  const readOptimized = html || player === 'engine' ? stats : (await import('bloddie/optimized')).stats
+  signal.throwIfAborted()
+  free = !!preview?.build.startsWith('acts')
+  restart = {
+    original: () => seatPlayer('original', original, readOriginal),
+    optimized: () => { if (html) seatSheet(html); else seatPlayer('optimized', url + '#' + ext, readOptimized) },
   }
-  versions.original.play = async () => {
-    const read = preview ? (await import('bloddie/riv')).stats : stats
-    if (signal.aborted || shown !== 'original') return
-    count(read)
-    swap(original)
-  }
+  frame.disabled = free
   tell('optimized', {
     parts: [['your file', after], ...now],
     note: [html ? 'The optimized version is HTML and CSS. The browser plays it without a player.' : '', explain(result.problem)].filter(Boolean).join(' '),
     first, save: { url, name: file.name.replace(/\.[^.]+$/, '') + ext },
-    async play() {
-      if (!html) {
-        const read = player === 'engine' ? stats : (await import('bloddie/optimized')).stats
-        if (signal.aborted || shown !== 'optimized') return
-        count(read)
-        swap(url + '#' + ext)
-        return
-      }
-      patient.pause()
-      patient.style.visibility = 'hidden'
-      frame.disabled = true
-      sheet = document.createElement('iframe')
-      sheet.title = 'CSS animation'
-      sheet.sandbox.add('allow-same-origin')
-      sheet.srcdoc = html
-      sheet.onload = () => play(playing)
-      bed.append(sheet)
-      play(true)
-    },
   })
 }
 
 async function admit(file: File) {
   job?.abort()
   const { signal } = job = new AbortController()
-  clearSheet()
+  seat('optimized')
+  restart = {}
+  free = false
   versions = { original: {}, optimized: {} }
   shown = 'original'
   for (const name of ['original', 'optimized'] as const) tell(name, {})
   said.textContent = ''
   if (file.size > 60e6) return void (said.textContent = 'Please choose a file of up to 60 MB.')
   const rive = /\.riv$/i.test(file.name)
-  let bytes: ArrayBuffer
+  let bytes: ArrayBuffer, read: Read
   try {
     bytes = await file.arrayBuffer()
     if (rive && new TextDecoder().decode(bytes.slice(0, 4)) !== 'RIVE') throw new Error('This is not a Rive file.')
-    const read = rive ? (await import('bloddie/riv')).stats : stats
+    read = rive ? (await import('bloddie/riv')).stats : stats
     if (signal.aborted) return
-    count(read)
   } catch (error) {
     if (!signal.aborted) said.textContent = (error as Error).message
     return
   }
   by('name').textContent = file.name
-  replacePlayer()
-  patient.addEventListener('ready', event => {
+  frame.value = '0'
+  const node = seatPlayer('original', bytes, read)
+  node.addEventListener('ready', event => {
     const { preview } = (event as CustomEvent<{ preview?: Preview }>).detail
+    about(event as CustomEvent<AnimationInfo>)
     requestAnimationFrame(() => {
       if (signal.aborted) return
       const timer = setTimeout(() => {
@@ -270,34 +369,26 @@ async function admit(file: File) {
       }).finally(() => clearTimeout(timer))
     })
   }, { once: true, signal })
-  patient.src = bytes
-  play(true)
-}
-let playing = true
-const play = (on: boolean) => {
-  playing = on
-  toggle.textContent = on ? 'pause' : 'play'
-  // While it loads, its onload does this.
-  if (sheet) for (const animation of sheet.contentDocument?.readyState === 'complete' ? sheet.contentDocument.getAnimations() : []) on ? animation.play() : animation.pause()
-  else if (on) patient.play()
-  else patient.pause()
+  playing = true
+  arrange()
 }
 
-function listen(element: typeof patient) {
-  element.addEventListener('ready', (event) => {
-    const { width, height, duration, frameRate, firstFrame, lastFrame, warnings } = (event as CustomEvent<AnimationInfo>).detail
-    by('info').textContent = `${width} × ${height}, ${duration.toFixed(1)} s, ${Math.round(frameRate)} fps`
-    Object.assign(frame, { min: firstFrame, max: lastFrame })
-    const others = warnings.filter((it) => !/^Image \d+ was skipped/.test(it)), images = warnings.length - others.length
-    if (images) others.push(`${images === 1 ? 'an image' : `${images} images`} could not be loaded. Choose a file with the images inside`)
-    said.textContent = others.length ? `It plays, but ${others.join(', ')}.` : ''
-  })
-  element.addEventListener('error', (event) => { said.textContent = `No luck: ${(event as CustomEvent<Error>).detail.message}` })
-  element.addEventListener('frame', (event) => { if (document.activeElement !== frame || playing) frame.value = `${(event as CustomEvent<number>).detail}` })
+function about({ detail }: CustomEvent<AnimationInfo>) {
+  const { width, height, duration, frameRate, firstFrame, lastFrame, warnings } = detail
+  by('info').textContent = `${width} × ${height}, ${duration.toFixed(1)} s, ${Math.round(frameRate)} fps`
+  Object.assign(frame, { min: firstFrame, max: lastFrame })
+  time = { first: firstFrame, frames: duration * frameRate || 1, rate: frameRate }
+  const others = warnings.filter((it) => !/^Image \d+ was skipped/.test(it)), images = warnings.length - others.length
+  if (images) others.push(`${images === 1 ? 'an image' : `${images} images`} could not be loaded. Choose a file with the images inside`)
+  said.textContent = others.length ? `It plays, but ${others.join(', ')}.` : ''
 }
-listen(patient)
+
+// The first one is in the page already.
+sides.original = seated(patient, stats)
+patient.addEventListener('ready', (event) => about(event as CustomEvent<AnimationInfo>))
+patient.addEventListener('frame', (event) => { if (document.activeElement !== frame || playing) frame.value = `${(event as CustomEvent<number>).detail}` })
 toggle.onclick = () => play(!playing)
-frame.oninput = () => { play(false); patient.player?.seek(Number(frame.value)) }
+frame.oninput = () => { const at = Number(frame.value); play(false); for (const side of seen()) side.seek(at) }
 // It says what it would do.
 paper.onclick = () => { paper.textContent = bed.classList.toggle('paper') ? 'on black' : 'on white' }
 
@@ -311,16 +402,18 @@ addEventListener('drop', (event) => {
   if (file) admit(file)
 })
 
-let before: [Stats, number] | undefined
+let before: ([Stats, number] | undefined)[] = []
 setInterval(async () => {
-  const read = counters
-  const now = document.hidden ? undefined : await read(), time = performance.now()
-  if (read !== counters) return
-  if (!now) return
-  if (before && now.renders > before[0].renders) {
-    const frames = now.renders - before[0].renders
-    by('rate').textContent = `${Math.round((frames * 1000) / (time - before[1]))}`
-    by('busy').textContent = ((now.busy - before[0].busy) / frames).toFixed(2)
-  }
-  before = [now, time]
+  const reads = counters
+  if (document.hidden) return
+  const now = await Promise.all(reads.map((read) => read())), time = performance.now()
+  if (reads !== counters) return
+  const all = now.map((it, i) => {
+    const last = before[i]
+    if (!it || !last || it.renders <= last[0].renders) return
+    const frames = it.renders - last[0].renders
+    return { rate: `${Math.round((frames * 1000) / (time - last[1]))}`, busy: ((it.busy - last[0].busy) / frames).toFixed(2) }
+  })
+  if (all.some(Boolean)) for (const name of ['rate', 'busy'] as const) by(name).textContent = all.map((it) => it?.[name] ?? '–').join(' / ')
+  before = now.map((it) => it && [it, time])
 }, 1000)
