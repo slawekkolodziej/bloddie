@@ -107,8 +107,8 @@ test "a row counts as one color exactly if all its pixels have it" (seed: u64) {
     gradient_row(mut row, ramp, inv, false, 0.0, last, x, y)
     let same = true
     for i in 1..n { if px_at(row, i) != px_at(row, 0) { same = false } }
-    match shade_of_row(.Gradient { inv, radial: false, focal: 0.0, last }, ramp, x, x + n.to_i32(), y) {
-        .Solid(color) => { assert same && color == px_at(row, 0) }
+    match solid_of_row(inv, last, ramp, x, x + n.to_i32(), y) {
+        .Some(color) => { assert same && color == px_at(row, 0) }
         _ => { assert !same }
     }
 }

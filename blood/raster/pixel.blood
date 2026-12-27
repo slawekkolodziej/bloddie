@@ -81,6 +81,13 @@ priv fn fill_row(mut dst: [u8], color: u32) {
             i += 64
         }
     }
+    if dst.len >= 32 {
+        // Every pixel gets the same color. The last store can overlap the previous one.
+        let last = (dst.len - 32) / 4 * 4
+        if i < last { std.simd.u32x8.store(v, mut dst, i) }
+        if i < dst.len { std.simd.u32x8.store(v, mut dst, last) }
+        return
+    }
     if dst.len >= 4 {
         let end = dst.len - 4
         while i <= end {
@@ -91,7 +98,7 @@ priv fn fill_row(mut dst: [u8], color: u32) {
 }
 
 /// One premultiplied color over a run of pixels.
-@inline(always)
+@inline(never)
 @overflow(wrap)
 priv fn over_solid(mut dst: [u8], color: u32) {
     let k = 255 - (color >> 24u32)
