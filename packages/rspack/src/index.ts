@@ -85,6 +85,10 @@ export class BloddiePlugin {
     options.module.rules.push({ resourceQuery: new RegExp(`^\\${SHOWN}`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all, shown } }] })
     // Whatever other rules say: inlined, the rarely needed parts of the worker would always be downloaded, a third larger.
     options.module.rules.push({ include: [player, own], dependency: 'url', type: 'asset/resource' })
+    // optimized.js and riv.js refer to the same workers and wasm as tags and
+    // compiled imports. Give all three the same file name, even after minification.
+    const players = ['compiled', 'riv'].map(folder => join(player, 'plugins', folder) + sep)
+    options.module.rules.push({ include: players, dependency: 'url', type: 'javascript/auto', use: [app] })
     // Each import brings its player, so the components of the package must not bring the engine to all of them.
     options.resolve.alias = { ...(options.resolve.alias || {}), 'bloddie/element$': element, [`${player}engine.js`]: false }
 

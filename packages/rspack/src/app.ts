@@ -23,7 +23,8 @@ export const SHOWN = '?bloddie-shown='
 /** See packages/core/src/strays.ts. */
 export const strays = fileURLToPath(new URL('./strays.js', import.meta.url))
 
-export default async function (this: LoaderContext<{ choices: Choices; element: string; shown: Map<string, string[]> }>) {
+export const raw = true
+export default async function (this: LoaderContext<{ choices: Choices; element: string; shown: Map<string, string[]> }>, source: Buffer) {
   if (this.resourceQuery.startsWith(SHOWN)) {
     const hash = createHash('sha256')
     for (const file of this.getOptions().shown.get(this.resourceQuery.slice(SHOWN.length)) ?? []) {
@@ -32,16 +33,19 @@ export default async function (this: LoaderContext<{ choices: Choices; element: 
     }
     return `void '${hash.digest('hex')}'`
   }
+  const add = (name: string, data: Uint8Array | string) => {
+    const file = nameOf(this._compilation, name, data)
+    this.emitFile(file, Buffer.from(data as string), undefined, { minimized: true, immutable: true })
+    return file
+  }
+  const url = (name: string, data: Uint8Array) => `__webpack_public_path__ + ${JSON.stringify(add(name, data))}`
+  // new URL() in a player script. Keep the original bytes of the worker or wasm.
+  if (!this.resourceQuery) return `module.exports = ${url(basename(this.resourcePath), source)}`
   this.cacheable(false)
   const { choices, element } = this.getOptions()
   if (this.resourceQuery === AUTO) {
     const own = this.mode !== 'production' && choices.auto.sure() ? `\nimport { own } from ${JSON.stringify(strays)}\nown()` : ''
     return !choices.auto.decided() ? 'export {}' : `import ${JSON.stringify(choices.auto.why() ? element : choices.auto.styled() ? runtime('').css + CSS_APP : this.resourcePath + APP)}${own}`
-  }
-  const add = (name: string, data: Uint8Array | string) => {
-    const file = nameOf(this._compilation, name, data)
-    this.emitFile(file, Buffer.from(data as string), undefined, { minimized: true, immutable: true })
-    return file
   }
   if (this.resourceQuery === CSS_APP) return `import { start } from ${JSON.stringify(this.resourcePath)}\nstart(${codeFor(await styledFor(choices, (name, data) => marked(add(name, data))))})`
   const riv = slashes(this.resourcePath) === rivRuntime('').page
@@ -50,7 +54,6 @@ export default async function (this: LoaderContext<{ choices: Choices; element: 
   const start = `import { start } from ${JSON.stringify(all.length ? runtime('').films : this.resourcePath)}\n`
   if (!files) return start
   const { worker, wasm } = files
-  const url = (name: string, data: Uint8Array) => `__webpack_public_path__ + ${JSON.stringify(add(name, data))}`
   const known = await Promise.all(all.map(async ({ path, film }) => [url(basename(path), (await choices.live(path, false)).data), url(`${basename(path, extname(path))}.bin`, film.data)]))
   return `${start}start({ workerUrl: ${url(basename(worker), readFileSync(worker))}, wasmUrl: ${url(basename(wasm), readFileSync(wasm))} }${known.length ? `, ${known.flat().join(` + '|' + `)}` : ''})`
 }
