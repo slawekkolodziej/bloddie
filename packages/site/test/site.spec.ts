@@ -302,3 +302,12 @@ test('the button for the background says what it would do', async ({ page }) => 
   for (const now of ['on white', 'on black', 'on white']) { await expect(paper).toHaveText(now); await paper.click() }
   await expect(paper).not.toHaveAttribute('aria-pressed', /./)
 })
+
+test('an address without a page says so, and leads back', async ({ page, said }) => {
+  expect((await page.goto('/llms.txt'))!.status()).toBe(404)
+  await expect(page.locator('h1')).toHaveText('no pulse here')
+  await page.getByRole('link', { name: 'back to the front' }).click()
+  await expect(page).toHaveURL('/')
+  // Browsers report this one themselves.
+  said.splice(0, said.length, ...said.filter((it) => !/404/.test(it)))
+})

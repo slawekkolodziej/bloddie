@@ -27,7 +27,9 @@ export async function serve(folder = fileURLToPath(new URL('../dist', import.met
     let file = join(folder, decodeURIComponent(new URL(request.url!, 'http://x').pathname))
     if (file.endsWith('/')) file += 'index.html'
     if (!extname(file)) file += '.html'
-    if (!file.startsWith(folder) || !existsSync(file) || !statSync(file).isFile()) return void response.writeHead(404).end()
+    const missing = !file.startsWith(folder) || !existsSync(file) || !statSync(file).isFile()
+    if (missing) file = join(folder, '404.html')
+    if (!existsSync(file)) return void response.writeHead(404).end()
     const type = types[extname(file)] ?? 'application/octet-stream'
     const accepts = String(request.headers['accept-encoding'] ?? '')
     const encoding = /font|audio|zip/.test(type) ? '' : /\bbr\b/.test(accepts) ? 'br' : /gzip/.test(accepts) ? 'gzip' : ''
@@ -38,7 +40,7 @@ export async function serve(folder = fileURLToPath(new URL('../dist', import.met
       if (encoding) data = encoding === 'br' ? brotliCompressSync(data) : gzipSync(data, { level: 9 })
       kept.set(key, data)
     }
-    response.writeHead(200, {
+    response.writeHead(missing ? 404 : 200, {
       ...headers, 'content-type': type, 'content-length': data.length, vary: 'accept-encoding', ...(encoding && { 'content-encoding': encoding }),
       'cache-control': file.includes('/_astro/') ? cached.hashed : cached.other,
     }).end(data)
