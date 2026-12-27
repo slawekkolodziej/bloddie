@@ -29,6 +29,9 @@ pub struct Runner {
     priv kept: Vec<Kept>
     priv joints: Vec<Joint>
     priv next: geom.Path
+    /// One contour of a line, and its dashes.
+    priv piece: geom.Path
+    priv cut: geom.Path
     priv work: geom.Scratch
     priv mats: Vec<geom.Mat>
     priv dash: Vec<f32>
@@ -36,6 +39,8 @@ pub struct Runner {
     priv open: Vec<bool>
     priv clips: Vec<geom.Rect>
     priv paint: dlist.Paint
+    /// The deviation of the blur for whatever is painted next, in device pixels.
+    priv soft: geom.Vec2
     /// For [[dlist.PLAIN]]: which operation made a matrix.
     priv plain: bool
     priv makers: Map<u32, u32>
@@ -53,8 +58,8 @@ pub struct Runner {
 
 pub fn Runner.new(p: Program) -> Runner {
     let r = Runner {
-        regs: p.regs.clone(), shapes: [], kept: [], joints: [], next: geom.Path.new(), work: geom.Scratch.new(), mats: [], dash: [], open: [], clips: []
-        paint: .Solid { color: dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }, plain: false, makers: Map.new(), code: [], seat: 0, shift: 0.0, sheet: Sheet.new(), led: false, sizes: []
+        regs: p.regs.clone(), shapes: [], kept: [], joints: [], next: geom.Path.new(), piece: geom.Path.new(), cut: geom.Path.new(), work: geom.Scratch.new(), mats: [], dash: [], open: [], clips: []
+        paint: .Solid { color: dlist.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }, soft: geom.ORIGIN, plain: false, makers: Map.new(), code: [], seat: 0, shift: 0.0, sheet: Sheet.new(), led: false, sizes: []
     }
     for x in p.paths {
         let path = geom.Path.new()
@@ -141,8 +146,9 @@ pub fn Runner.run(mut r: Runner, p: Program, view: geom.Mat, width: u32, height:
             ALONG => { if dlist.built(dlist.LINES) && r.has_room(v[1]) { r.settle(v[1]); let m = seat(r.shapes[v[1]].path, r.f(v[2]), mut r.work); r.set_mat(v[0], m) } }
             SOLID => r.paint = .Solid { color: unpacked(faded(r.regs[v[0]], r.f(v[1]))) }
             LINEAR | RADIAL => { if dlist.built(dlist.RAMPS) { r.ramp(op == RADIAL, v, mut out) } }
-            FILL => { if SHEET { r.note_fill(view, v, out) } else if r.has_room(v[0]) { r.fill(view, v, mut out) } }
-            STROKE => if SHEET { r.note_line(view, v, out) } else { if dlist.built(dlist.LINES) { r.stroke(view, v, lines, mut out); lines += 1 } }
+            SOFT => { if dlist.built(dlist.SOFT) { r.soften(view, v) } }
+            FILL => { if SHEET { r.note_fill(view, v, out) } else if r.has_room(v[0]) { r.fill(view, v, mut out) }; r.soft = geom.ORIGIN }
+            STROKE => if SHEET { r.note_line(view, v, out) } else { if dlist.built(dlist.LINES) { r.stroke(view, v, lines, mut out); lines += 1 }; r.soft = geom.ORIGIN }
             CLIP => if SHEET { r.note_clip(view, v); r.open.push(true); r.clips.push(r.shown()) } else {
                 let m = view.mul(r.mat(v[1]))
                 let from = mark(out)
@@ -260,6 +266,52 @@ priv fn seat(p: geom.Path, part: f32, mut s: geom.Scratch) -> geom.Mat {
     out
 }
 
+/// A pattern that begins somewhere on a path goes around it once and is cut off where it began, instead of filling both sides. Makes it one that is as long as the path.
+priv fn once_around(mut dash: Vec<f32>, total: f32, shift: f32, all: f32, single: bool) -> f32 {
+    let begin = -shift - (-shift / all).floor() * all
+    let n = dash.len()
+    // Where it begins at the start of the only contour, there is nothing to cut.
+    if (begin == 0.0 && single) || !(all / total * n.to_f32() < MOST_PARTS.to_f32()) { return shift }
+    let (at, i) = (0.0f32, n)
+    while at < all && i < MOST_PARTS * 2 {
+        let x = geom.min(dash[i % n], all - at)
+        dash.push(x)
+        at += x
+        i += 1
+    }
+    // Where it begins, there is a new dash, even if the last one ends there.
+    if i % 2 != n % 2 { dash.push(0.0) }
+    for k in 0..dash.len() - n { dash[k] = dash[k + n] }
+    dash.truncate(dash.len() - n)
+    -begin
+}
+
+/// The pattern goes on from one contour to the next.
+priv fn Runner.dash_around(mut r: Runner, shape: u32, total: f32, shift: f32, all: f32) {
+    let count: u64 = 0
+    for x in r.shapes[shape].path.verbs { if x is .Move { count += 1 } }
+    let left = once_around(mut r.dash, total, shift, all, count < 2)
+    if count < 2 { geom.dash(r.shapes[shape].path, r.dash, left, mut r.work, mut r.next); return }
+    r.next.clear()
+    let (verb, pt) = (0u64, 0u64)
+    let path = r.shapes[shape].path
+    while verb < path.verbs.len() {
+        r.piece.clear()
+        let first = true
+        while verb < path.verbs.len() && (first || !(path.verbs[verb] is .Move)) {
+            let n: u64 = match path.verbs[verb] { .Move | .Line => 1, .Cubic => 3, .Close => 0 }
+            r.piece.verbs.push(path.verbs[verb])
+            for k in pt..std.num.min(pt + n, path.pts.len()) { r.piece.pts.push(path.pts[k]) }
+            pt += n
+            verb += 1
+            first = false
+        }
+        geom.dash(r.piece, r.dash, left, mut r.work, mut r.cut)
+        r.next.append(r.cut, geom.IDENTITY)
+        left += r.piece.length(mut r.work)
+    }
+}
+
 priv fn Runner.dashes(mut r: Runner, v: [u32]) {
     if !r.has_room(v[1]) { return }
     r.settle(v[1])
@@ -282,7 +334,7 @@ priv fn Runner.dashes(mut r: Runner, v: [u32]) {
         r.shapes[v[0]].shift = shift
         return
     }
-    if total > 0.0 { geom.dash(r.shapes[v[1]].path, r.dash, shift, mut r.work, mut r.next) } else { r.next.clear() }
+    if total > 0.0 { r.dash_around(v[1], total, shift, all) } else { r.next.clear() }
     if !geom.take(mut r.work.room, r.next.pts.len()) { r.next.clear() }
     r.keep(v[0])
 }
@@ -346,8 +398,59 @@ priv fn measure(l: dlist.List, m: Mark) -> geom.Rect {
 
 pub fn Runner.shown(r: Runner) -> geom.Rect { r.clips[r.clips.len() - 1] }
 
+priv fn Runner.soften(mut r: Runner, view: geom.Mat, v: [u32]) {
+    let (m, s) = (view.mul(r.mat(v[1])), r.f(v[0]) * 0.5)
+    // Of a blur that is as wide every way in the space of the path, this is how wide it is across and down.
+    r.soft = geom.vec2(geom.vec2(m.a, m.c).len() * s, geom.vec2(m.b, m.d).len() * s)
+    if !(r.soft.x.is_finite() && r.soft.y.is_finite()) { r.soft = geom.ORIGIN }
+}
+
+/// So far a blur reaches, in its deviations.
+priv const REACH: f32 = 3.0
+/// Below this it is as good as none.
+priv const SHARP: f32 = 0.2
+priv fn grown(b: geom.Rect, s: geom.Vec2) -> geom.Rect { let (x, y) = ((s.x * REACH).ceil() + 1.0, (s.y * REACH).ceil() + 1.0); geom.Rect { x0: b.x0 - x, y0: b.y0 - y, x1: b.x1 + x, y1: b.y1 + y } }
+
+/// The same with soft edges: a layer with the shape is blurred. A gradient is cut to that instead, as its colors stay where they are.
+@inline(never)
+priv fn Runner.put_soft(mut r: Runner, from: Mark, m: geom.Mat, rule: dlist.FillRule, blend: u32, soft: geom.Vec2, mut out: dlist.List) {
+    // What is outside of the picture still shines into it. From further than it is large, nobody could tell.
+    let shown = r.shown()
+    let far = geom.vec2(geom.min(soft.x, (shown.x1 - shown.x0) / REACH), geom.min(soft.y, (shown.y1 - shown.y0) / REACH))
+    let bounds = measure(out, from).intersect(grown(shown, far))
+    let on = grown(bounds, soft).intersect(shown)
+    if bounds.is_empty() || on.is_empty() { rewind(mut out, from); return }
+    let .Some(paint) = r.ink(m, mut out) else { rewind(mut out, from); return }
+    let path = since(out, from)
+    let fx = dlist.Span { at: out.fx.len().to_u32(), len: 1 }
+    out.fx.push(.Blur { sigma_x: soft.x, sigma_y: soft.y, repeat_edge: false })
+    if r.paint is .Solid { .. } {
+        out.ops.push(.Push { bounds })
+        out.ops.push(.Fill { path, rule, paint, blend: .Normal, bounds })
+        out.ops.push(.Pop { alpha: 1.0, blend: mode_of(blend), fx, bounds: on })
+        return
+    }
+    let box = mark(out)
+    out.path.move_to(geom.vec2(on.x0, on.y0))
+    out.path.line_to(geom.vec2(on.x1, on.y0))
+    out.path.line_to(geom.vec2(on.x1, on.y1))
+    out.path.line_to(geom.vec2(on.x0, on.y1))
+    out.path.close()
+    let white = out.add_paint(.Solid { color: dlist.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 } })
+    out.ops.push(.Push { bounds: on })
+    out.ops.push(.Fill { path: since(out, box), rule: .NonZero, paint, blend: .Normal, bounds: on })
+    out.ops.push(.Push { bounds })
+    out.ops.push(.Fill { path, rule, paint: white, blend: .Normal, bounds })
+    out.ops.push(.Pop { alpha: 1.0, blend: .DstIn, fx, bounds: on })
+    out.ops.push(.Pop { alpha: 1.0, blend: mode_of(blend), fx: dlist.Span { at: 0, len: 0 }, bounds: on })
+}
+
 /// Fills what was added since `from`.
 priv fn Runner.put(mut r: Runner, from: Mark, m: geom.Mat, rule: dlist.FillRule, blend: u32, mut out: dlist.List) {
+    if dlist.built(dlist.SOFT) {
+        let soft = r.soft
+        if soft.x > SHARP || soft.y > SHARP { r.put_soft(from, m, rule, blend, soft, mut out); return }
+    }
     let bounds = measure(out, from).intersect(r.shown())
     if bounds.is_empty() { rewind(mut out, from); return }
     let .Some(paint) = r.ink(m, mut out) else { rewind(mut out, from); return }
@@ -357,7 +460,7 @@ priv fn Runner.put(mut r: Runner, from: Mark, m: geom.Mat, rule: dlist.FillRule,
 priv fn Runner.fill(mut r: Runner, view: geom.Mat, v: [u32], mut out: dlist.List) {
     let own = r.mat(v[1])
     let m = view.mul(own)
-    let rule: dlist.FillRule = if v[2] != 0 { .EvenOdd } else { .NonZero }
+    let rule: dlist.FillRule = if v[2] == 1 { .EvenOdd } else if dlist.built(dlist.SOFT) && v[2] == 2 && !r.plain { if m.det() < 0.0 { .Counter } else { .Clockwise } } else { .NonZero }
     let from = mark(out)
     if r.plain {
         r.settle(v[0])

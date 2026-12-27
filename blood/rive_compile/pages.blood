@@ -15,8 +15,50 @@ pub fn still_of(p: prog.Program, album: Vec<flat.Picture>, frame: f32) -> str fa
     r.pose(p, 0, frame, 1.0)
     r.run(p, view, w, h, mut l)
     show_whole(mut l, album)
+    if turns_over(l) { fail Unfit { reason: "it has soft edges around holes" } }
     try { still.svg(l, texts_of(album), p.width, p.height)? } catch { still.Unfit { reason } => fail Unfit { reason: reason } }
 }
+
+/// Soft edges take a blur, and what is compiled without a program has no way to say that.
+priv fn refuse_soft(p: prog.Program) fails { Unfit } { if parts_of(p).contains("SOFT") { fail Unfit { reason: "it has soft edges, which only the player for state machines draws" } } }
+
+/// Whether a list fills what goes around like a clock and only that, where a browser would fill more: each part of a path
+/// that goes around the other way has to lie in one that does not.
+priv fn turns_over(l: dlist.List) -> bool {
+    for op in l.ops.view_of() {
+        if op is .Fill { path, rule, .. } && rule is .Clockwise | .Counter {
+            let all: Vec<(geom.Rect, bool)> = []
+            let (sum, first, last, r, at) = (0.0f32, geom.ORIGIN, geom.ORIGIN, NOTHING, path.pts.at)
+            for v in l.path.verbs.view_of()[path.verbs.at.to_u64()..path.verbs.at.to_u64() + path.verbs.len.to_u64()] {
+                let n: u32 = match v { .Move | .Line => 1, .Cubic => 3, .Close => 0 }
+                if v is .Move {
+                    all.push((r, (sum + last.x * first.y - last.y * first.x < 0.0) != (rule is .Counter)))
+                    first = l.path.pts[at]
+                    last = first
+                    sum = 0.0
+                    r = NOTHING
+                }
+                for q in l.path.pts.view_of()[at.to_u64()..at.to_u64() + n.to_u64()] {
+                    sum += last.x * q.y - last.y * q.x
+                    r = geom.Rect { x0: geom.min(r.x0, q.x), y0: geom.min(r.y0, q.y), x1: geom.max(r.x1, q.x), y1: geom.max(r.y1, q.y) }
+                    last = q
+                }
+                at += n
+            }
+            all.push((r, (sum + last.x * first.y - last.y * first.x < 0.0) != (rule is .Counter)))
+            // With so many, nobody waits for an answer.
+            if all.len() > 300 { return true }
+            for (r, back) in all {
+                if !back || r.x0 > r.x1 { continue }
+                let around: i32 = 0
+                for (o, other) in all { if o != r && o.x0 <= r.x0 && o.y0 <= r.y0 && o.x1 >= r.x1 && o.y1 >= r.y1 { around += if other { -1 } else { 1 } } }
+                if around < 1 { return true }
+            }
+        }
+    }
+    false
+}
+priv const NOTHING: geom.Rect = geom.Rect { x0: 1.0e9, y0: 1.0e9, x1: -1.0e9, y1: -1.0e9 }
 
 /// Of frames, so that no file can take forever.
 priv const LONGEST: f32 = 36_000.0
@@ -32,6 +74,7 @@ priv fn rest(shots: Vec<sheets.Shot>, parts: [f32]) -> f32 {
 pub fn css_of(p: prog.Program, album: Vec<flat.Picture>, name: str, first: f32, last: f32) -> str fails { Unfit } {
     let (view, w, h) = view_of(p, still.SIDE)
     let (r, l) = (runner_of(p, album), dlist.List.new())
+    refuse_soft(p)?
     if !(last - first <= LONGEST) { fail Unfit { reason: TOO_LARGE } }
     let shots: Vec<sheets.Shot> = []
     let points: u64 = 0
@@ -97,7 +140,7 @@ priv fn show_whole(mut l: dlist.List, album: Vec<flat.Picture>) {
 
 /// The parts of the rasterizer that a program takes, as scripts/build-reel-wasm.sh calls them.
 pub fn parts_of(p: prog.Program) -> str {
-    let (lines, ramps, blends, images, meshes) = (false, false, false, false, false)
+    let (lines, ramps, blends, images, meshes, soft) = (false, false, false, false, false, false)
     let i: u64 = 0
     while i < p.code.len() {
         let len = (p.code[i] >> 8).to_u64()
@@ -108,6 +151,7 @@ pub fn parts_of(p: prog.Program) -> str {
             prog.ALONG | prog.TRIM | prog.DASH => lines = true
             prog.LINEAR | prog.RADIAL => ramps = true
             prog.IMAGE => { images = true; blends = blends || p.code[i + len] != 0 }
+            prog.SOFT => soft = true
             prog.MESH => { images = true; meshes = true; blends = blends || p.code[i + 8] != 0 }
             _ => {}
         }
@@ -118,8 +162,8 @@ pub fn parts_of(p: prog.Program) -> str {
     if ramps { s.push(" RAMPS") }
     if images { s.push(" IMAGES") }
     if meshes { s.push(" MESH") }
-    // Blend modes are in the same part as effects, and those need layers.
-    if blends { s.push(" LAYERS FX") }
+    // Blend modes are in the same part as effects such as blurs, and those need layers.
+    if soft { s.push(" LAYERS FX SOFT") } else if blends { s.push(" LAYERS FX") }
     s
 }
 
@@ -149,6 +193,7 @@ pub fn facts_of(all: prog.Program, at: prog.Program) -> str {
         area = geom.max(area, paint / (w * h).to_f32())
     }
     let (stroke, linear, blend) = (if parts.contains("LINES") { 1u32 } else { 0u32 }, if parts.contains("RAMPS") { 1u32 } else { 0u32 }, if parts.contains("FX") { 1u32 } else { 0u32 })
+    let soft = if parts.contains("SOFT") { 1u32 } else { 0u32 }
     let (image, mesh) = (if parts.contains("IMAGES") { 1u32 } else { 0u32 }, if parts.contains("MESH") { 1u32 } else { 0u32 })
-    "stroke=$stroke linear=$linear blend=$blend image=$image mesh=$mesh clip=$clip draw=$draw area=$area"
+    "stroke=$stroke linear=$linear blend=$blend image=$image mesh=$mesh soft=$soft clip=$clip draw=$draw area=$area"
 }

@@ -88,6 +88,12 @@ pub const NET_AT: u32 = 0
 pub const NET_LEN: u32 = 1
 pub const VU: u32 = 2
 pub const VV: u32 = 3
+// Soft edges. `IN_ALL`: 0 if moved in the space of the artboard, 1 for that of the shape.
+pub const IN_ALL: u32 = 0
+pub const HOW_SOFT: u32 = 1
+pub const SOFT_X: u32 = 2
+pub const SOFT_Y: u32 = 3
+pub const INWARD: u32 = 4
 // Texts, after the numbers that shapes have, too.
 pub const TEXT_W: u32 = 8
 pub const TEXT_H: u32 = 9
@@ -328,6 +334,11 @@ priv fn slot_of(class: Class, key: u32) -> Option<Slot> {
         (.Trim, 115) => slot(END, 0)
         (.Trim, 116) => slot(OFFSET, 0)
         (.Trim, 117) => slot(MODE, 0)
+        (.Feather, 748) => slot(IN_ALL, 0)
+        (.Feather, 749) => slot(HOW_SOFT, 0x4140_0000)
+        (.Feather, 750) => slot(SOFT_X, 0)
+        (.Feather, 751) => slot(SOFT_Y, 0)
+        (.Feather, 752) => slot(INWARD, 0)
         (.DashPath, 690) | (.Dash, 692) => slot(SHIFT, 0)
         (.DashPath, 691) | (.Dash, 693) => slot(SHIFT_PART, 0)
         (.Rules, 121) => slot(DRAWABLE, NONE)
@@ -418,6 +429,7 @@ priv fn class_of(type: u32) -> Class {
         19 => .Stop
         47 => .Trim
         506 => .DashPath
+        533 => .Feather
         507 => .Dash
         49 => .Rules
         48 => .Target

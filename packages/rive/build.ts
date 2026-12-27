@@ -20,10 +20,10 @@ mkdirSync(outdir, { recursive: true })
 
 /** What the script gets, and what the file may take in KB of gzip. */
 const wasm: Record<string, [string[], number]> = live
-  ? { riv: [['live', 'acts', ...SHAPES.full!], 167] }
+  ? { riv: [['live', 'acts', ...SHAPES.full!], 169] }
   : {
-      'reel-shapes': [SHAPES.shapes!, 39], 'reel-lines': [SHAPES.lines!, 43.5], 'reel-drawings': [SHAPES.drawings!, 50.5], 'reel-all': [SHAPES.all!, 65.5], 'reel-pictures': [SHAPES.pictures!, 58.5], 'reel-full': [SHAPES.full!, 73.5], [`reel-${SHEET}`]: [['sheet'], 27.5],
-      'acts-shapes': [['acts', ...SHAPES.shapes!], 53.5], 'acts-lines': [['acts', ...SHAPES.lines!], 58], 'acts-drawings': [['acts', ...SHAPES.drawings!], 65.5], 'acts-all': [['acts', ...SHAPES.all!], 80.5], 'acts-pictures': [['acts', ...SHAPES.pictures!], 73.5], 'acts-full': [['acts', ...SHAPES.full!], 87.5], [`acts-${SHEET}`]: [['sheet', 'acts'], 43],
+      'reel-shapes': [SHAPES.shapes!, 39], 'reel-lines': [SHAPES.lines!, 43.5], 'reel-drawings': [SHAPES.drawings!, 50.5], 'reel-all': [SHAPES.all!, 66], 'reel-pictures': [SHAPES.pictures!, 58.5], 'reel-full': [SHAPES.full!, 74.5], [`reel-${SHEET}`]: [['sheet'], 28.5],
+      'acts-shapes': [['acts', ...SHAPES.shapes!], 53.5], 'acts-lines': [['acts', ...SHAPES.lines!], 58.5], 'acts-drawings': [['acts', ...SHAPES.drawings!], 65.5], 'acts-all': [['acts', ...SHAPES.all!], 81], 'acts-pictures': [['acts', ...SHAPES.pictures!], 73.5], 'acts-full': [['acts', ...SHAPES.full!], 89], [`acts-${SHEET}`]: [['sheet', 'acts'], 43.5],
     }
 
 const common = {

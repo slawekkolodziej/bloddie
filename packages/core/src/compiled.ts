@@ -339,6 +339,7 @@ const CANVAS: Record<string, [number, string]> = {
   blur: [0, 'it has a blur, which Safari cannot draw'],
   cut: [0, 'it cuts shapes out of others, which Firefox draws differently'],
   blend: [0, 'it has blend modes'],
+  soft: [0, 'it has soft edges'],
   shadow: [0, 'it has shadows, which Safari draws differently'],
   clip: [60, 'it has too many clips'],
   layers: [12, 'it has too many layers with an opacity or a matte'],

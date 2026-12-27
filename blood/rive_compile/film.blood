@@ -11,6 +11,7 @@ priv const MOST_MOMENTS: f32 = 40_000.0
 /// A line that says what is in the file, and the file. `p` keeps its places, see [[prog.Builder.new]].
 pub fn film_of(p: prog.Program, album: Vec<flat.Picture>) -> Vec<u8> fails { Unfit } {
     if !dlist.PENS { fail Unfit { reason: "this needs a build with dlist.PENS" } }
+    refuse_soft(p)?
     let known: Vec<f32> = []
     for round in 0..6u32 {
         let exact: f32 = if round < 2 { 1.0 } else if round < 4 { 2.0 } else { 4.0 }

@@ -65,7 +65,9 @@ priv fn replay(
                 }
                 if !area_is_empty(part.area) || blend is .DstIn {
                     let shade = load_paint(mut s.ramp, list, images, list.paints[paint.to_u64()], bounds)
+                    if dlist.built(dlist.SOFT) { s.scan.way = match rule { .Clockwise => 1, .Counter => -1, _ => 0 } }
                     fill(mut s, images, list.path, path, rule is .EvenOdd, shade, 255, usable(s, blend), part, clip, mut dst, home, mut touched)
+                    if dlist.built(dlist.SOFT) { s.scan.way = 0 }
                 }
             }
             .Image { image, mat, alpha, blend, bounds } => {

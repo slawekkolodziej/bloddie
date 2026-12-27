@@ -71,7 +71,7 @@ pub const SOLID: u32 = 40
 pub const LINEAR: u32 = 41
 /// The same from a center to a point on the edge.
 pub const RADIAL: u32 = 42
-/// p, m, n 1 for even-odd, n blend mode.
+/// p, m, n: 1 for even-odd, 2 for only what goes around like a clock, which takes `dlist.SOFT`; n: blend mode.
 pub const FILL: u32 = 43
 /// p, m, r width, n cap, n join, n blend mode.
 pub const STROKE: u32 = 44
@@ -105,6 +105,9 @@ pub const GIVE: u32 = 56
 pub const IMAGE: u32 = 54
 /// p corners, p where each of them is in the image, m for the first, then the same as for `IMAGE` but the matrix, then three n for each triangle: its corners.
 pub const MESH: u32 = 55
+
+/// r, m: the edges of what the next `FILL` or `STROKE` paints get so soft, as a length in that space: twice the standard deviation of a blur. Its colors stay sharp.
+pub const SOFT: u32 = 57
 
 /// A value on its way. How two become one is `mix`: 0 as numbers, 1 as colors, 2 not at all.
 @derive(Copy, Eq, Show)

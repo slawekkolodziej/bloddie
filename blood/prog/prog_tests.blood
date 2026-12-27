@@ -76,6 +76,44 @@ test "a path that is made of itself twice, over and over, has an end" {
     assert list.path.pts.len() <= 8_000_000
 }
 
+test "a path that is turned around keeps its contours apart" {
+    let (src, out) = (geom.Path.new(), geom.Path.new())
+    for x in [0.0f32, 10.0] {
+        src.move_to(geom.vec2(x, 0.0))
+        src.line_to(geom.vec2(x + 5.0, 0.0))
+        src.line_to(geom.vec2(x, 5.0))
+        if x == 0.0 { src.close() }
+    }
+    append_turned(mut out, src, geom.IDENTITY)
+    assert out.verbs == [.Move, .Line, .Line, .Move, .Line, .Line, .Close]
+    assert out.pts == [geom.vec2(10.0, 5.0), geom.vec2(15.0, 0.0), geom.vec2(10.0, 0.0), geom.vec2(0.0, 5.0), geom.vec2(5.0, 0.0), geom.vec2(0.0, 0.0)]
+}
+
+test "a pattern of dashes begins at its offset, goes around once, and on from one contour to the next" {
+    let b = Builder.new(false)
+    let (one, same, solid) = (b.number(1.0), b.matrix(geom.IDENTITY), b.constant(0xFF00_0000))
+    let line = geom.Path.new()
+    for y in [2.0f32, 6.0] { line.move_to(geom.vec2(0.0, y)); line.line_to(geom.vec2(10.0, y)) }
+    let (path, begin, eight, four) = (b.shape(line), b.number(3.0), b.number(8.0), b.number(4.0))
+    let cut = b.dash(path, begin, false, [eight, 0, four, 0])
+    b.draw(SOLID, [solid, one])
+    b.draw(STROKE, [cut, same, one, 0, 0, 0])
+    let p = b.finish()
+    let r = Runner.new(p)
+    let list = dlist.List.new()
+    r.run(p, geom.IDENTITY, 10, 10, mut list)
+    // From 3 to 11 of 20, and from 15 to 23, which is 3 again.
+    let all: Vec<(f32, f32)> = []
+    let (lo, hi) = (1.0e9f32, -1.0e9f32)
+    let at: u64 = 0
+    for v in list.path.verbs {
+        if v is .Move { if at > 0 { all.push((lo, hi)) }; lo = 1.0e9; hi = -1.0e9 }
+        for q in list.path.pts.view_of()[at..at + (match v { .Move | .Line => 1u64, .Cubic => 3, .Close => 0 })] { lo = geom.min(lo, q.x); hi = geom.max(hi, q.x); at += 1 }
+    }
+    all.push((lo, hi))
+    assert all == [(0.0, 3.0), (3.0, 10.0), (0.0, 1.0), (5.0, 10.0)]
+}
+
 test "dashes and stops without end are cut short" {
     let b = Builder.new(false)
     let (zero, one, ten, solid) = (b.number(0.0), b.number(1.0), b.number(10.0), b.constant(0xFF00_0000))

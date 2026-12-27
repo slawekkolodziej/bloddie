@@ -61,7 +61,7 @@ priv fn trace(all: [Joint], closed: bool, mut out: geom.Path) {
     out.close()
 }
 
-/// Appends `src`, which is one contour, from its end to its start, through `m`.
+/// Appends `src` from its end to its start, through `m`, each contour by itself.
 priv fn append_turned(mut out: geom.Path, src: geom.Path, m: geom.Mat) {
     let k = src.pts.len()
     if k == 0 { return }
@@ -79,7 +79,13 @@ priv fn append_turned(mut out: geom.Path, src: geom.Path, m: geom.Mat) {
                 k -= 3
                 out.cubic_to(m.apply(src.pts[k + 2]), m.apply(src.pts[k + 1]), m.apply(src.pts[k]))
             }
-            .Move => {}
+            .Move => {
+                if closed { out.close() }
+                closed = false
+                if k == 0 { break }
+                k -= 1
+                out.move_to(m.apply(src.pts[k]))
+            }
         }
     }
     if closed { out.close() }

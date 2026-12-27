@@ -21,7 +21,7 @@ pub enum Error {
 @repr(u8)
 pub enum Class {
     Other, Artboard, Node, Shape, Points, Rect, Ellipse, Triangle, Polygon, Star, Straight, Mirrored, Asymmetric, Detached, Clip
-    Fill, Stroke, Solid, Linear, Radial, Stop, Trim, DashPath, Dash, Rules, Target, Solo, Ease, ValueEase, Elastic
+    Fill, Stroke, Solid, Linear, Radial, Stop, Trim, DashPath, Dash, Feather, Rules, Target, Solo, Ease, ValueEase, Elastic
     RootBone, Bone, Skin, Tendon, Weight, CubicWeight
     // Constraints: to a place, an angle, a size, all three, a distance, along a path, and bones that reach for something.
     Shift, Turn, Size, Same, Far, Follow, Reach

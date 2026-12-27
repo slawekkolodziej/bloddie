@@ -57,6 +57,27 @@ priv fn total(cov: Vec<u8>) -> f32 {
     sum.to_f32() / 255.0
 }
 
+/// Four corners, like a clock on a screen or the other way.
+priv fn turning(mut p: geom.Path, from: f32, to: f32, back: bool) {
+    p.move_to(geom.vec2(from, from))
+    p.line_to(if back { geom.vec2(from, to) } else { geom.vec2(to, from) })
+    p.line_to(geom.vec2(to, to))
+    p.line_to(if back { geom.vec2(to, from) } else { geom.vec2(from, to) })
+    p.close()
+}
+
+test "a rule for one direction leaves out what goes around the other way" {
+    let p = geom.Path.new()
+    turning(mut p, 0.0, 4.0, false)
+    turning(mut p, 2.0, 8.0, true)
+    let s = new_scanner()
+    assert total(cover_with(mut s, p, square_area(8), false)) == 16.0 + 36.0 - 8.0
+    s.way = 1
+    assert total(cover_with(mut s, p, square_area(8), false)) == 16.0 - 4.0
+    s.way = -1
+    assert total(cover_with(mut s, p, square_area(8), false)) == 36.0 - 4.0
+}
+
 test "a rectangle covers its cells by exact area" {
     let c = cover(polygon([1.25, 1.5, 3.0, 1.5, 3.0, 3.0, 1.25, 3.0]), square_area(4), false)
     assert c == [0, 0, 0, 0, 0, 96, 128, 0, 0, 191, 255, 0, 0, 0, 0, 0]

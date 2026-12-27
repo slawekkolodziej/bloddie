@@ -1,0 +1,59 @@
+namespace rive
+
+/// A square of 20 in the middle of a board of 100 by 50, whose edges are soft by 8. `more`: keys and numbers of that softness.
+priv fn soft(rule: u32, hole: bool, whole: [(u32, u32)], floats: [(u32, f32)]) -> Maker {
+    let m = Maker.new()
+    m.add(23, [], [], [])
+    m.add(1, [], [(7, 100.0), (8, 50.0)], [])
+    m.add(3, [(5, 0)], [(13, 50.0), (14, 25.0)], [])
+    m.add(7, [(5, 1), (770, if hole { 1 } else { 0 })], [(20, 20.0), (21, 20.0)], [])
+    m.add(20, [(5, 1), (40, rule)], [], [])
+    m.add(18, [(5, 3)], [], [(37, RED)])
+    let all: Vec<(u32, u32)> = [(5, 3)]
+    for x in whole { all.push(x) }
+    m.add(533, all, floats, [])
+    m.add(31, [], [], [])
+    m
+}
+/// What each operation of the first picture is: a layer, how wide its blur is, and what is filled how.
+priv fn layers_of(m: Maker) -> str {
+    let .Some((p, _)) = move program(m.out) else { return "none" }
+    let l = shown(p, 0.0)
+    let s = ""
+    for op in l.ops.view_of() {
+        s.push(match op {
+            .Push { .. } => "layer "
+            .Pop { fx, bounds, .. } => if fx.len == 0 { "end " } else if l.fx[fx.at] is .Blur { sigma_x, .. } { "blur $sigma_x ${bounds.x0} ${bounds.x1} " } else { "? " }
+            .Fill { rule, bounds, .. } => "${if rule is .Clockwise { "clock " } else { "" }}${bounds.x0} ${bounds.x1} "
+            .PushClip { .. } => "clip "
+            .PopClip => "whole "
+            _ => "? "
+        })
+    }
+    s
+}
+
+test "soft edges are a blur of the shape, half as wide as the file says" {
+    let m = soft(2, false, [], [(749, 8.0)])
+    assert layers_of(m) == "layer clock 40.0 60.0 blur 4.0 27.0 73.0 "
+}
+
+test "fills of the older rules have no soft edges in the browser, and nothing is there" {
+    assert layers_of(soft(0, false, [], [(749, 8.0)])) == ""
+    assert layers_of(soft(1, false, [], [(749, 8.0)])) == ""
+}
+
+test "soft edges can lie beside the shape" {
+    assert layers_of(soft(2, false, [], [(749, 8.0), (750, 10.0)])) == "layer clock 50.0 70.0 blur 4.0 37.0 83.0 "
+}
+
+test "an inner edge is what is around the shape, blurred, within the shape" {
+    let s = layers_of(soft(2, false, [(752, 1)], [(749, 8.0)]))
+    assert s.starts_with("clip layer clock ")
+    assert s.ends_with("whole ")
+    assert s.contains("blur 4.0 40.0 60.0")
+}
+
+test "without softness it is a fill" {
+    assert layers_of(soft(2, false, [], [(749, 0.0)])) == "clock 40.0 60.0 "
+}

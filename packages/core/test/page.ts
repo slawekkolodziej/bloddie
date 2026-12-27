@@ -16,9 +16,12 @@ export function watch(page: Page) {
 }
 
 /** The color in the middle of an element, as red, green and blue. */
-export async function middle(page: Page, what: string) {
+export const middle = (page: Page, what: string) => colorAt(page, what, 0.5)
+
+/** The same so far from the left, from 0 to 1, and halfway down. */
+export async function colorAt(page: Page, what: string, across: number) {
   const { data, info } = await sharp(await page.locator(what).screenshot()).raw().toBuffer({ resolveWithObject: true })
-  const at = (Math.floor(info.height / 2) * info.width + Math.floor(info.width / 2)) * info.channels
+  const at = (Math.floor(info.height / 2) * info.width + Math.floor(info.width * across)) * info.channels
   return [...data.subarray(at, at + 3)]
 }
 

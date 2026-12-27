@@ -1,6 +1,6 @@
 # Rive files
 
-Bloddie also plays `.riv` files, the format of the [Rive](https://rive.app) editor. It can't play all of them yet: more than half of them work today. The build tells you if yours does.
+Bloddie also plays `.riv` files, the format of the [Rive](https://rive.app) editor. It can't play all of them yet: about two in three work today. The build tells you if yours does.
 
 ## With a plugin
 
@@ -79,6 +79,7 @@ Visitors who ask for less motion only see the still. Nothing else is downloaded 
 ## What plays
 
 - Shapes, strokes, gradients, dashes, trimmed paths and clipping.
+- Soft edges ("feather"). They look as in Rive's WebGL2 player. Rive's canvas players leave them out.
 - Images in the file, also on meshes that bend them. A plugin makes them smaller, as it does for Lottie files.
 - Bones, constraints and draw order.
 - State machines with inputs, blend states, listeners and events.
@@ -91,7 +92,7 @@ Visitors who ask for less motion only see the still. Nothing else is downloaded 
 - Images and fonts that are not in the file, and animations that change which image is shown.
 - Text that your script sets, numbers shown as text, and text along a path or in scripts whose letters join, such as Arabic.
 - Lists in data binding.
-- Layouts, feathered edges, joysticks and sounds.
+- Layouts, joysticks and sounds.
 - Artboards other than the first one.
 
 ## What won't play

@@ -38,6 +38,7 @@ priv fn signs(op: u32) -> str {
         SLIDE => "rrn(cc)"
         IMAGE => "nnnmrn"
         MESH => "ppmnnnrn(n)"
+        SOFT => "rm"
         _ => "drr"
     }
 }

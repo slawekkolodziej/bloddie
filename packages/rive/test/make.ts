@@ -71,6 +71,8 @@ const opening = (event: number): Parameters<typeof riv>[0] => [
 ]
 const opens = (event: number) => riv(opening(event))
 export const door = () => opens(Event)
+/** The same with soft edges, which reach 20 units inwards and as far outwards. */
+export const glow = () => riv(opening(Event).map(([type, all]): [number, Record<number, Value>?] => (type === Fill ? [type, { ...all, 40: 2 }] : [type, all])).toSpliced(7, 0, [533, { [UP]: 3, 749: f(20) }]))
 /** The same, but it is to be heard. */
 export const gate = () => opens(Sound)
 /** An artboard that has nothing but the door in it, with its machine: nobody names what is inside. */

@@ -3,8 +3,8 @@ import { cpSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { build } from 'vite'
-import { bent, curtain, door, GREEN, gate, inside, lamp, letter, photo, RED, slide, words } from '../../rive/test/make.ts'
-import { middle, watch } from './page.ts'
+import { bent, curtain, door, glow, GREEN, gate, inside, lamp, letter, photo, RED, slide, words } from '../../rive/test/make.ts'
+import { colorAt, middle, watch } from './page.ts'
 import { serve } from './serve.ts'
 
 const root = fileURLToPath(new URL('./.site/live/', import.meta.url))
@@ -22,6 +22,8 @@ const pages: Record<string, [script: string, body: string]> = {
   'data-built': [`window.heard = []\ndocument.querySelector('bloddie-player').addEventListener('stateMachineError', ({ detail }) => heard.push(detail.error))`, tag('lamp', './lamp.riv')],
   text: [`import 'bloddie/riv'`, tag('letter', './files/letter.riv') + tag('again', './files/letter.riv') + tag('door', './files/door.riv')],
   'text-built': ['', tag('letter', './letter.riv')],
+  soft: [`import 'bloddie/riv'`, tag('glow', './files/glow.riv')],
+  'soft-built': ['', tag('glow', './glow.riv')],
   photo: ['', tag('photo', './photo.riv')],
   pictures: ['', tag('photo', './photo.riv', 'render="raster"') + tag('bent', './bent.riv') + tag('curtain', './curtain.riv')],
   // The page of a build, with a file that it could not know.
@@ -38,7 +40,7 @@ document.body.append(window.other.canvas)`,
   ],
 }
 
-const BUILT = ['compiled', 'data-built', 'text-built', 'photo', 'pictures']
+const BUILT = ['compiled', 'data-built', 'text-built', 'soft-built', 'photo', 'pictures']
 
 let host: Awaited<ReturnType<typeof serve>>
 test.describe.configure({ mode: 'serial' })
@@ -46,9 +48,9 @@ test.beforeAll(async ({ browserName }) => {
   const at = `${root}${browserName}/`
   rmSync(at, { recursive: true, force: true })
   mkdirSync(`${at}public/files`, { recursive: true })
-  for (const [name, data] of Object.entries({ photo: photo(), bent: bent(), curtain: curtain(), door: door(), gate: gate(), inside: inside(), lamp: lamp(), letter: letter(), slide: slide(), words: words(), damaged: door().subarray(0, 90) })) writeFileSync(`${at}public/files/${name}.riv`, data)
+  for (const [name, data] of Object.entries({ photo: photo(), bent: bent(), curtain: curtain(), door: door(), gate: gate(), glow: glow(), inside: inside(), lamp: lamp(), letter: letter(), slide: slide(), words: words(), damaged: door().subarray(0, 90) })) writeFileSync(`${at}public/files/${name}.riv`, data)
   writeFileSync(`${at}door.riv`, door())
-  for (const [name, data] of Object.entries({ inside: inside(), lamp: lamp(), letter: letter(), photo: photo(), bent: bent(), curtain: curtain() })) writeFileSync(`${at}${name}.riv`, data)
+  for (const [name, data] of Object.entries({ glow: glow(), inside: inside(), lamp: lamp(), letter: letter(), photo: photo(), bent: bent(), curtain: curtain() })) writeFileSync(`${at}${name}.riv`, data)
   cpSync(new URL('../../vite/example/check.json', import.meta.url), `${at}public/files/line.json`)
   for (const [name, [script, body]] of Object.entries(pages)) {
     writeFileSync(`${at}${name}.js`, script)
@@ -113,6 +115,20 @@ for (const name of ['text', 'built/text-built']) test(`${name}: a text is there 
   }
   // What fonts take is a file of its own, and comes once. A build has made shapes of them.
   expect(wasm().filter((url) => /riv-text/.test(url))).toHaveLength(name === 'text' ? 1 : 0)
+  expect(wrong).toEqual([])
+})
+
+for (const name of ['soft', 'built/soft-built']) test(`${name}: edges are soft, and a click changes the color`, async ({ page }) => {
+  const { wrong } = watch(page)
+  await page.goto(`${host.url}${name}.html`)
+  await is(page, '#glow', RED)
+  // Half of it is left where the edge would be, and nothing at the edge of the picture.
+  const [edge, outside] = [await colorAt(page, '#glow', 0.1), await colorAt(page, '#glow', 0)]
+  expect(edge[1]).toBeGreaterThan(110)
+  expect(edge[1]).toBeLessThan(170)
+  expect(outside[1]).toBeGreaterThan(240)
+  await page.locator('#glow').click()
+  await is(page, '#glow', GREEN)
   expect(wrong).toEqual([])
 })
 

@@ -48,6 +48,16 @@ test "an artboard is where the one around it shows it, as large and as often" {
     assert at.len() == 2 && at[0] == square(20.0)[0] && at[1] == geom.Rect { x0: 36.0, y0: 18.0, x1: 40.0, y1: 22.0 }
 }
 
+test "an artboard is not there if what shows it belongs to nothing, even where something is held to it" {
+    let m = started()
+    m.add(92, [(5, 900), (197, 1)], [], [])
+    m.add(2, [(5, 0)], [], [])
+    m.add(87, [(5, 2), (173, 1)], [], [])
+    m.add(31, [], [], [])
+    m.slider()
+    assert boxes(m.out, 0.0).is_empty()
+}
+
 test "an animation inside plays by itself, as fast as it is told, or not at all" {
     let m = started()
     m.add(92, [(5, 0), (197, 1)], [], [])

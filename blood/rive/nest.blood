@@ -76,7 +76,8 @@ pub fn File.unfold(mut f: File, board: u32) {
         let kids = n.guests.len().to_u32()
         for i in n.first + by..n.first + by + x.nodes.len {
             let q = f.nodes[i]
-            if q.class != .Inner { continue }
+            // One that belongs to nothing is never seen.
+            if q.class != .Inner || q.up == NONE { continue }
             let id = f.vals[q.vals + WHICH]
             if id >= f.boards.len().to_u32() { continue }
             let thing = f.thing_of(n.guests[k].ctx, Span { at: f.vals[q.vals + PATH_AT], len: f.vals[q.vals + PATH_LEN] })

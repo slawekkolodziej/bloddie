@@ -12,7 +12,11 @@ pub struct Span { pub at: u32, pub len: u32 }
 pub struct PathRef { pub verbs: Span, pub pts: Span }
 
 @derive(Copy, Eq, Show)
-pub enum FillRule { NonZero, EvenOdd }
+pub enum FillRule {
+    NonZero, EvenOdd,
+    /// Only what the path goes around like a clock, or the other way. In builds with [[SOFT]].
+    Clockwise, Counter,
+}
 
 /// Straight (not premultiplied) sRGB, each channel 0..1.
 @derive(Copy, Eq, Show, Hash)
@@ -233,6 +237,8 @@ pub const BACKDROP: u32 = 1 << 23
 pub const SLOTS: u32 = 1 << 24
 /// Images on triangles, which only .riv files have. scripts/build-wasm.sh leaves it out of the engine.
 pub const MESH: u32 = 1 << 25
+/// Shapes with soft edges, which only .riv files have. The engine is without it, too.
+pub const SOFT: u32 = 1 << 26
 
 /// Whether a part is in this build, for what every engine has.
 @inline pub fn built(part: u32) -> bool { BUILT & part != 0 }

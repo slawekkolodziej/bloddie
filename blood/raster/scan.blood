@@ -25,6 +25,8 @@ priv struct Scanner {
     /// Output of `scan_row`: stretches of equal, non-zero coverage from left to right.
     priv spans: Vec<Span>
     priv count: u64
+    /// 1 if only what goes around like a clock counts, -1 for the other way, 0 for both. Only read in builds with `dlist.SOFT`.
+    priv way: i32
 }
 
 /// Columns `[from, to)` of a row, relative to the scanned area, covered `cov / 255`.
@@ -32,7 +34,7 @@ priv struct Scanner {
 priv struct Span { priv from: u64, priv to: u64, priv cov: u32 }
 
 priv fn new_scanner() -> Scanner {
-    Scanner { room: std.u64.MAX, over: 0, edges: new_edges(), active: [], delta: [], touched: [], left: 0, spans: [], count: 0 }
+    Scanner { room: std.u64.MAX, over: 0, edges: new_edges(), active: [], delta: [], touched: [], left: 0, spans: [], count: 0, way: 0 }
 }
 
 /// Prepares to scan a path inside `area`, or nothing if that would take too long. Rows
@@ -200,7 +202,7 @@ priv fn scan_row(mut s: Scanner, y: u64, even_odd: bool) {
         while word != 0 {
             let to = k * 64 + word.trailing_zeros()
             word &= word - 1
-            let cov = coverage(acc, even_odd)
+            let cov = if dlist.built(dlist.SOFT) && acc * s.way > 0 { 0 } else { coverage(acc, even_odd) }
             if cov != 0 && x < std.num.min(to, w) {
                 spans[n] = Span { from: x, to: std.num.min(to, w), cov }
                 n += 1
