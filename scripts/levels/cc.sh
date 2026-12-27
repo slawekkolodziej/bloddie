@@ -8,9 +8,11 @@ here=$(dirname "$0")
 # them alone. build-levels.sh reads this line for wasm-opt.
 apart='replay fill fill_rows load_paint composite run_fx open_layer scope_of narrow mark_ops mix_paint draw_parts Renderer.render blend_row shade_row'
 names=$(echo "$apart" | sed 's/\./\\./g; s/ /|/g')
+export apart="raster\.($names)\\\$"
 for arg in "$@"; do
   case $arg in *.ll)
-    awk -v apart="raster\\\\.($names)\\\\$" '
+    awk '
+      BEGIN { apart = ENVIRON["apart"] }
       /^define / { name = $0; sub(/\(.*/, "", name) }
       /^define .*built_mask/ { sub(/ #[0-9]+ \{$/, " #901 {"); asks = 1; found = 1 }
       /^define / && name ~ apart { gsub(/ (alwaysinline|inlinehint)/, ""); if ($0 !~ / noinline/) sub(/ \{$/, " noinline {") }

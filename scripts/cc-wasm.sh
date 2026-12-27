@@ -31,7 +31,9 @@ for arg in "$@"; do
 done
 [ -n "$ir" ] || exec clang "$@"
 
-awk -v hot="$hot" '
+# Not with -v: gawk takes the backslashes out of that, and then no name fits.
+hot=$hot awk '
+  BEGIN { hot = ENVIRON["hot"] }
   /^declare .*@llvm\.trap\(\)/ { declared = 1 }
   /^attributes #0 = / { group = $0 }
   /^define / {
