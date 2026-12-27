@@ -321,7 +321,7 @@ priv const NOWHERE: u32 = 0xFFFF_FFFF
 /// So many places with the same first bytes are tried.
 priv const TRIES: u64 = 2048
 
-/// What a patch holds of its base, so that one from another build does not fit. packages/core/src/levels.ts has the same.
+/// What a patch holds of its base, so that one from another build does not fit. packages/tiny/src/apply.ts has the same.
 @overflow(wrap)
 pub fn sum(data: [u8]) -> u32 {
     let h = 2166136261u32
@@ -411,7 +411,7 @@ priv fn take(p: [u8], mut at: u64) -> u64 fails { Problem } {
     x
 }
 
-/// What a patch makes of its base, as packages/core/src/levels.ts does it in the page.
+/// What a patch makes of its base, as packages/tiny/src/apply.ts does it in the page.
 pub fn apply(old: [u8], p: [u8]) -> Vec<u8> fails { Problem } {
     if p.len() < 12 || std.bytes.load_u32_le(p, 0).to_u64() != old.len() || std.bytes.load_u32_le(p, 4) != sum(old) { fail Problem { message: "the patch is for another base" } }
     let at = 12u64

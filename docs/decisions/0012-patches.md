@@ -57,7 +57,7 @@ run time which parts it has. `blood/levels` then writes the answer in for each l
 - **Closures get table numbers that no other constant has while linking** (`scripts/levels/ld.sh`). So `blood/levels` sees which function takes
   which closure. Without this, the level for Lottie keeps all of the code for programs.
 - **15 functions of the rasterizer that ask stay functions of their own** (`scripts/levels/cc.sh`). This makes the base 1.8 KB smaller and halves the
-  waste when the level of the rasterizer changes (run). `shade_of_row` is not among them: it runs for every row.
+  waste when the level of the rasterizer changes (run).
 - **A player for programs has the exports of `blood/reel` under the names of `blood/tiny`,** as the finished builds for programs have. So the workers
   need no change. The exports of `blood/tiny` stay as `ln_*`. Nobody calls them, but with them all of the base stays where it is.
 - **Constant data all stays.** Dropping what no instruction names saved 95 bytes, and it dropped a table that is read by computed addresses.
@@ -150,17 +150,14 @@ The still stays until then. This is the only fallback.
 
 ## Speed
 
-Players from the one build draw 1.8 to 3.9% slower than finished builds (run with the prototype: the rasterizer alone in node, 1,200 px, best of four
-rounds, Gears, Marty and two Lottie files). On a page this is less, as the browser takes a third to a half of the time.
+Players from the one build draw 0.6 to 2.6% slower than finished builds, and about as fast as finished builds did before (run: the rasterizer alone in
+node, 1,200 px, best of four rounds, Gears, Marty and two Lottie files). On a page this is less, as the browser takes a third to a half of the time.
+
+At first it was up to 3.9%. The rasterizer copied the 48 bytes of a paint for every row, and LLVM could only take that out where it knows the parts while
+it compiles. The rasterizer doesn't copy it any more, which made the finished builds faster too.
 
 What it is not, each run:
 
 - The 13 functions of `blood/tiny` that were kept apart: no difference, and no gain in size, so they are inlined again.
 - The row kernels (`over_row`, `mask_row`, `scale_row`, `fill_row`): forcing them into their callers changes nothing.
 - A second full `wasm-opt -O3` on each level: under 1 point.
-
-What it is:
-
-- `shade_of_row` as a function of its own cost 1 to 2 points. It is inlined now.
-- The rest is what LLVM does when it knows the parts while it compiles: it takes checks out of the loop over rows. The profile shows the difference in
-  `fill_rows` and nowhere else.

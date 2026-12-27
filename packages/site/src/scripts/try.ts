@@ -319,7 +319,7 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
     blob = new Blob([html], { type: 'text/html' })
   } else if (files.has(src)) blob = files.get(src)!
   else blob = inside(src.split('#')[0]!)
-  const ext = html ? '.html' : player === 'engine' ? file.name.slice(file.name.lastIndexOf('.')).toLowerCase() : player === 'program' ? `.${variant}.bin` : '.bin'
+  const ext = html ? '.html' : player === 'engine' ? file.name.slice(file.name.lastIndexOf('.')).toLowerCase() : `.${variant}.bin`
   const after = html || ext === '.json' ? await packed(blob) : blob.size
   const first = result.still ? { src: result.still, bytes: await packed(inside(result.still)) } : undefined
   signal.throwIfAborted()

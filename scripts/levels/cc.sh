@@ -5,7 +5,7 @@
 set -eu
 here=$(dirname "$0")
 # These functions of the rasterizer ask, and are large. As functions of their own they keep what they call the same in every build, so a patch has
-# them alone. build-levels.sh reads this line for wasm-opt. `shade_of_row` asks too, but runs for every row: apart it cost 1 to 2% of a frame.
+# them alone. build-levels.sh reads this line for wasm-opt.
 apart='replay fill fill_rows load_paint composite run_fx open_layer scope_of narrow mark_ops mix_paint draw_parts Renderer.render blend_row shade_row'
 names=$(echo "$apart" | sed 's/\./\\./g; s/ /|/g')
 for arg in "$@"; do
