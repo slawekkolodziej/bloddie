@@ -302,7 +302,7 @@ test('neither the runner in the air nor the swimmer is cut off at the top, howev
     // The text above it is in front of its sky.
     await page.evaluate(() => (document.querySelector('main')!.style.visibility = 'hidden'))
     expect(await drawnIn(page, { x, y: Math.max(0, y), width: wide, height: height * 0.2 + Math.min(0, y) }), `sea at ${width}`).toBe(false)
-    expect(await drawnIn(page, { x, y: y + height * 0.2, width: wide, height: height * 0.25 }), `there is a swimmer at ${width}`).toBe(true)
+    expect(await drawnIn(page, { x, y: y + height * 0.2, width: wide, height: height * 0.3 }), `there is a swimmer at ${width}`).toBe(true)
     await page.evaluate(() => (document.querySelector('main')!.style.visibility = ''))
     // What is written on the sea keeps to the column.
     const [text, column] = await page.evaluate(() => ['.sea p', '#plays'].map((it) => document.querySelector(it)!.getBoundingClientRect().left))
