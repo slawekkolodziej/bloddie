@@ -8,7 +8,7 @@ export default defineConfig({
   testMatch: '*.spec.ts',
   globalSetup: './test/setup.ts',
   fullyParallel: true,
-  workers: 4,
+  workers: 12,
   timeout: 30_000,
   reporter: 'list',
   projects: [

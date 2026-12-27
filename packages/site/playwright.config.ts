@@ -12,7 +12,7 @@ const firefoxUserPrefs = { 'browser.tabs.remote.useCrossOriginOpenerPolicy': fal
 export default defineConfig({
   testDir: 'test',
   fullyParallel: true,
-  workers: 4,
+  workers: 12,
   timeout: 40_000,
   reporter: 'list',
   projects: [
