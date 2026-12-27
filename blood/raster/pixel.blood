@@ -68,19 +68,25 @@ priv fn mul_px(px: u32, k: u32) -> u32 {
     (((lo + ((lo >> 8u32) & m)) >> 8u32) & m) | ((hi + ((hi >> 8u32) & m)) & 0xFF00_FF00)
 }
 
-@inline(always)
+@inline(never)
 @overflow(wrap)
 priv fn fill_row(mut dst: [u8], color: u32) {
     let v = std.simd.u32x8.splat(color)
     let i: u64 = 0
-    while i + 64 <= dst.len {
-        std.simd.u32x8.store(v, mut dst, i)
-        std.simd.u32x8.store(v, mut dst, i + 32)
-        i += 64
+    if dst.len >= 64 {
+        let end = dst.len - 64
+        while i <= end {
+            std.simd.u32x8.store(v, mut dst, i)
+            std.simd.u32x8.store(v, mut dst, i + 32)
+            i += 64
+        }
     }
-    while i + 4 <= dst.len {
-        std.bytes.store_u32_le_slice(mut dst, i, color)
-        i += 4
+    if dst.len >= 4 {
+        let end = dst.len - 4
+        while i <= end {
+            std.bytes.store_u32_le_slice(mut dst, i, color)
+            i += 4
+        }
     }
 }
 
