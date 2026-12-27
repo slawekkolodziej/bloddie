@@ -86,7 +86,8 @@ test('without JavaScript there are pictures, all texts and no dead buttons', asy
 })
 
 test('who wants less motion gets still pictures, and no player before something waits for a tap', async ({ browser, url }) => {
-  const page = await (await browser.newContext({ reducedMotion: 'reduce' })).newPage()
+  // As high as the sea, or else each picture of that scrolls the page.
+  const page = await (await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1280, height: 1000 } })).newPage()
   const loaded: string[] = []
   page.on('request', (request) => loaded.push(request.url()))
   await page.goto(url)
@@ -283,9 +284,11 @@ test('neither the runner in the air nor the swimmer is cut off at the top, howev
     await runner.evaluate((it: any) => it.player.play())
     await scrollTo(sea)
     const { x, y, width: wide, height } = (await sea.boundingBox())!
-    // The text above it goes a little into its sky.
-    expect(await drawnIn(page, { x, y: y + height * 0.1, width: wide, height: height * 0.1 }), `sea at ${width}`).toBe(false)
+    // The text above it is in front of its sky.
+    await page.evaluate(() => (document.querySelector('main')!.style.visibility = 'hidden'))
+    expect(await drawnIn(page, { x, y: Math.max(0, y), width: wide, height: height * 0.2 + Math.min(0, y) }), `sea at ${width}`).toBe(false)
     expect(await drawnIn(page, { x, y: y + height * 0.2, width: wide, height: height * 0.25 }), `there is a swimmer at ${width}`).toBe(true)
+    await page.evaluate(() => (document.querySelector('main')!.style.visibility = ''))
     // What is written on the sea keeps to the column.
     const [text, column] = await page.evaluate(() => ['.sea p', '#plays'].map((it) => document.querySelector(it)!.getBoundingClientRect().left))
     expect(text).toBeCloseTo(column!, 0)
