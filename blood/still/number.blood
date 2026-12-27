@@ -40,7 +40,7 @@ pub fn put_mat(mut s: str, m: geom.Mat) {
 }
 
 /// `#rgb` or `#rrggbb`.
-priv fn hex(c: dlist.Color) -> str {
+pub fn hex(c: dlist.Color) -> str {
     let digits = "0123456789abcdef"
     let all: [u64; 6] = [0; 6]
     let i: u64 = 0

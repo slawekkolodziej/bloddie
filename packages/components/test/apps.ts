@@ -98,6 +98,8 @@ export const html = () => render(App).body`,
 export interface Case {
   sources: string
   becomes: 'compiled' | 'engine' | 'css' | 'riv'
+  /** A script moves the CSS. */
+  controlled?: boolean
   /** Without the plugin of the bundler. */
   bare?: boolean
 }
@@ -118,6 +120,7 @@ export const cases: Record<string, Case> = {
   compiled: { becomes: 'compiled', sources: imports('&render=raster', '&render=raster') },
   engine: { becomes: 'engine', sources: imports('', '') + stats },
   css: { becomes: 'css', sources: `import first from './orbit.json?bloddie&render=css'\nimport second from './orbit.json?bloddie&render=css&segment=10,40'\nexport const sources = { first, second }, size = {}` },
+  controlled: { becomes: 'css', controlled: true, sources: imports('', '').replace('line', 'small') },
   url: { becomes: 'engine', bare: true, sources: `export const sources = { first: './line.json', second: './orbit.json' }, size = { width: 200, height: 200 }${stats.replace("'bloddie'", "'bloddie/optimized'")}` },
   riv: { becomes: 'riv', sources: `import first from './slide.riv?bloddie'\nimport second from './wide.riv?bloddie'\nexport const sources = { first, second }, size = {}` },
 }

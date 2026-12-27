@@ -4,19 +4,21 @@
  * its `src` is the real file, and the player for compiled ones knows which of them stands for it (packages/tiny/src/known.ts).
  */
 import { basename, extname } from 'node:path'
-import { appNeeds, stiffness, type Compiled } from './compiled.ts'
+import { appNeeds, cssNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors, Film } from './convert.ts'
 import { SOUND } from './css.ts'
 import { ACTS, type Attributes, type Backend, type Render } from './elements.ts'
 import type { FontUse } from './fonts.ts'
 import type { Prepared } from './prepare.ts'
-import { codeOf, escaped, ownScripts, type Auto, type Said } from './scripts.ts'
+import { codeOf, escaped, ownScripts, type Auto, type Said, type Script } from './scripts.ts'
 
 interface Tools {
   render: Render
   name(path: string): string
   get(path: string, attributes: Attributes): Promise<Prepared>
   open(path: string, colors: Colors): Promise<Compiled>
+  /** Why it is not CSS that a script controls, in an app that has `used` as many bytes of that already. */
+  unfit(attributes: Attributes, it: Prepared, used: number): string | undefined
   /** Remembers which fonts a file takes, for the report. */
   letter(path: string, fonts: FontUse[]): void
 }
@@ -33,10 +35,15 @@ export function writtenFor({ auto, settled = [] }: Said, building = true) {
   return names.length ? (src: string) => names.some((name) => name.test(src)) : undefined
 }
 
-export function autos({ render, name, get, open, letter }: Tools) {
+/** An import that only CSS moves. */
+export interface Styled { path: string; colors: Colors; it: Prepared }
+
+export function autos({ render, name, get, open, unfit, letter }: Tools) {
   /** What tags on a page with such an import need. */
   let against: string | undefined
-  let decided: { why?: string; /** Whether the app itself says so. */ sure?: boolean; /** Whose reason that is, if it is one of the files. */ who?: string; made: Map<string, Compiled> } | undefined
+  /** Whether any of these tags needs a player at all. */
+  let plays = false
+  let decided: { /** Only CSS moves them. */ styled?: Styled[]; /** Why not, and whose reason that is. */ noCss?: { why: string; path?: string }; why?: string; /** Whether the app itself says so. */ sure?: boolean; /** Whose reason that is, if it is one of the files. */ who?: string; made: Map<string, Compiled> } | undefined
   const keyOf = ({ path, colors }: Pick<Auto, 'path' | 'colors'>) => `${path}\n${colors.theme ?? ''}`
 
   /** Why the engine has to play a file, by what is in it and what the app does. */
@@ -45,6 +52,26 @@ export function autos({ render, name, get, open, letter }: Tools) {
     if (film.facts.acts) return ACTS
     if (/\bsound\b/.test(codeOf(said)) && (await get(path, { ...attributes, render: 'engine' })).sounds) return SOUND
     return stiffness(film, ownScripts(said).map((it) => ({ ...it, who: it.name })), colors.theme)
+  }
+
+  /** CSS is for all of them or none: a player that is there anyway plays the others, too. Answers why not, and which file is to blame. */
+  async function toCss(all: Pick<Auto, 'path' | 'colors'>[], mine: Said[], scripts: Script[]): Promise<Styled[] | { why: string; path?: string }> {
+    if (plays) return { why: 'a tag on the page needs a player' }
+    if (mine.some(({ compiled, rivs, others }) => compiled.length || rivs.length || others)) return { why: 'the app has a player anyway' }
+    const about = ownScripts({ scripts }).map((it) => ({ ...it, who: it.name }))
+    const some: Styled[] = []
+    let used = 0
+    for (const { path, colors } of all) {
+      // One URL stands for one of them.
+      if (some.some((it) => it.path === path)) return { path, why: 'it has several themes' }
+      const attributes = { autoplay: '', loop: '', ...(colors.theme && { theme: colors.theme }) }
+      const it = await get(path, attributes)
+      const why = (it.sounds && scripts.some(({ code }) => /\bsound\b/.test(code)) ? SOUND : unfit(attributes, it, used)) ?? cssNeeds(about, { ...it.elements }, colors.theme)
+      if (why) return { path, why }
+      used += it.elements!.size
+      some.push({ path, colors, it })
+    }
+    return some
   }
 
   return {
@@ -59,8 +86,11 @@ export function autos({ render, name, get, open, letter }: Tools) {
     /** Forgets the last build. */
     start() {
       against = decided = undefined
+      plays = false
     },
     object: (why: string) => void (against ??= why),
+    /** A tag on a page with such an import is not CSS. */
+    play: () => void (plays = true),
     /** Decides for all entries of an app. Tells whether compiled files play, or nothing if there is nothing to decide. */
     async decide(saids: Said[], building = true): Promise<boolean | undefined> {
       const mine = saids.filter(({ auto }) => auto.length)
@@ -73,6 +103,9 @@ export function autos({ render, name, get, open, letter }: Tools) {
       const why = building || saids.some(({ compiled }) => compiled.length) ? need : LATER
       if (why) return !(made.why = why)
       const both: Said = { scripts: [...new Set(mine.flatMap(({ scripts }) => scripts))], element: false, engine: [], compiled: [], auto: [], rivs: [] }
+      const styled = await toCss(all, mine, both.scripts)
+      if (Array.isArray(styled)) return !(made.styled = styled)
+      made.noCss = styled
       const files = await Promise.all(all.map(({ path, colors }) => open(path, colors)))
       for (const [i, it] of all.entries()) {
         made.made.set(keyOf(it), files[i]!)
@@ -84,6 +117,13 @@ export function autos({ render, name, get, open, letter }: Tools) {
       return !made.why
     },
     decided: () => !!decided,
+    /** Those that only CSS moves, which then are all of them. */
+    styled: () => decided?.styled,
+    /** Why they are not CSS. */
+    noCss(path: string) {
+      const it = decided?.noCss
+      return it && (!it.path || it.path === path ? it.why : `${name(it.path)}: ${it.why}`)
+    },
     /** In development: whether a build would take the engine for what the app does. */
     sure: () => !!decided?.sure,
     /** Why the engine plays them, once that is decided. */
@@ -91,7 +131,8 @@ export function autos({ render, name, get, open, letter }: Tools) {
     /** The same scripts with the answer in place of the question. */
     settled(said: Said): Said {
       if (!decided || !said.auto.length) return said
-      const { why } = decided
+      const { why, styled } = decided
+      if (styled) return { ...said, auto: [], settled: said.auto }
       if (why) return { ...said, auto: [], settled: said.auto, element: true, engine: [...said.engine, ...said.auto.map(({ who }) => `${who}, which needs the engine: ${why}`)] }
       return { ...said, auto: [], settled: said.auto, compiled: [...said.compiled, ...said.auto.map(({ path, colors, who }) => ({ path, colors, who, backend: render as Backend }))] }
     },
@@ -103,14 +144,20 @@ export function autos({ render, name, get, open, letter }: Tools) {
       return { ...said, auto: [], settled: auto, element: said.element || auto.length > 0, engine: [...said.engine, ...auto.map(({ who }) => who)] }
     },
     /** Whether they play compiled, but this one was not among them. */
-    lacks: (it: Pick<Auto, 'path' | 'colors'>) => !!decided && !decided.why && !decided.made.has(keyOf(it)),
+    lacks: (it: Pick<Auto, 'path' | 'colors'>) => !!decided && !decided.why && !(decided.styled ? decided.styled.some(({ path }) => path === it.path) : decided.made.has(keyOf(it))),
+    /** Adds some that were found late to those that only CSS moves, and tells whether that works. */
+    async join(some: Pick<Auto, 'path' | 'colors'>[]) {
+      const styled = await toCss([...decided!.styled!, ...some], [], [])
+      if (Array.isArray(styled)) decided!.styled = styled
+      return Array.isArray(styled)
+    },
     /** Those of some imports that can be compiled, whatever else is there. */
     async compiled(all: Auto[]) {
       const files = await Promise.all(all.map(async (it) => ({ ...it, film: (await open(it.path, it.colors)).film })))
       return files.flatMap(({ film, ...it }) => (film ? [{ ...it, film }] : []))
     },
     /** All that are compiled, with the file that each stands for. */
-    films: () => (decided && !decided.why ? [...decided.made].map(([key, { film }]) => ({ path: key.split('\n')[0]!, film: film as Film })) : []),
+    films: () => (decided && !decided.why && !decided.styled ? [...decided.made].map(([key, { film }]) => ({ path: key.split('\n')[0]!, film: film as Film })) : []),
     /** For the report: the compiled file, or why there is none. */
     of(path: string, colors: Colors): { made?: Compiled; note?: string } {
       const { why = LATER, who, made } = decided ?? {}

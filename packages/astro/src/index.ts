@@ -6,7 +6,7 @@ import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { AstroConfig, AstroIntegration } from 'astro'
 import { choices, type BloddieOptions, type Choices } from '../../core/src/choice.ts'
-import { ASK } from '../../core/src/pages.ts'
+import { isOpen } from '../../core/src/pages.ts'
 import { isRivFile } from '../../core/src/attributes.ts'
 import { autoImport, compiledImport, follow, rivImport, slashes } from '../../core/src/scripts.ts'
 import { APP, appIn, ELEMENT, graph, imports, playerFolder, RIV_APP } from '../../core/src/vite.ts'
@@ -155,7 +155,7 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
       async 'astro:build:done'({ dir, logger }) {
         const seen = await finish({ config, root, folder: fileURLToPath(dir), player, app, live, rivApp, said, choices: all, warn })
         for (const [path, it, no, ...more] of told) {
-          if (no !== ASK) all.tell(path, it, no, ...more)
+          if (!isOpen(no)) all.tell(path, it, no, ...more)
           else if (!seen.has(path)) all.tell(path, it, 'no prerendered page uses it. For islands and pages on demand, add "&render=css" to the import')
         }
         const lines = all.report('end')

@@ -26,8 +26,8 @@ export const OTHER = ' on the same page needs the engine: '
 export type Plan = { backend: Backend; build: string; compiled: Compiled[]; notes: (string | undefined)[] } | { backend: 'engine'; compiled: Compiled[]; reasons: string[] }
 
 const dist = slashes(fileURLToPath(new URL('../dist/', import.meta.url)))
-/** The page's side of the player and its element, also with a place for what auto.ts decides, a worker for each backend, and the wasm of each build. */
-export const runtime = (build: string) => ({ page: `${dist}compiled/page.js`, films: `${dist}compiled/films.js`, worker: `${dist}compiled/${workerOf(build)}.js`, wasm: `${dist}compiled/${build.replace(/^clock.*/, 'clock')}.wasm` })
+/** What controls CSS, the page's side of the player and its element, also with a place for what auto.ts decides, a worker for each backend, and the wasm of each build. */
+export const runtime = (build: string) => ({ css: `${dist}compiled/css.js`, page: `${dist}compiled/page.js`, films: `${dist}compiled/films.js`, worker: `${dist}compiled/${workerOf(build)}.js`, wasm: `${dist}compiled/${build.replace(/^clock.*/, 'clock')}.wasm` })
 
 /** The same for programs of .riv files: `acts-` or `reel-`, for files with state machines or without, and what draws them. */
 export const rivRuntime = (build: string) => ({ page: `${dist}riv/page.js`, gate: `${dist}riv/gate.js`, worker: build.endsWith(SHEET) ? `${dist}riv/canvas.js` : /^acts/.test(build) ? `${dist}riv/acts.js` : `${dist}compiled/raster.js`, wasm: `${dist}riv/${build}.wasm` })
@@ -141,6 +141,27 @@ export function asksTooMuch(films: Film[], code: string) {
 
 /** Who needs the live player, and which line says so. */
 const needs = (it: About, why: string, at: number, text: string) => `${it.who} needs the engine ${why} (${placeOf(it, at, text)})`
+
+/** What every player has, but CSS does not. */
+const NOT_CSS = [
+  [/\bsegment\b|\bsetSegment\b/, 'a segment'],
+  [/\bmarkers\b/, 'markers'],
+  [/\bframeRate\b|\bframe-rate\b/, 'a frame rate'],
+  [/\bfit\b["'`]?\s*[:=,]\s*["'`{(]*fill\b/, 'fit="fill"'],
+  [/\bplayer\??\.canvas\b|\bshadowRoot\b/, 'its canvas'],
+  [/\binfo\??\.background\b/, 'info.background'],
+] as const
+
+/** Why scripts that may be about an animation need more than CSS and what controls that. */
+export function cssNeeds(about: About[], { stiff }: Pick<Film, 'stiff'>, stays?: string) {
+  for (const it of about) {
+    for (const [rule, what] of NOT_CSS) {
+      const found = rule.exec(it.code)
+      if (found) return needs(it, `for ${what}`, found.index, found[0]).replace('the engine', 'a player')
+    }
+  }
+  return stiffness({ stiff } as Film, about, stays)?.replace('the engine', 'a player')
+}
 
 /** Why scripts need the live player for an animation, by the slots and themes that change more than its colors. `stays`: its theme does. */
 export function stiffness({ stiff }: Film, about: About[], stays?: string) {

@@ -7,7 +7,7 @@ import { QUERY } from './attributes.ts'
 import type { Choices } from './choice.ts'
 import type { BuiltAnimation } from './markup.ts'
 import { FULL, RIV_FULL, rivRuntime, runtime } from './compiled.ts'
-import { imported } from './pages.ts'
+import { imported, styledFor } from './pages.ts'
 import { autoImport, bringsEngine, codeOf, compiledImport, conflict, follow, slashes, type Auto } from './scripts.ts'
 import type { Backend } from './elements.ts'
 
@@ -30,6 +30,8 @@ export const isOurs = (id: string, folders: string[]) => folders.some((folder) =
 
 /** Starts the player for compiled imports. In development the backend follows. */
 export const APP = 'virtual:bloddie/app'
+/** Lets a script control imports that CSS moves. */
+const CSS_APP = 'virtual:bloddie/css'
 /** Starts what plays imports that do not say it. */
 export const AUTO = '/@bloddie-auto'
 /** The same for .riv files. */
@@ -44,6 +46,7 @@ export const served = (path: string) => `@fs${path[0] === '/' ? '' : '/'}${path}
 /** Stand for URLs until all modules are known. */
 const LATE = { workerUrl: 'bloddie:late:worker', wasmUrl: 'bloddie:late:wasm' }
 const LATE_FILMS = 'bloddie:late:films'
+const LATE_SHEETS = '__bloddieSheets__'
 const LATE_RIV = { workerUrl: 'bloddie:late:rivworker', wasmUrl: 'bloddie:late:rivwasm' }
 
 /** The file that starts the player, if the bundler has made one of it alone. */
@@ -142,7 +145,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       if (id === './engine.js' && importer?.startsWith(player)) return NOTHING
       // In modules that are not called .json, Vite resolves what is written for browsers.
       const plain = id.replace(/^(\0|.*\/@id\/__x00__)/, '')
-      if ([APP, RIV_APP].some((it) => plain.startsWith(it))) return `\0${plain}`
+      if ([APP, RIV_APP, CSS_APP].some((it) => plain.startsWith(it))) return `\0${plain}`
       if (id === ELEMENT) return element
       if (id === 'bloddie/element') return config.command === 'serve' && importer && !isOurs(importer, folders) ? asked : element
       if (id.replace('\0', '') === AUTO) return `\0${AUTO}`
@@ -159,7 +162,8 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const server = this.environment?.config.consumer === 'server'
       // Vite does not look for imports in modules that are called .json, so in development browsers get these as they are.
       const at = (path: string) => JSON.stringify(build || server ? path : `${config.base}${path[0] === '\0' ? `@id/__x00__${path.slice(1)}` : served(path)}`)
-      if (id === `\0${AUTO}`) return `import ${JSON.stringify((await decide(this)) ? APP : element)}`
+      if (id === `\0${AUTO}`) return `import ${JSON.stringify((await decide(this)) ? APP : choices.auto.styled() ? CSS_APP : element)}`
+      if (id === `\0${CSS_APP}`) return `import { start } from ${JSON.stringify(runtime('').css)}\nstart(${LATE_SHEETS})`
       const riv = id === `\0${RIV_APP}`
       if (riv || id.startsWith(`\0${APP}`)) {
         const backend = (id.split('?')[1] ?? 'raster') as Backend
@@ -213,15 +217,17 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       for (const id of ids) {
         const it = this.getModuleInfo(id)?.importers.length ? autoImport(id) : undefined
         if (!it || !choices.auto.lacks(it)) continue
-        if (!(await choices.auto.compiled([{ ...it, who: '' }])).length) this.error(`A page can only have one player. ${choices.name(it.path)} needs the engine, but the build found its import too late and compiled all others. Add \`import 'bloddie/element'\` to a script of your app to use the engine for all.`)
+        if (choices.auto.styled() && (await choices.auto.join([it]))) continue
+        if (choices.auto.styled() || !(await choices.auto.compiled([{ ...it, who: '' }])).length) this.error(`A page can only have one player. ${choices.name(it.path)} needs another player, but the build found its import too late, and all others don't use the engine. Add \`import 'bloddie/element'\` to a script of your app to use the engine for all.`)
         auto.push({ ...it, who: '' })
       }
       const more = ids.includes(`\0${APP}`) ? await choices.auto.compiled(auto) : []
       for (const { path, colors } of more) choices.share(path, choices.render as Backend, colors, true)
-      const put = (name: string, source: Uint8Array) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source })}__`
+      const put = (name: string, source: Uint8Array | string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source })}__`
+      if (ids.includes(`\0${CSS_APP}`)) late.set(this.environment ?? config, { [LATE_SHEETS]: JSON.stringify(await styledFor(choices, put)) })
       if (ids.includes(`\0${RIV_APP}`)) {
         const { worker, wasm } = rivRuntime(await choices.settleRiv())
-        late.set(this.environment ?? config, { [LATE_RIV.workerUrl]: put(basename(worker), readFileSync(worker)), [LATE_RIV.wasmUrl]: put(basename(wasm), readFileSync(wasm)) })
+        late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_RIV.workerUrl]: put(basename(worker), readFileSync(worker)), [LATE_RIV.wasmUrl]: put(basename(wasm), readFileSync(wasm)) })
       }
       if (!choices.shared.size) return
       const { backend, build } = await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))
@@ -234,8 +240,8 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
 
     renderChunk(code) {
       const urls = late.get(this.environment ?? config)
-      if (!urls || !code.includes('bloddie:late:')) return
-      return { code: code.replace(/bloddie:late:\w+/g, (it) => urls[it]!), map: null }
+      if (!urls || !/bloddie:late:|__bloddieSheets__/.test(code)) return
+      return { code: code.replace(/bloddie:late:\w+|__bloddieSheets__/g, (it) => urls[it]!), map: null }
     },
   }
 }

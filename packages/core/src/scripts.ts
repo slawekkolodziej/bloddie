@@ -46,6 +46,8 @@ export interface Said {
   settled?: Auto[]
   /** Which .riv files they bring, and with them their own player. */
   rivs: RivImport[]
+  /** They bring `bloddie/riv` or `bloddie/optimized`, which have players of their own. */
+  others?: boolean
 }
 
 export interface Auto { path: string; colors: Colors; attributes: Attributes; who: string }
@@ -128,8 +130,10 @@ export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name, i
       return
     }
     // In whatever copy, also without the element: `Player` alone is the engine, too.
-    const [, part] = /\/dist\/(?:plugins\/)?(element|index)\.js$/.exec(slashes(path)) ?? []
-    if (part && (isOurs(id) || slashes(path).includes('/bloddie/'))) {
+    const [, part] = /\/dist\/(?:plugins\/)?(element|index|riv|optimized)\.js$/.exec(slashes(path)) ?? []
+    if (part === 'riv' || part === 'optimized') {
+      if (isOurs(id) || slashes(path).includes('/bloddie/')) all.others = true
+    } else if (part && (isOurs(id) || slashes(path).includes('/bloddie/'))) {
       all.element ||= part === 'element'
       all.engine.push(`${from} imports the player`)
       return

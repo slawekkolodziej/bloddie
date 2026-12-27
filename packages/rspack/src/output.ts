@@ -11,3 +11,9 @@ export function nameOf(compilation: Compilation, name: string, data: Uint8Array 
   const context = { filename: name, contentHash: hash, module: { id: name, hash } }
   return compilation.getAssetPath(path, context).replace(/^\.?\//, '')
 }
+
+/** Stands for a URL until it is code: how those start is only known in the browser. */
+const MARK = 'bloddie:url:'
+export const marked = (file: string) => `${MARK}${file}"`
+/** The quote at the end of a mark ends the string, which goes on after the URL. */
+export const codeFor = (all: unknown) => JSON.stringify(all).replace(/bloddie:url:([^"\\]*)\\"/g, '"+__webpack_public_path__+"$1')

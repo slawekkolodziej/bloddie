@@ -23,7 +23,8 @@ If you add a feature, first add a page for it to `test/cases.ts`.
 | `src/elements.ts`, `src/markup.ts` | Write the elements for CSS, and the HTML that a page has before any script has run. They also run on servers. |
 | `src/choice.ts` | Decides what an animation can become by itself, and writes the report. |
 | `src/compiled.ts` | Decides whether the animations of a page can be compiled, and for which player. Has the cache. |
-| `src/auto.ts` | Decides for a whole app whether imports with `?bloddie` alone are compiled or use the engine. |
+| `src/auto.ts` | Decides for a whole app whether imports with `?bloddie` alone become CSS, are compiled, or use the engine. |
+| `src/sheets.ts` | Writes what the control of CSS (`sheet.ts` in [packages/tiny](../tiny)) needs to know about an animation. |
 | `src/scripts.ts` | Finds out what the scripts of a page may do to its animations, and which players they bring. |
 | `src/pages.ts` | Decides for a page (`mark`), writes into it (`fill`), and writes what an import exports. |
 | `src/styles.ts` | The styles that are the same for all animations. |

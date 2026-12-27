@@ -32,7 +32,7 @@ The build chooses the lightest version of each animation that looks the same. Mo
 
 | Version | What it is |
 |---|---|
-| CSS | The animation becomes HTML and CSS. The page loads no player for it. |
+| CSS | The animation becomes HTML and CSS. The page loads no player for it. If a script controls it, the page loads a script of about 4 KB. |
 | compiled | The animation becomes a small file. A small player draws it. |
 | engine | The full engine of Bloddie plays the original file. |
 
@@ -86,16 +86,20 @@ export const Hero = () => <Bloddie src={hero} autoplay loop />
 
 For Vue and Svelte, import `Bloddie` from `bloddie/vue` or `bloddie/svelte`. The import of the animation is the same. The [player's README](../player#react-vue-and-svelte) explains props, events and refs.
 
-The build compiles imported files by itself. If your app needs the full engine, all its imports use the engine, and the report tells you why. In development, imports always use the engine.
+The build chooses what plays your imports, and the report tells you why:
 
-The build does not choose CSS for imports. If no script controls the animation, add `&render=css`. It is the smallest choice.
+- **CSS** and a script that controls it, if CSS can show all imports of your app. This is about 8 KB for a small animation. Props, events, refs and `play()` work as usual.
+- **Compiled files** if CSS can't show one of them, or if your app has another player anyway.
+- **The full engine** if your app needs it.
+
+In development, imports always use the engine.
 
 To force what plays an animation, add `render` to the import:
 
 | Import | What you get |
 |---|---|
-| `./hero.json?bloddie` | A compiled file if possible. If not, the full engine. |
-| `./hero.json?bloddie&render=css` | CSS, without a player. |
+| `./hero.json?bloddie` | What the build chooses. Start with this one. |
+| `./hero.json?bloddie&render=css` | CSS without any script. `play()`, events and refs don't work. |
 | `./hero.json?bloddie&render=raster` | Always a compiled file. |
 | `./hero.json?bloddie&render=canvas` | Always a compiled file, for [a smaller player](#save-more-kilobytes-with-canvas). |
 | `./hero.json?bloddie&render=engine` | The full engine. Also for your own canvas: `new Player(canvas, { src: hero.src })`. |
@@ -105,7 +109,7 @@ To force what plays an animation, add `render` to the import:
 - These also need the engine: an import with `&sound`, a [state machine](../player#use-a-state-machine), a script that sets a new `src`, and the URL of a `.json` or `.lottie` file in your code.
 - `hero.src` is the URL of the original file. You can also give it to other players or to `fetch()`.
 - In **server components** of React, `&render=css` needs no JavaScript. Import all others in a file with `'use client'`.
-- Without `autoplay`, a CSS animation shows its first frame and never moves.
+- With `render=css` and without `autoplay`, an animation shows its first frame and never moves.
 - To use a URL as `src`, see [the player's README](../player#with-a-plugin).
 
 If you use `segment`, `direction` or `loop`, also write them into the import. Then the still shows the right frame: `./hero.json?bloddie&segment=10,60`.
@@ -133,15 +137,34 @@ An imported animation has `src`, `width`, `height`, `still` (a URL) and `stillFr
 
 ## Control an animation from a script
 
-You can [control](../player#control-an-animation-from-a-script) compiled animations like all others: `play()`, `seek()`, events and most options work. The build looks at the scripts of your page. If a script controls an animation, the build doesn't use CSS for it.
+You can [control](../player#control-an-animation-from-a-script) all animations the same way: `play()`, `seek()`, events and most options work. The build looks at the scripts of your page. If a script controls an animation, the page gets what that needs: a small script for CSS, or a player.
+
+CSS can't do `setSegment()`, `frameRate`, `fit: 'fill'`, `markers` and state machines. If your scripts use one of these, the build chooses a compiled file or the engine.
 
 A script and its animation belong together if the script mentions `bloddie-player`, or the `id` or a class of the tag. `bloddie-player#hero` only means that one tag. The build also checks the modules that this script imports, and those that import it.
 
 The build can't see scripts from other servers. If such a script controls an animation, add `render="engine"`.
 
-### Change colors
+### Change colors with CSS
 
-[Changing colors](../player#change-colors) with slots and themes also works in compiled files. The color must be a solid color that is not animated. If a script changes anything else with a slot or a theme, that needs the full engine. The build then chooses the engine. If the import forces a compiled file, the build stops and tells you why.
+If CSS shows an animation, your stylesheet can change its colors. The color needs a slot in the file. A slot named `accent` becomes the variable `--bloddie-accent`:
+
+```css
+.dark { --bloddie-accent: #9ecbff }
+```
+
+```html
+<bloddie-player src="./logo.json" render="css" autoplay loop></bloddie-player>
+```
+
+- Set the variable on the animation or on anything around it, for example on `:root`.
+- Characters other than letters, digits, `-` and `_` become `-`: `main color` is `--bloddie-main-color`.
+- Compiled files and the engine ignore these variables. So add `render="css"` to the tag, or `&render=css` to the import. If CSS can't show the file, the build tells you.
+- This works for solid colors that are not animated. For all others, use a script.
+
+### Change colors with a script
+
+[Changing colors](../player#change-colors) with slots also works in CSS and compiled files, and with themes in compiled files. The color must be a solid color that is not animated. If a script changes anything else with a slot or a theme, that needs the full engine. The build then chooses the engine. If the import forces a compiled file, the build stops and tells you why.
 
 If only code on your server changes colors, add `&slots` to the import. To always use one theme, add `&theme=dark`.
 
@@ -160,10 +183,10 @@ If one animation needs the full engine, all others on the page use it too, excep
 
 An animation doesn't become CSS if
 
-- it has no `autoplay`, or a script controls it,
-- it plays only once, because Firefox and older versions of Safari would start it before it is visible (add `priority` or `render="css"` if that is fine),
+- another animation or import on the page needs a player, and this one plays only once, has no `autoplay`, or is controlled by a script. The player is there anyway, so it plays this one too,
 - it is too large. You can [change the limits](#options-of-the-plugin),
-- it uses `fit="fill"`, `frame-rate`, a state machine, or the name of a marker as `segment`.
+- it uses `fit="fill"`, `frame-rate`, a state machine, or the name of a marker as `segment`,
+- a script controls it and it has a `segment`.
 
 ## Images
 

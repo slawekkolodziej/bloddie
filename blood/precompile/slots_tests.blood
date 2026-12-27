@@ -1,0 +1,35 @@
+namespace precompile
+
+/// A square that turns, filled by slot `ink`, with a line around it that is as wide as slot `size`.
+priv fn turning(more: str) -> str {
+    "{\"w\":100,\"h\":100,\"fr\":30,\"ip\":0,\"op\":10,\"slots\":{\"ink\":{\"p\":{\"a\":0,\"k\":[1,0,0]}},\"size\":{\"p\":{\"a\":0,\"k\":4}}$more},\"layers\":[{\"ty\":4,\"ip\":0,\"op\":10,\"st\":0,\"ks\":{\"r\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[0],\"i\":{\"x\":1,\"y\":1},\"o\":{\"x\":0,\"y\":0}},{\"t\":10,\"s\":[90]}]}},\"shapes\":[{\"ty\":\"gr\",\"it\":[{\"ty\":\"rc\",\"p\":{\"a\":0,\"k\":[50,50]},\"s\":{\"a\":0,\"k\":[40,90]},\"r\":{\"a\":0,\"k\":0}},{\"ty\":\"st\",\"c\":{\"a\":0,\"k\":[0,0,1]},\"o\":{\"a\":0,\"k\":100},\"w\":{\"sid\":\"size\"}},{\"ty\":\"fl\",\"c\":{\"sid\":\"ink\"},\"o\":{\"a\":0,\"k\":100}},{\"ty\":\"tr\"}]}]}]}"
+}
+
+/// The elements of a file, and what `slots` says about them.
+priv fn elements(json: str) -> (str, str) {
+    let h = open(std.bytes.of_str(json))
+    let out = Vec.filled<u8>(sheet(h, b"x", 0.0, 0.0).to_u64(), 0)
+    let _ = copy_out(h, mut out)
+    let named = Vec.filled<u8>(slots(h).to_u64(), 0)
+    let _ = copy_out(h, mut named)
+    (std.text.from_utf8_lossy(out), std.text.from_utf8_lossy(named))
+}
+
+test "a stylesheet can change a color that has a slot, and nothing else" {
+    let (text, named) = elements(turning(""))
+    assert text.contains(" fill=\"var(--bloddie-ink,#f00)\"") && text.contains("\"#00f\"")
+    assert named == "slot\tink\t255,0,0\t\nother\tsize\n"
+}
+
+test "black has a place, too, although nobody writes it otherwise" {
+    let (text, _) = elements(turning("").replace("[1,0,0]", "[0,0,0]"))
+    assert text.contains(" fill=\"var(--bloddie-ink,#000)\"")
+}
+
+test "names become what CSS can read, and two that would be the same stay as they are" {
+    let (text, _) = elements(turning("").replace("\"ink\"", "\"main ink\""))
+    assert text.contains("var(--bloddie-main-ink,#f00)")
+    let two = turning(",\"ink 1\":{\"p\":{\"a\":0,\"k\":[0,1,0]}}").replace("\"ink\"", "\"ink-1\"").replace("\"c\":{\"a\":0,\"k\":[0,0,1]}", "\"c\":{\"sid\":\"ink 1\"}")
+    let (text, named) = elements(two)
+    assert !text.contains("var(") && !named.contains("slot\t")
+}

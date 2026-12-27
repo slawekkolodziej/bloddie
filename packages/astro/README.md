@@ -69,18 +69,16 @@ export const Hero = () => <Bloddie src={hero} autoplay loop />
 <Hero client:load />
 ```
 
-The build compiles the files of your islands by itself. It decides for each page. If something on a page needs the full engine, all islands of that page use the engine, and the report tells you why.
+The build chooses what plays your islands: CSS with a small script that controls it, compiled files, or the full engine. It decides for each page. If something on a page needs the full engine, all islands of that page use the engine, and the report tells you why.
 
 If your site has an adapter, the build doesn't know all pages, so islands and pages on demand use the full engine. Add `&render=raster` there to get compiled files.
-
-The build does not choose CSS for islands. If no script controls the animation, add `&render=css`. It is the smallest choice.
 
 To force what plays an animation, add `render` to the import:
 
 | Import | What you get |
 |---|---|
-| `./hero.json?bloddie` | A compiled file if possible. If not, the full engine. |
-| `./hero.json?bloddie&render=css` | CSS, without a player. |
+| `./hero.json?bloddie` | What the build chooses. Start with this one. |
+| `./hero.json?bloddie&render=css` | CSS without any script. `play()`, events and refs don't work. |
 | `./hero.json?bloddie&render=raster` | Always a compiled file. |
 | `./hero.json?bloddie&render=engine` | The full engine. |
 
@@ -112,7 +110,7 @@ Add this line to `src/env.d.ts`:
 
 ## Details
 
-- **Scripts:** an animation doesn't become CSS if a script of the page mentions `bloddie-player`, or the `id` or a class of the component. `bloddie-player#hero` only means that one. The build can't see scripts from other servers. Add `render="engine"` for them.
+- **Scripts:** a script controls an animation if it mentions `bloddie-player`, or the `id` or a class of the component. `bloddie-player#hero` only means that one. The page then gets a small script for CSS, or a player. The build can't see scripts from other servers. Add `render="engine"` for them.
 - **`<ClientRouter />`** works. All pages of the site share one player, so one page can decide which player the others get. `transition:persist` keeps an animation running. A CSS animation starts again when the browser moves it.
 - **Content-Security-Policy:** with `security.csp`, animations only become CSS if you force it. `priority` doesn't start downloads early. Stills need `img-src data:`, or set `bloddie({ still: { inline: 0 } })`.
 

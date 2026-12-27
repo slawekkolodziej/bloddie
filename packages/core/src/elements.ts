@@ -53,11 +53,13 @@ export function segmentOf({ segment }: Attributes): readonly number[] | undefine
   return !segment ? [] : parts.length === 2 && parts.every(Number.isFinite) ? parts : undefined
 }
 
-/** Why a player with these attributes needs the engine, whatever is in the file. */
-export function needsEngine(attributes: Attributes) {
+/** Why a player with these attributes needs the engine, whatever is in the file. `controlled`: packages/tiny/src/sheet.ts moves it. */
+export function needsEngine(attributes: Attributes, controlled = false) {
   if (isActed(attributes)) return 'a state machine controls it'
-  if (attributes.autoplay === undefined) return 'it has no autoplay'
-  if (Object.keys(attributes).some((name) => /^on/.test(name))) return 'it has an event handler'
+  if (!controlled) {
+    if (attributes.autoplay === undefined) return 'it has no autoplay'
+    if (Object.keys(attributes).some((name) => /^on/.test(name))) return 'it has an event handler'
+  }
   if (attributes.fit === 'fill') return 'fit="fill" stretches it'
   if (!segmentOf(attributes)) return 'its segment is the name of a marker'
   if (!/^(display)?$/.test(attributes['frame-rate'] ?? '')) return 'it has a frame-rate'
@@ -70,22 +72,24 @@ export const wantsSound = ({ sound }: Attributes) => sound !== undefined && soun
 /** Whether it comes to an end. Only some browsers can wait with that until somebody sees it. */
 export const ends = (attributes: Attributes, settings: Settings) => playback(attributes, settings).loops > 0
 
+/** How wide the picture is for each `fit` that is not as `contain`. */
+export const widths = (width: number): Record<string, string> => ({
+  cover: '--w:max(100cqw,100cqh*var(--r))',
+  none: `--w:${width}px`,
+  'scale-down': `--w:min(${width}px,100cqw,100cqh*var(--r))`,
+})
+
 /** What goes into a `<bloddie-player data-css>`, next to its styles. */
 export function write(it: Elements, attributes: Attributes = {}): string {
   const { loops, speed, backwards, bounce } = playback(attributes, it.settings)
   const ratio = +(it.width / it.height).toFixed(5)
-  const widths: Record<string, string> = {
-    cover: '--w:max(100cqw,100cqh*var(--r))',
-    none: `--w:${it.width}px`,
-    'scale-down': `--w:min(${it.width}px,100cqw,100cqh*var(--r))`,
-  }
   const [x, y] = (attributes.align ?? '').split(/[\s,]+/).map(Number)
   const rest = it.rests[loops ? 1 : 0]
   const moves = attributes.autoplay !== undefined
   const style = [
     `--r:${ratio}`,
     `--t:${+(it.seconds / speed).toFixed(3)}s`,
-    widths[attributes.fit ?? ''],
+    widths(it.width)[attributes.fit!],
     Number.isFinite(x) && Number.isFinite(y) && `--x:${x};--y:${y}`,
     // There and back count as one loop, but are two for CSS.
     loops && `--n:${loops * (bounce ? 2 : 1)}`,

@@ -12,7 +12,7 @@ import { writtenFor } from '../../core/src/auto.ts'
 import { fill, intoHead, mark, needsElement, type Page } from '../../core/src/pages.ts'
 import { autoImport, codeOf, compiledImport, conflict, follow, inline, rivImport, slashes, withPage, type Said } from '../../core/src/scripts.ts'
 import { isOurs, playerFolder } from '../../core/src/vite.ts'
-import { APP, AUTO, SHOWN } from './app.ts'
+import { APP, AUTO, CSS_APP, SHOWN } from './app.ts'
 import { nameOf } from './output.ts'
 
 export type { BloddieOptions, CssLimits } from '../../core/src/choice.ts'
@@ -81,7 +81,7 @@ export class BloddiePlugin {
     /** The files in the HTML of a page, by its first entry. */
     const shown = new Map<string, string[]>()
     options.module.rules.push({ test: /\.(json|lottie|riv)$/, resourceQuery: /[?&]bloddie(&|$)/, type: 'javascript/auto', use: [{ loader, options: { choices: all, element } }] })
-    options.module.rules.push({ resourceQuery: new RegExp(`^\\?(${APP.slice(1)}|${AUTO.slice(1)})$`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all, element } }] })
+    options.module.rules.push({ resourceQuery: new RegExp(`^\\?(${[APP, AUTO, CSS_APP].map((it) => it.slice(1)).join('|')})$`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all, element } }] })
     options.module.rules.push({ resourceQuery: new RegExp(`^\\${SHOWN}`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all, shown } }] })
     // Whatever other rules say: inlined, the rarely needed parts of the worker would always be downloaded, a third larger.
     options.module.rules.push({ include: [player, own], dependency: 'url', type: 'asset/resource' })
@@ -214,7 +214,7 @@ export class BloddiePlugin {
       // In development the next edit may bring another one.
       if (compiled.length) await all.settle(code.join('\n'), !production)
       if (rivs.length) await all.settleRiv(!production)
-      for (const query of [APP, AUTO]) {
+      for (const query of [APP, CSS_APP, AUTO]) {
         for (const start of [...compilation.modules].filter((module) => (module as { resource?: string }).resource?.endsWith(query))) {
           await new Promise<void>((done, fail) => compilation.rebuildModule(start, (error) => (error ? fail(error) : done())))
         }

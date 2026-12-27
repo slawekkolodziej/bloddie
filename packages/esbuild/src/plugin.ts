@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { QUERY } from '../../core/src/attributes.ts'
 import { choices, type BloddieOptions, type Choices } from '../../core/src/choice.ts'
 import { FULL, RIV_FULL, rivRuntime, runtime } from '../../core/src/compiled.ts'
-import { imported } from '../../core/src/pages.ts'
+import { imported, styledFor } from '../../core/src/pages.ts'
 import { autoImport, bringsEngine, codeOf, compiledImport, conflict, slashes, type Said } from '../../core/src/scripts.ts'
 import { inject } from '../../core/src/styles.ts'
 import { isOurs, playerFolder } from '../../core/src/vite.ts'
@@ -19,6 +19,8 @@ export const ELEMENT = 'bloddie:element'
 export const APP = 'bloddie:app'
 export const RIV_APP = 'bloddie:riv'
 const AUTO = 'bloddie:auto'
+/** Lets a script control imports that CSS moves. */
+const CSS_APP = 'bloddie:css'
 const NAME = 'bloddie'
 const element = fileURLToPath(new URL('../dist/element.js', import.meta.url))
 const own = dirname(element) + sep
@@ -127,7 +129,7 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
     out.setup(build)
     build.onResolve({ filter: /^bloddie\/element$/ }, ({ importer }) => (serves && !ours(importer) ? { path: 'own', namespace: NAME } : { path: element }))
     // In a page, the server of Bun before 1.5 only finds modules that are called as the page calls them.
-    build.onResolve({ filter: /^bloddie:(app|auto|riv|element)$/ }, ({ path }) => ({ path: path.slice(NAME.length + 1), namespace: NAME }))
+    build.onResolve({ filter: /^bloddie:(app|auto|css|riv|element)$/ }, ({ path }) => ({ path: path.slice(NAME.length + 1), namespace: NAME }))
     // Each import brings its player, so the components of the package must not bring the engine to all of them.
     build.onResolve({ filter: /^\.\/engine\.js$/ }, ({ importer }) => (importer.startsWith(player) ? { path: 'nothing', namespace: NAME } : undefined))
 
@@ -138,25 +140,37 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
       const code: Promise<Loaded> =
         path === 'app' ? ready().then((it) => app(runtime(it.compiled), all.auto.films()))
         : path === 'riv' ? ready().then((it) => app(rivRuntime(it.riv)))
-        : path === 'auto' ? ready().then(() => ({ contents: `import ${JSON.stringify(all.auto.why() ? ELEMENT : APP)}`, loader: 'js', resolveDir: root }))
+        : path === 'auto' ? ready().then(() => ({ contents: `import ${JSON.stringify(all.auto.why() ? ELEMENT : all.auto.styled() ? CSS_APP : APP)}`, loader: 'js', resolveDir: root }))
+        : path === 'css' ? ready().then(async () => {
+            const { put, urls, codeFor } = putting(false)
+            const code = codeFor(await styledFor(all, put))
+            return { contents: `import { start } from ${JSON.stringify(runtime('').css)}\n${urls()}start(${code})`, loader: 'js', resolveDir: root }
+          })
         : animation(path, side)
       return code.catch(host.fail)
     })
     if (serves) build.onLoad({ filter: /[\\/]bloddie-\w+[\\/]\d+[\\/][^\\/]+\.js$/ }, async ({ path, side }) => (standing.of(path) ? animation(standing.of(path)!, side) : undefined))
+    /** Files that code asks for. */
+    function putting(server: boolean) {
+      const used: string[] = []
+      return {
+        put: (name: string, data: Uint8Array | string) => `${MARK}${used.push(out.add(name, data)) - 1};`,
+        urls: () => used.map((id, i) => `import file${i} from ${JSON.stringify(id)}\nconst url${i} = ${server || base !== 'import.meta.url' ? `file${i}` : `new URL(file${i}, ${base}).href`}\n`).join(''),
+        codeFor: (all: unknown) => JSON.stringify(all).replace(/bloddie:url:(\d+);/g, '"+url$1+"'),
+      }
+    }
     async function animation(id: string, side: Load['side']): Promise<Loaded> {
       const [name, query] = id.split('?') as [string, string]
       const path = resolve(root, name)
       const server = host.isServer(side)
-      const used: string[] = []
-      const put = (name: string, data: Uint8Array | string) => `${MARK}${used.push(out.add(name, data)) - 1};`
+      const { put, urls, codeFor } = putting(server)
       const { all: it, backend, auto, riv } = await imported(path, query, all, put, serves)
       if (serves) setTimeout(report, 200)
-      const urls = used.map((id, i) => `import file${i} from ${JSON.stringify(id)}\nconst url${i} = ${server || base !== 'import.meta.url' ? `file${i}` : `new URL(file${i}, ${base}).href`}\n`)
       const brings = server ? undefined : riv ? RIV_APP : auto ? AUTO : backend ? APP : bringsEngine(`${path}?${query}`) || compiledImport(`${path}?${query}`) ? ELEMENT : undefined
-      const code = JSON.stringify(it).replace(/bloddie:url:(\d+);/g, '"+url$1+"')
+      const code = codeFor(it)
       const watched = serves && !server && all.auto.free && process.env.NODE_ENV !== 'production' && autoImport(`${path}?${query}`)
       const gives = watched ? `import { imported } from ${strays}\nconst it = ${code}\nimported(it.src)\nexport default it` : `export default ${code}`
-      return { contents: `${brings ? `import ${JSON.stringify(brings)}\n` : ''}${urls.join('')}${it.still && !server ? `${inject}\n` : ''}${gives}`, loader: 'js', watchFiles: [path], resolveDir: root }
+      return { contents: `${brings ? `import ${JSON.stringify(brings)}\n` : ''}${urls()}${it.still && !server ? `${inject}\n` : ''}${gives}`, loader: 'js', watchFiles: [path], resolveDir: root }
     }
 
     build.onLoad({ filter: /[\\/]dist[\\/](index|riv|optimized|plugins[\\/](compiled[\\/](page|films)|riv[\\/]page))\.js$/ }, ({ path }) => {
