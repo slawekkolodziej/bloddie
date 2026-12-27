@@ -257,6 +257,12 @@ test('it plays with the Content-Security-Policy that the docs name', async ({ pa
   expect(wrong).toEqual([])
 })
 
+test('the counters are of all workers together', async ({ page }) => {
+  await open(page, `${await tag('a', 'red.json')}<bloddie-player id="b" src="/blue.json" autoplay loop></bloddie-player>`, `${PLAYER}<script type="module">import { stats } from '/dist/optimized.js'\nwindow.count = stats</script>`)
+  for (const id of ['a', 'b']) await moves(page, id)
+  await expect.poll(() => page.evaluate(() => (window as any).count())).toMatchObject({ loaded: 2, playing: 2, visible: 2 })
+})
+
 test('whoever takes another player from "bloddie" hears what to import, once', async ({ page }) => {
   const said: string[] = []
   page.on('console', (message) => message.type() === 'warning' && /bloddie/.test(message.text()) && said.push(message.text()))

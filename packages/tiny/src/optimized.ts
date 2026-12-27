@@ -1,7 +1,7 @@
 /** Each kind shares one worker. build.ts supplies the factory and the URLs, including after bundling. */
 import { create, files } from 'players'
 import type { Player as Engine } from '../../player/src/index.ts'
-import type { PlayerOptions } from '../../player/src/types.ts'
+import type { PlayerOptions, Stats } from '../../player/src/types.ts'
 import type { BloddiePlayer } from '../../player/src/element.ts'
 import { canvasFor, type Kind } from '../../rive/src/canvases.ts'
 import type { Element } from '../../rive/src/teach.ts'
@@ -9,7 +9,17 @@ import { FORMAT, isCompiled } from '../format.ts'
 
 // Those of 'bloddie' are of another copy, which plays nothing here.
 const live = create()
-export const { configure, stats } = live
+export const { configure } = live
+const copies = [live]
+
+/** Each kind has its own worker. The page wants to know about all of them. */
+export async function stats(): Promise<Stats | undefined> {
+  const all = (await Promise.all(copies.map((it) => it.stats()))).filter((it) => it !== undefined)
+  return all.length ? all.reduce((sum, it) => {
+    for (const key of Object.keys(sum) as (keyof Stats)[]) sum[key] = key === 'scale' ? Math.min(sum.scale, it.scale) : sum[key] + it[key]
+    return sum
+  }) : undefined
+}
 
 /** One for the engine that the page already has. */
 let engine: Kind = live.Player
@@ -19,6 +29,7 @@ function forBuild(build: string) {
   if (!players.has(build)) {
     const it = create(true)
     it.configure(files[build]!())
+    copies.push(it)
     players.set(build, it.Player)
   }
   return players.get(build)!
