@@ -4,6 +4,53 @@
 /// `dlist.FX`.
 namespace raster
 
+/// Eight pixels of Overlay (`swap`) or HardLight in 16-bit SIMD, without floats or division:
+/// `B_pre = 2*a*b` when `2*a <= aa`, else `aa*ba - 2*(aa - a)*(ba - b)`, plus `a*(255 - ba) + b*(255 - aa)`.
+/// Every intermediate stays within 0..=65153, and the formula gives the alpha channel as well.
+@inline(never)
+@overflow(wrap)
+priv fn overlay_row(mut dst: [u8], src: [u8], swap: bool) {
+    let s8 = std.simd.u16x16.splat(8u16)
+    let all = std.simd.u16x16.splat(255u16)
+    let n = std.num.min(dst.len, src.len)
+    let i: u64 = 0
+    if n >= 32 {
+        let end = n - 32
+        while i <= end {
+            if !clear_8(src, i) {
+                let s = std.simd.u32x8.load(src, i)
+                let d = std.simd.u32x8.load(dst, i)
+                let (a, b) = if swap { (d, s) } else { (s, d) }
+                let ah = as_halves(a)
+                let bh = as_halves(b)
+                let aa = alpha_halves(a)
+                let ba = alpha_halves(b)
+                let lo = overlay_half(ah & all, bh & all, aa, ba)
+                let hi = overlay_half(ah >> s8, bh >> s8, aa, ba)
+                std.simd.u16x16.store((lo >> s8) | (hi & std.simd.u16x16.splat(0xFF00u16)), mut dst, i)
+            }
+            i += 32
+        }
+    }
+    if i < dst.len {
+        let d = last_8(dst, i)
+        overlay_row(mut d, last_8(src, i), swap)
+        put_last(mut dst, i, d)
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn overlay_half(a: simd<u16, 16>, b: simd<u16, 16>, aa: simd<u16, 16>, ba: simd<u16, 16>) -> simd<u16, 16> {
+    let all = std.simd.u16x16.splat(255u16)
+    let back = a * (all - ba) + b * (all - aa)
+    let da = aa - a
+    let lo = (a + a) * b
+    let hi = aa * ba - (da + da) * (ba - b)
+    let sum = std.simd.u16x16.select(a + a <= aa, lo, hi) + back + std.simd.u16x16.splat(128u16)
+    sum + (sum >> std.simd.u16x16.splat(8u16))
+}
+
 /// Blends premultiplied `src` onto `dst`, a row of the same length.
 @inline(never)
 @overflow(wrap)
@@ -55,11 +102,9 @@ priv fn mix_rare(mode: dlist.Blend, cb: simd<f32, 4>, cs: simd<f32, 4>) -> simd<
     let zero = all_4(0.0)
     let twice = cs + cs
     match mode {
-        .Overlay => hard_light(cs, cb)
         // A zero divisor gives infinity, which `min` turns into 1; only 0/0 needs its own case.
         .ColorDodge => std.simd.f32x4.select(cb > zero, std.simd.f32x4.min(cb / (one - cs), one), zero)
         .ColorBurn => std.simd.f32x4.select(cb < one, one - std.simd.f32x4.min((one - cb) / cs, one), one)
-        .HardLight => hard_light(cb, cs)
         .SoftLight => {
             let curve = ((all_4(16.0) * cb - all_4(12.0)) * cb + all_4(4.0)) * cb
             let lift = std.simd.f32x4.select(cb <= all_4(0.25), curve, std.simd.f32x4.sqrt(cb))
@@ -80,12 +125,6 @@ priv fn unpack(px: u32) -> simd<f32, 4> {
     std.simd.f32x4.from_array([
         (px & 255).to_f32(), ((px >> 8u32) & 255).to_f32(), ((px >> 16u32) & 255).to_f32(), (px >> 24u32).to_f32(),
     ]) * all_4(1.0 / 255.0)
-}
-
-@inline
-priv fn hard_light(d: simd<f32, 4>, s: simd<f32, 4>) -> simd<f32, 4> {
-    let up = s + s - all_4(1.0)
-    std.simd.f32x4.select(s <= all_4(0.5), d * (s + s), d + up - d * up)
 }
 
 priv fn luma(c: simd<f32, 4>) -> f32 {

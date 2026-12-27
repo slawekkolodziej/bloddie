@@ -120,6 +120,8 @@ priv fn blend_row(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
         .Atop if dlist.built(dlist.LAYERS) => sum_row(mut dst, src, 255, 0, 255, 255)
         .Multiply if dlist.built(dlist.FX) => multiply_row(mut dst, src, 0)
         .Screen if dlist.built(dlist.FX) => multiply_row(mut dst, src, 255)
+        .Overlay if dlist.built(dlist.FX) => overlay_row(mut dst, src, true)
+        .HardLight if dlist.built(dlist.FX) => overlay_row(mut dst, src, false)
         _ => if dlist.built(dlist.FX) { mix_row(mode, mut dst, src) }
     }
 }
