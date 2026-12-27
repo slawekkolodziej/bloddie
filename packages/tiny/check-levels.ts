@@ -47,7 +47,10 @@ function player(name: string, wasm: Uint8Array) {
       try {
         const h = lend(data, (ptr) => x.tn_load(ptr, data.length))
         if (!h) return ['not loaded']
-        const more = moreOf(data.subarray(headOf(data).streams[4])) as { images?: [index: number, first: number, length: number][] }
+        // As images.ts reads it: the images themselves come after what else there is to know.
+        const { streams, words } = headOf(data)
+        const length = words[0] && words[10]!
+        const more = moreOf(data.subarray(streams[4], length ? streams[4]! + length : undefined)) as { images?: [index: number, first: number, length: number][] }
         // No codec here. Both get the same squares.
         const square = Uint8Array.from({ length: 8 * 8 * 4 }, (_, i) => (i % 4 === 3 ? 255 : (i * 37) & 255))
         for (const [index] of more.images ?? []) out.push(`image ${lend(square, (ptr) => x.tn_image(h, index, 8, 8, ptr, square.length))}`)
@@ -115,7 +118,8 @@ async function check(file: string) {
   }
 }
 
-for (const file of files) await check(file).catch(() => skipped++)
+// What can't be compiled says why in an Error of its own. Anything else is a fault of this check.
+for (const file of files) await check(file).catch((error) => (error?.constructor === Error ? skipped++ : (wrong++, console.log(`${file}: ${error}`))))
 for (const [name, [count, frames]] of Object.entries(counts)) console.log(`${name.padEnd(14)} ${String(count).padStart(5)} files, ${String(frames).padStart(6)} frames`)
 console.log(`${files.length} files, ${skipped} that are not compiled, ${wrong} differ`)
 if (wrong) process.exit(1)

@@ -26,6 +26,7 @@ The build turns the file into something smaller and adds a still: a picture of i
 - An import stops the build. In Astro, every animation is an import.
 
 Lottie and `.riv` files can be on the same page. Each kind then loads a player of its own, when one of its files comes near the viewport.
+The two players have most of their code in common. So the page downloads that part once, and a smaller file for each player.
 
 ## Without a build
 

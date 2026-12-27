@@ -1,6 +1,6 @@
 # 0012: A base and patches for pages with several kinds of files
 
-Decided 2026-12-27. `bloddie/optimized` uses it. The plugins follow; their part below is still the plan.
+Decided 2026-12-27. `bloddie/optimized` and the plugins use it.
 
 A page with one kind of file keeps its finished build, as before. This page is about the others: a compiled Lottie file next to a `.riv` program, and
 `bloddie/optimized`, which can't know which files come.
@@ -93,15 +93,26 @@ Run from the built files and the counts of the corpus.
 - **A program alone on a page costs 17.8 KB more than before.** It used to get a finished build that fits it. Now it gets the base and a patch. A page
   with Lottie files and programs has the base anyway, and then a program costs 48 KB instead of 57.
 
-## The rule of the build (plan)
+## The rule of the plugins
 
 1. One kind of file on the page: the finished build, as before.
-2. Compiled Lottie and `.riv` programs: the base, and for each kind the smallest patch that has what its animations need.
-3. `player=` and the other settings win, as before.
+2. Compiled Lottie and `.riv` programs: the base, and for each kind the patch for the finished build that the plugin has chosen. All Lottie files of
+   the page share one player, and all programs another, as before.
+3. `render=` and the other settings win, as before. A player that lets the browser draw (`canvas`) has no levels, and stays a finished build.
 
-- **Astro and the builds that write HTML know each page,** so the rule is per page.
-- **Vite, Rspack, webpack, Rsbuild, esbuild and Bun know imports and chunks, not pages.** There the rule is per build: if a build imports both kinds, all
-  of them get the base and patches.
+The plugin still writes the finished builds into the page, and adds a script of 0.7 KB (`packages/tiny/src/level.ts`). The script puts the player
+that the base and a patch make where the page looks for an early download of its finished build (`bloddieEarly`). So `page.js`, `gate.js` and the
+workers are the same files as on a page with one kind, and the finished build is there if a patch fails.
+
+- **Tags in HTML:** the script is in the head of the pages that have both kinds, and in no other page.
+- **Imports in scripts:** a bundler knows what a build has, not what a page has. The script is in the two modules that start the players. In the
+  browser it only acts if both of them have run before the first player starts. A page of that build with one kind gets its finished build.
+- **A patch is asked for when the page asks for its player.** For a `.riv` file further down that is when it comes near, as before.
+- **If the Lottie files need only the base and the page has asked for it, the patch for programs waits until the base is there.**
+- **A page that has one kind in its HTML and the other in a script** gets finished builds. So does a development server.
+
+Our own site: the top loads the base and the patch for strokes, 34.6 KB instead of 31.1 KB. The sea at the end loads a patch of 40.7 KB instead
+of a player of 58.3 KB (gzip, run).
 
 ## Downloads
 
@@ -124,7 +135,7 @@ differ by under 30 ms):
 
 ## Who puts a player together
 
-`levels/patch.js`, a worker of 0.5 KB that lives for one patch. The page gives it the base and the patch, and gets the player.
+`levels/patch.js`, a worker of 0.5 KB that lives for one patch. `bloddie/optimized` and the script of the plugins both start it (`packages/tiny/src/patched.ts`). The page gives it the base and the patch, and gets the player.
 
 - **The page's thread only passes bytes on.** Putting a player together takes 1 to 4 ms (run in Chromium, Firefox and WebKit).
 - **The page then has the player as the answer of a server.** It takes it in the place of the download of a finished build. So the page's script and

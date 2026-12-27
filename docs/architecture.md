@@ -74,6 +74,7 @@ them too.
   a plugin load it ([0010](decisions/0010-optimize.md)).
 - It can't know which files come. So it starts with a base, the player for solid shapes, and makes each larger player of the base and a patch
   ([0012](decisions/0012-patches.md)). `scripts/build-levels.sh` makes them from one build, and `packages/tiny/levels.ts` lists them.
+- A page of a plugin with compiled Lottie files and `.riv` programs gets its two players the same way. A page with one kind keeps its finished build.
 
 ### Rive files
 
