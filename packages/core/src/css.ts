@@ -31,7 +31,7 @@ export function tooMuch(attributes: Attributes, { elements: it, elementsProblem,
   const no = sounds && wantsSound(attributes) ? SOUND : it ? undefined : elementsProblem
   if (no || !it) return no
   // For masks that hide what is in them. In WebKit, some of what they are for is not there at all.
-  if (it.html.includes('<filter')) return 'it has an inverted mask, which Safari may not draw'
+  if (/<mask [^>]*><filter/.test(it.html)) return 'it has an inverted mask, which Safari may not draw'
   if (controlled && !it.css.includes('@keyframes')) return 'nothing in it moves'
   if (forced(attributes)) return
   if (isActed(attributes, it.settings.acts)) return ACTS

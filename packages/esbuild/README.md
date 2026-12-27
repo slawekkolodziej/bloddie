@@ -36,14 +36,14 @@ document.querySelector('#hero').innerHTML = markup(hero, { autoplay: true, loop:
 
 The import also loads the player. You don't need another script. The build tells you what became of each animation.
 
-The build chooses the smallest player that surely works. It compiles your animations if nothing in your app needs the full engine. To choose yourself, add `render`:
+The build chooses the smallest version that surely works: CSS with a small script that controls it, compiled files, or the full engine. To choose yourself, add `render`:
 
 | Import | What you get |
 |---|---|
 | `./hero.json?bloddie` | What the build chooses. Start with this one. |
 | `./hero.json?bloddie&render=raster` | A compiled file and a small player. If that isn't possible, the build stops and tells you why. |
 | `./hero.json?bloddie&render=canvas` | A compiled file for [a smaller player](../vite#save-more-kilobytes-with-canvas). |
-| `./hero.json?bloddie&render=css` | CSS, without a player. Use it if no script controls the animation. |
+| `./hero.json?bloddie&render=css` | CSS without any script. `play()`, events and refs don't work. |
 | `./hero.json?bloddie&render=engine` | The full engine. |
 
 If your app also plays URLs that only exist at run time, for example from a CMS, add `import 'bloddie/element'`. Then the full engine plays all of them.

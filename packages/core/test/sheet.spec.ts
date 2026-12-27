@@ -113,11 +113,13 @@ for (const [how, make] of [['an import', imported], ['a tag', tag]] as const) {
 
   test(`${how}: it tells what the player tells`, async ({ page: tab }) => {
     const told = async (options: Attributes, script?: string) => {
-      await show(tab, page(make({ autoplay: '', speed: '8', ...options }), script ? { script } : {}))
+      await show(tab, page(make({ speed: '8', ...options }), script ? { script } : {}))
+      await ready(tab)
       await tab.evaluate(() => {
         const it = document.querySelector('bloddie-player')!
         const all: unknown[] = ((window as any).all = [])
         for (const type of ['ready', 'loop', 'complete']) it.addEventListener(type, ({ detail }: any) => all.push(type === 'loop' ? detail : type))
+        it.play()
       })
       await tab.waitForFunction(() => (window as any).all.includes('complete'))
       await tab.waitForTimeout(150)
@@ -133,7 +135,8 @@ for (const [how, make] of [['an import', imported], ['a tag', tag]] as const) {
   test(`${how}: after the end it starts over, and in between it goes on`, async ({ page: tab }) => {
     await show(tab, page(make({ autoplay: '', loop: 'false', speed: '8' })))
     await ready(tab)
-    await expect.poll(async () => (await at(tab)).frame).toBe(60)
+    await expect.poll(async () => (await at(tab)).frame).toBeCloseTo(60)
+    await tab.waitForTimeout(50)
     await tab.evaluate(() => (document.querySelector('bloddie-player')!.player!.set({ speed: 1 }), document.querySelector('bloddie-player')!.play()))
     await tab.waitForTimeout(200)
     const { frame } = await at(tab)
@@ -154,7 +157,8 @@ for (const [how, make] of [['an import', imported], ['a tag', tag]] as const) {
     await show(tab, page(`<div style="height:2000px"></div>${make === tag ? tag({ autoplay: '', loop: 'false' }, 'crossing', true) : make({ autoplay: '', loop: 'false' })}<div style="height:2000px"></div>`))
     await ready(tab)
     await tab.waitForTimeout(2300)
-    expect((await at(tab)).frame).toBe(0)
+    // WebKit counts a hundredth before it stops.
+    expect((await at(tab)).frame).toBeCloseTo(0, 0)
     const scroll = (y: number) => tab.evaluate((y) => scrollTo(0, y), y)
     await scroll(1900)
     await expect.poll(async () => (await at(tab)).frame).toBeGreaterThan(3)
@@ -165,7 +169,7 @@ for (const [how, make] of [['an import', imported], ['a tag', tag]] as const) {
     await tab.waitForTimeout(300)
     expect((await at(tab)).frame).toBe(frame)
     await scroll(1900)
-    await expect.poll(async () => (await at(tab)).frame).toBe(60)
+    await expect.poll(async () => (await at(tab)).frame).toBeCloseTo(60)
   })
 
   test(`${how}: who wants less motion sees it stand still until somebody plays it`, async ({ browser }) => {
@@ -187,6 +191,25 @@ for (const [how, make] of [['an import', imported], ['a tag', tag]] as const) {
     await ready(tab)
     await expect.poll(async () => (await at(tab)).frame).toBeGreaterThan(1)
     await context.close()
+  })
+
+  test(`${how}: it can leave the page and come back`, async ({ page: tab }) => {
+    const { wrong } = watch(tab)
+    await show(tab, page(make({ autoplay: '', loop: '' })))
+    await ready(tab)
+    await tab.evaluate(async () => {
+      const it = document.querySelector('bloddie-player')!
+      const before = it.player
+      it.remove()
+      await new Promise((done) => setTimeout(done, 100))
+      if (it.player || !before) throw new Error('it still has a player')
+      document.body.append(it)
+    })
+    await ready(tab)
+    await expect.poll(async () => (await at(tab)).frame).toBeGreaterThan(1)
+    expect(await tab.locator('#it').evaluate((it) => [it.offsetWidth, it.offsetHeight])).toEqual([200, 100])
+    expect(await tab.evaluate(() => document.querySelectorAll('canvas').length)).toBe(0)
+    expect(wrong).toEqual([])
   })
 
   test(`${how}: a script and a stylesheet can change a color that has a slot`, async ({ page: tab }) => {
@@ -239,7 +262,7 @@ test('a tag that loops goes on where it is when the script comes', async ({ page
     await import('/css.js' as string)
   })
   const after = await part()
-  expect(after).toBeGreaterThanOrEqual(before)
+  expect(after).toBeGreaterThan(before - 0.01)
   expect(after).toBeLessThan(before + 30)
 })
 

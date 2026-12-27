@@ -3,7 +3,7 @@
  * the browser does the rest. With each change they start over together, at the time where they were: that keeps them in step.
  */
 import { widths } from '../../core/src/elements.ts'
-import { inShadow } from '../../core/src/styles.ts'
+import { inShadow } from '../../core/src/stage.ts'
 import type { AnimationInfo, LiveOptions, PlayerEvents, PlayerOptions } from '../../player/src/types.ts'
 
 /** An animation of the build. `facts`: see `factsOf` in packages/core/src/sheets.ts. */
@@ -50,6 +50,8 @@ export class Player {
   readonly info: AnimationInfo
   #options: PlayerOptions
   #box: Element
+  /** What is in the place of the canvas. */
+  #stand: Element
   #stage: HTMLElement
   #parts: HTMLElement[]
   /** The last place that was written. */
@@ -82,25 +84,28 @@ export class Player {
     }
     this.#options = { ...this.info.settings, ...options }
     if (own) {
-      canvas.replaceWith(document.createElement('slot'))
+      this.#stand = document.createElement('slot')
       this.#box = host.querySelector(':scope>div')!
       this.#box.querySelector('div')!.style.contentVisibility = 'visible'
     } else {
-      this.#box = document.createElement('div')
+      this.#stand = this.#box = document.createElement('div')
       this.#box.innerHTML = `<div><div>${sheet?.html ?? ''}</div></div>`
       // What a strict policy does not take from a text it takes from a script.
       for (const it of this.#box.querySelectorAll<HTMLElement>('[data-style]')) it.style.cssText = it.dataset.style!
       root.adoptedStyleSheets = [root.adoptedStyleSheets[0]!, (common ??= styles(inShadow)), ...(sheet ? [(sheet.made ??= styles(sheet.css))] : [])]
-      canvas.replaceWith(this.#box)
       canvas.style.aspectRatio ||= `${width}/${height}`
-      this.#box.prepend(canvas)
       this.#refuse(options)
     }
+    canvas.replaceWith(this.#stand)
+    // It gives the size.
+    if (!own) this.#box.prepend(canvas)
     this.#stage = stageIn(this.#box)
     this.#parts = [...this.#stage.querySelectorAll('div')]
     this.#stage.style.setProperty('--r', `${width / height}`)
     this.#look()
     this.#put((own && (host as { at?: Place }).at) || this.#start())
+    // Later it starts as any other.
+    Object.assign(host, { at: undefined })
 
     const heard = (type: string, tell: (event: AnimationEvent) => void) =>
       this.#stage.addEventListener(type as 'animationend', (event) => {
@@ -214,7 +219,7 @@ export class Player {
     this.#eye.disconnect()
     this.#handlers = {}
     // For the next one.
-    this.#box.replaceWith(this.canvas)
+    this.#stand.replaceWith(this.canvas)
   }
 
   /** The picture of the first frame stays until all others are there. */

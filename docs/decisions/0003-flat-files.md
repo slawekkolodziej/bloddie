@@ -343,10 +343,33 @@ What it cannot see gives an error once, with what to write instead. The worker s
   the imports follow that.
 - **`.riv` files are not part of this choice.** They are always compiled, for a player of their own that works next to both others. A `.riv` file without a state machine could also play as a compiled
   Lottie file, and save that player. Tags do this, imports don't: the player would have to be chosen for all imports at once, for a case that is rare.
-- **The build never chooses CSS for an import.** It can't know whether a component gets a handler, a ref or another speed later, and the build of the server would have to come to the same
-  result. If an import asks for CSS and CSS can't play the file, the build stops. Without a player, visitors would only see the first picture.
+- **CSS for imports always comes with a control** (`packages/tiny/src/sheet.ts`, next section). At first the build never chose CSS for an import, because it can't know whether a component gets a
+  handler, a ref or another speed later. Now all of these work, so the build doesn't have to know. It chooses CSS if CSS can show all imports of the app, and nothing else in it needs a player. The
+  build of a server writes the same as for the other players. If an import asks for CSS with `render=css`, it gets CSS without the control. If CSS can't play that file, the build stops.
 - **Pages that a server puts together** can only be checked in the browser. If such a page has two players, the animations of the second one show an error in the console and stay a
   picture. This check doesn't find `new Player()` from `bloddie`, because that player knows nothing about compiled files.
+
+## Controlled CSS
+
+`sheet.ts` is one more `Player`, with the same methods and events, for an animation that CSS moves. The element is the one of the player package. The file `css.js` has 4.3 KB zipped, with all of
+that in it. The page needs no worker and no wasm. An app with one simple import loads 7.9 KB instead of 55.0, and a tag that plays once 6.7 KB instead of 53.6.
+
+- **Everything that moves takes its timing from one element**, the stage: duration, count, direction, delay and state are inherited. So a command writes a few properties in one place, not
+  `play()` on each animation. After every change of place, all parts start over together with a negative delay. This keeps them in step. A change of the duration alone would move them.
+- **Imports bring their elements in a table**, as text in the script, from the URL of the original file. They go into the shadow root of the element. Tags have theirs in the page already, with the
+  numbers that the control needs in `data-css`. An empty `data-css` means that nothing controls it.
+- **What plays once waits until somebody sees it.** The build writes such a tag paused, and the control starts it. Without the script, visitors see the first frame, as with the other players.
+  Before, such tags were compiled.
+- **It's CSS for all or for none.** If one animation of a page needs a player, that player plays all that CSS can't play without a control. A page never loads both scripts.
+- **`frame` events** only cost something while somebody listens. Then the control asks the browser for the time in each frame.
+- **What CSS can't do** is a segment, a frame rate, `fit=fill`, markers, a theme set by a script, and state machines. If a script mentions one of these, the build doesn't choose CSS. If it happens
+  anyway, the console says so.
+- **Slots that are plain colors are variables**, `--bloddie-` and their name. The build writes them for every file with such slots, because it can't see all stylesheets.
+- **Nothing depends on names that the page could set.** The stage has its own value for each variable that is read there. A test sets all of them on `:root` and on `*`.
+- **Files with an inverted mask are not CSS.** The mask has a filter in it, and WebKit doesn't draw what is behind some of them. This was one file of 840.
+- **The pictures are the same as without the control.** We compared 210 frames of 30 files in three browsers with CSS as it was before, and both with the player. Both have the same distance to the player,
+  0.6% of the pixels at the median. That is how browsers soften edges. Where the old and the new CSS differ at all, it is in at most 0.04% of the pixels. The old one differs from itself in the
+  same way, depending on how one stops it.
 
 In the browser's canvas, every drawing inside a clip softens the edge of the clip once more, and one can see that. Drawing such clips on a separate layer repairs it.
 But then `sutd` costs 16.5 ms GPU at 1000 px, and the rasterizer needs 1.6. So the guard keeps this file away from the canvas.
