@@ -139,7 +139,9 @@ Three things are not Lottie:
 
 ## Hosting
 
-Any host for static files works. `scripts/serve.ts` is an example with all of this:
+Every push to `main` publishes the page to Cloudflare Pages: see `.github/workflows/site.yml`. `scripts/headers.ts` writes the headers below for it.
+
+Any other host for static files works, too. `scripts/serve.ts` is an example with all of this:
 
 - Compress HTML, JS, SVG, WebAssembly and `.bin` files, with Brotli if possible. Fonts and `.lottie` files are already compressed.
 - `_astro/*` has a hash in every name. Use `cache-control: public, max-age=31536000, immutable`. For all other files, use `public, max-age=300`.

@@ -18,6 +18,8 @@ export const headers = {
   'cross-origin-opener-policy': 'same-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 }
+/** Files with a hash in their name never change. */
+export const cached = { hashed: 'public, max-age=31536000, immutable', other: 'public, max-age=300' }
 
 export async function serve(folder = fileURLToPath(new URL('../dist', import.meta.url)), port = 0) {
   const kept = new Map<string, Buffer>()
@@ -38,7 +40,7 @@ export async function serve(folder = fileURLToPath(new URL('../dist', import.met
     }
     response.writeHead(200, {
       ...headers, 'content-type': type, 'content-length': data.length, vary: 'accept-encoding', ...(encoding && { 'content-encoding': encoding }),
-      'cache-control': file.includes('/_astro/') ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
+      'cache-control': file.includes('/_astro/') ? cached.hashed : cached.other,
     }).end(data)
   })
   await new Promise<void>((done) => server.listen(port, '127.0.0.1', done))
