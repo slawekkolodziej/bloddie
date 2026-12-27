@@ -71,11 +71,14 @@ The state machine in the file follows the pointer. If a visitor clicks, a shark 
 A finger has no pointer to eat. So after a tap the shark bites letters out of the text above the sea or on it. `src/scripts/letters.ts` does that:
 
 - It finds the place to bite: around the finger if there are letters, or else around the nearest letters that the shark can reach. `sea.ts` sends this place to the file, and sets the input `finger`, with which the shark jumps higher. The file knows nothing else about the text.
-- On `caught` it wraps up to 14 letters in `<span class="hole">`. They are transparent, but keep their place. So the layout stays the same, and screen readers and the search still find the text.
-- On `spat left` or `spat right` it draws copies with `aria-hidden`, which fly home one after the other. Then it removes the copies and the spans. The HTML is the same as before.
-- If the page is hidden, the phone is turned, the player fails, or somebody selects text, all letters are back at once. After 5 seconds they are back in any case.
+- On `caught` it wraps up to 14 letters in `<span class="hole">`. They are transparent, but keep their place. So the layout stays the same, and screen readers, the search and a selection still have the whole text. Links still work.
+- The shark keeps the letters, and every tap gets it more. It is ready again after about a second. If somebody taps faster, one tap is kept for the next bite.
+- `sea.ts` tells the file with the input `belly` how much of the text is gone. The shark gets rounder, and the drop is more afraid.
+- If a tap finds no letters any more, the input `full` makes the shark burp.
+- 10 seconds after the last bite (`DIGESTS`), the input `sick` makes the shark throw up. Copies with `aria-hidden` fly home, up to 14 one after the other, and more as a fountain. The input `gushes` holds the shark's mouth open until then. After that the HTML is the same as before.
+- If the visitor presses a key, scrolls until the sea is out of view, changes the tab or turns the phone, or if the player fails, all letters are back at once. If the shark doesn't throw up, they are back 7 seconds later (`LATEST`).
 - A tap on a link follows the link. A finger that scrolls or stays longer than half a second doesn't call the shark.
-- With a mouse, the letters around the pointer go along with it.
+- With a mouse, the letters around the pointer go along with it. The pointer comes back after about 2.6 seconds, and the letters stay with the shark like the others.
 
 If you change the file, keep this in mind:
 

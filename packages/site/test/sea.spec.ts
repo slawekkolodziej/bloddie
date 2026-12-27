@@ -166,18 +166,26 @@ for (const [name, click, moves, bites] of [
   expect(todo).toEqual([])
 })
 
-test('a pointer on the last line is eaten with the letters around it, and all of that comes back', async ({ page }) => {
+test('letters around the pointer go along with it, but only the pointer comes back at once', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 })
   await dive(page)
   const { x, y, height } = (await page.locator('.sea p').last().boundingBox())!, before = await words(page)
-  await page.mouse.move(x + 90, y + height - 8)
-  await page.mouse.click(x + 90, y + height - 8)
-  await expect.poll(() => page.locator('.hole').count(), { timeout: 10_000 }).toBeGreaterThan(3)
-  expect(await cursors(page)).toEqual(GONE)
-  await found(page)
-  await tidy(page)
-  await expect(page.locator('.hole, .air')).toHaveCount(0)
+  let gone = 0
+  for (const right of [90, 200]) {
+    await page.mouse.move(x + right, y + height - 8)
+    await page.mouse.click(x + right, y + height - 8)
+    await expect.poll(() => page.locator('.hole').count(), { timeout: 10_000 }).toBeGreaterThan(gone + 3)
+    expect(await cursors(page)).toEqual(GONE)
+    await found(page, 4500)
+    await tidy(page)
+    gone = await page.locator('.hole').count()
+    expect(gone).toBeGreaterThan(3)
+  }
+  await expect(page.locator('.air')).toHaveCount(1, { timeout: 15_000 })
+  expect(await cursors(page)).toEqual(THERE)
+  await expect(page.locator('.hole, .air')).toHaveCount(0, { timeout: 9000 })
   expect(await words(page)).toEqual(before)
+  await tidy(page)
 })
 
 test('links are links and text can be selected, but a click on the text is one on the water', async ({ page }) => {
@@ -212,31 +220,72 @@ async function feed(page: Page) {
   return { ...it, before }
 }
 
-for (const width of [375, 390, 402, 430]) test(`a finger loses no pointer, but the page some letters, and gets them back, at ${width} px`, async ({ browser, browserName, url }) => {
+/** How many letters are gone. */
+const eaten = (page: Page) => page.locator('.hole').count()
+/** All of them are where they were, and so is the page's HTML. */
+async function whole(page: Page, before: Awaited<ReturnType<typeof words>>, timeout: number) {
+  await expect(page.locator('.hole, .air')).toHaveCount(0, { timeout })
+  expect(await words(page)).toEqual(before)
+}
+
+for (const width of [375, 390, 402, 430]) test(`with every tap the shark has more letters, and 10 seconds after the last one all fly home, at ${width} px`, async ({ browser, browserName, url }) => {
   const page = await phone(browser, browserName, url, width), { at, unit, states } = await dive(page), before = await words(page)
   const middle = async (what: string, down = 0.5) => { const { x, y, width, height } = (await page.locator(what).boundingBox())!; return [x + width / 2, y + height * down] as const }
+  let gone = 0, last = 0
   for (const spot of [await middle('#more'), await middle('.more p'), at(0.6, 0.45), at(0.1, 0.62), await middle('.sea p >> nth=0'), await middle('.sea p >> nth=1', 0.8)]) {
     await page.touchscreen.tap(...spot)
     await until(page, 'shut')
+    last = Date.now()
     // They are gone where its teeth are, and neither the page nor who reads it aloud knows.
     const holes = await page.locator('.hole').evaluateAll((all) => all.map((it) => { const { x, y, width, height } = it.getBoundingClientRect(); return [x + width / 2, y + height / 2] as const }))
-    expect(holes.length, `${spot}`).toBeGreaterThan(3)
-    expect(holes.length, `${spot}`).toBeLessThan(15)
-    const now = await words(page)
+    const now = await words(page), more = holes.length - gone
     expect([now.text, now.places, now.high]).toEqual([before.text, before.places, before.high])
-    const far = await off(page, [0, 1].map((i) => holes.reduce((sum, it) => sum + it[i]!, 0) / holes.length) as [number, number], unit)
-    if (far !== undefined) expect(far, `${spot}`).toBeLessThan(30)
-    expect(await until(page, 'gulp', 'huh')).toBe('gulp')
+    expect(more, `${spot}`).toBeGreaterThan(3)
+    expect(more, `${spot}`).toBeLessThan(15)
+    // It has never missed, and nothing has come back.
+    expect(await states()).not.toContain('huh')
+    if (!gone) { const far = await off(page, [0, 1].map((i) => holes.reduce((sum, it) => sum + it[i]!, 0) / holes.length) as [number, number], unit); if (far !== undefined) expect(far).toBeLessThan(30) }
+    gone = holes.length
     await page.locator('#sea').evaluate((it: any) => it.play())
-    await page.waitForSelector('.air[aria-hidden=true]', { state: 'attached' })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
-    await expect(page.locator('.hole, .air')).toHaveCount(0, { timeout: 5000 })
-    expect(await words(page)).toEqual(before)
-    expect(await cursors(page)).toEqual(THERE)
-    await expect.poll(async () => (await states()).at(-1), { timeout: 10_000 }).not.toMatch(/gulp|yuck|burp/)
-    await page.waitForTimeout(1500)
+    await page.waitForTimeout(700)
   }
+  await page.waitForTimeout(Math.max(0, 9000 - (Date.now() - last)))
+  expect(await eaten(page)).toBe(gone)
+  await page.waitForSelector('.air[aria-hidden=true]', { state: 'attached', timeout: 8000 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+  // It takes about two seconds. After seven all of it is back in any case.
+  await whole(page, before, 9000)
   expect(await page.evaluate(() => (window as any).lost)).toBe(false)
+  await page.context().close()
+})
+
+test('one can feed it all of the text, then it burps, and all of that comes back', async ({ browser, browserName, url }) => {
+  test.setTimeout(180_000)
+  const page = await phone(browser, browserName, url), { at, states } = await dive(page), before = await words(page), all = before.text.join('').replace(/\s/g, '').length
+  await page.evaluate(() => document.querySelector('.sea a')!.addEventListener('click', (event) => { event.preventDefault(); (window as any).followed = true }))
+  for (let i = 0; i < 90 && (await eaten(page)) < all; i++) {
+    await page.touchscreen.tap(...at([0.2, 0.7, 0.45][i % 3]!, [0.2, 0.6][i % 2]!))
+    await page.waitForTimeout(1000)
+  }
+  expect(await eaten(page)).toBe(all)
+  const now = await words(page)
+  expect([now.text, now.places, now.high]).toEqual([before.text, before.places, before.high])
+  // A link is where it was, also without its letters.
+  await page.locator('.sea a').tap()
+  expect(await page.evaluate(() => (window as any).followed)).toBe(true)
+  await page.touchscreen.tap(...at(0.5, 0.5))
+  await expect.poll(states, { timeout: 8000 }).toContain('burp')
+  expect(await eaten(page)).toBe(all)
+  await expect(page.locator('.air')).toHaveCount(1, { timeout: 15_000 })
+  await whole(page, before, 9000)
+  await page.context().close()
+})
+
+test('of quick taps one is kept, and no more', async ({ browser, browserName, url }) => {
+  const page = await phone(browser, browserName, url), { at, states } = await dive(page)
+  for (let i = 0; i < 6; i++) { await page.touchscreen.tap(...at(0.2 + i * 0.1, 0.6)); await page.waitForTimeout(60) }
+  await page.waitForTimeout(6000)
+  expect((await states()).filter((it) => it === 'shut')).toHaveLength(2)
   await page.context().close()
 })
 
@@ -244,12 +293,13 @@ for (const [why, what] of [
   ['the page is hidden', () => document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))],
   ['the player fails', () => document.querySelector('#sea')!.dispatchEvent(new Event('error'))],
   ['the sea is out of view', () => { (document.querySelector('#sea') as any).pause(); scrollTo({ top: 0, behavior: 'instant' }) }],
-  ['somebody selects some of it', () => getSelection()!.selectAllChildren(document.querySelector('.more p')!)],
+  ['somebody presses a key', () => dispatchEvent(new KeyboardEvent('keydown', { key: 'f' }))],
 ] as [string, () => void][]) test(`the letters are back at once if ${why}`, async ({ browser, browserName, url }) => {
   const page = await phone(browser, browserName, url), { before } = await feed(page)
+  await page.waitForTimeout(1000)
+  expect(await eaten(page)).toBeGreaterThan(3)
   await page.evaluate(what)
-  await expect(page.locator('.hole, .air')).toHaveCount(0, { timeout: 700 })
-  expect(await words(page)).toEqual(before)
+  await whole(page, before, 700)
   await page.context().close()
 })
 
@@ -261,13 +311,24 @@ test('the letters are back at once if the phone is turned', async ({ browser, br
   await page.context().close()
 })
 
-test('the letters are back after five seconds if the player is stuck', async ({ browser, browserName, url }) => {
+test('the letters are back some seconds later if the player is stuck', async ({ browser, browserName, url }) => {
   const page = await phone(browser, browserName, url), { before } = await feed(page)
   await page.locator('#sea').evaluate((it: any) => it.pause())
-  await page.waitForTimeout(2500)
-  expect(await page.locator('.hole').count()).toBeGreaterThan(3)
-  await expect(page.locator('.hole')).toHaveCount(0, { timeout: 4000 })
-  expect(await words(page)).toEqual(before)
+  await page.waitForTimeout(8000)
+  expect(await eaten(page)).toBeGreaterThan(3)
+  await whole(page, before, 12_000)
+  await page.context().close()
+})
+
+test('who selects text with holes in it has all of it, and still has it when the letters are back', async ({ browser, browserName, url }) => {
+  const page = await phone(browser, browserName, url), { before } = await feed(page), selected = () => page.evaluate(() => `${getSelection()}`.trim())
+  await page.evaluate(() => getSelection()!.selectAllChildren(document.querySelector('.more p')!))
+  expect(await selected()).toBe(before.text[1])
+  await expect(page.locator('.air')).toHaveCount(1, { timeout: 15_000 })
+  await expect(page.locator('.hole, .air')).toHaveCount(0, { timeout: 9000 })
+  expect(await selected()).toBe(before.text[1])
+  await page.evaluate(() => getSelection()!.removeAllRanges())
+  await expect.poll(() => words(page)).toEqual(before)
   await page.context().close()
 })
 

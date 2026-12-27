@@ -191,7 +191,7 @@ footer a { cursor: pointer }
 .hole { color: transparent }
 /* Letters that fly. */
 .air { position: absolute; z-index: 2; inset: 0; overflow: hidden; pointer-events: none; color: var(--bone); white-space: pre }
-.air span { position: absolute; top: 0; left: 0; line-height: 1; will-change: transform; text-shadow: 3px 0 var(--ink), -3px 0 var(--ink), 0 3px var(--ink), 0 -3px var(--ink), 2px 2px var(--ink), -2px -2px var(--ink), 2px -2px var(--ink), -2px 2px var(--ink) }
+.air span { position: absolute; top: 0; left: 0; line-height: 1; text-shadow: 3px 0 var(--ink), -3px 0 var(--ink), 0 3px var(--ink), 0 -3px var(--ink), 2px 2px var(--ink), -2px -2px var(--ink), 2px -2px var(--ink), -2px 2px var(--ink) }
 .sea { color: var(--ink); position: relative; min-height: calc(var(--deep) * .2154) }
 .sea > div { max-width: 1360px; margin: auto; padding: 26px 48px 40px; display: flex; flex-wrap: wrap; gap: 6px 60px; justify-content: space-between }
 .sea a { color: inherit; text-decoration-color: currentColor }

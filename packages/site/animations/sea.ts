@@ -116,6 +116,9 @@ sea.paint(licks, { stroke: INK, width: 3 })
 for (const [it, d] of [[up, 'M-6 -46C-14 -22 -36 16 0 50H30Z'], [chin, 'M-6 -28C20 -22 32 20 12 50H-20Z']] as const) shape(it, d, { fill: DARK })
 shape(bulk, 'M24 78L42 84M21 92L40 98M19 106L38 112', { stroke: DIM, width: 3 })
 hides.push(hide(bulk, 'M-46 60C-46 38 -20 28 8 28C40 28 62 38 64 60C70 160 58 270 27 372H1C-34 270 -52 160 -46 60Z'))
+/** What it has eaten. As long as it is empty one does not see it. */
+const paunch = node(bulk, { x: 9, y: 185, sx: 0.6, sy: 0.6 })
+hides.push(hide(paunch, 'M0 -78C40 -78 62 -36 62 6C62 52 38 82 0 82C-38 82 -62 52 -62 6C-62 -36 -40 -78 0 -78Z'))
 // One sees that only when all of it is in the air.
 const tail = node(bulk, { x: 14, y: 362 })
 hides.push(hide(tail, 'M-13 -4C-17 24 -46 54 -70 66C-36 72 -8 62 0 44C8 62 36 72 70 66C46 54 17 24 13 -4Z'))
@@ -256,7 +259,9 @@ sea.input('came', 'trigger')
 // `hungry`: a tap has to wait while one state goes over into another, so it is kept.
 // `high` and `dodged`: where its mouth does not get, and not where it bites. `turned`: it looks to the right. `again`: it has missed before.
 // `lost`: the page says that the pointer is somewhere else.
-for (const name of ['guest', 'hunting', 'close', 'busy', 'news', 'under', 'far', 'right', 'east', 'finger', 'hungry', 'high', 'dodged', 'turned', 'again', 'lost']) sea.input(name, false)
+for (const name of ['guest', 'hunting', 'close', 'busy', 'news', 'under', 'far', 'right', 'east', 'finger', 'hungry', 'high', 'dodged', 'turned', 'again', 'lost', 'sick', 'gushes', 'full']) sea.input(name, false)
+// `sick`: what it has eaten of the page wants out, and `gushes` as long as that takes. `full`: there is nothing left to eat. `belly`: how much of all it has, up to 1.
+sea.input('belly', 0)
 sea.input('turn', 'trigger')
 sea.input('spit', 'trigger')
 sea.input('splash', 'trigger')
@@ -338,8 +343,12 @@ once('gulp', 50 - KNOWS, ...part(KNOWS, 50, bite))
 // There is nothing in its mouth. It looks for that on both sides, and would rather not have been seen.
 once('huh', 94, deaf, [leaps, 'strength', [[0, 1, 'hold'], [48, 1, soft], [88, 0]]], ...scales(pool, [0, 1, 1, 'hold'], [78, 1, 1, soft], [94, 0, 0]), ...jaws([0, 0]), [dip, 'y', -10], [tilt, 'turn', [[0, 0, soft], [6, -3, 'hold'], [9, -3, soft], [16, 4, soft], [48, 0]]], ...scales(bulk, [0, 1, 1]),
   [squint, 'alpha', 0], [sparks, 'alpha', 0], [eyes, 'alpha', 1], [stare, 'x', [[0, 0, out], [4, -4, 'hold'], [9, -4, out], [15, 4]]], ...scales(eyes, [0, 1, 1, 'hold'], [5, 1, 1, out], [8, 1.1, 0.1, out], [15, 1.15, 1.2, 'hold'], [31, 1.15, 1.2, out], [34, 1.1, 0.1, out], [39, 1, 0.75]))
+// With letters in its mouth it chews twice where it is, and is gone: somebody may want to feed it.
+once('munch', 44, deaf, [leaps, 'strength', [[0, 1, 'hold'], [30, 1, [0.6, 0, 0.9, 0.7]], [44, 0]]], ...scales(pool, [0, 1, 1, 'hold'], [30, 1, 1, soft], [44, 0.9, 0.9]), ...jaws([0, 0, soft], [6, 0.36, soft], [12, 0, soft], [18, 0.36, soft], [24, 0]),
+  [dip, 'y', [[0, -10, soft], [6, -16, soft], [12, -6, soft], [18, -16, soft], [24, -6, soft], [30, -10, ease.in], [44, 0]]], [tilt, 'turn', [[0, 0, soft], [12, 4, soft], [24, -4, soft], [30, 0, ease.in], [44, -26]]],
+  ...scales(bulk, [0, 1, 1, soft], [6, 0.97, 1.03, soft], [12, 1.07, 0.95, soft], [18, 0.97, 1.03, soft], [24, 1.07, 0.95, soft], [30, 1, 1, soft], [42, 0.92, 1.1]), [squint, 'alpha', 0], [sparks, 'alpha', 0], [eyes, 'alpha', 1], ...scales(eyes, [0, 1, 1, out], [5, 1.05, 0.45]), [stare, 'x', 0])
 const POSE = -55, HIGH = -214
-once('chew', 46, [shows, 'strength', 1], ...scales(pool, [0, 0.9, 0.9, out], [16, 1, 1]), [leaps, 'strength', 0], [tilt, 'turn', [[0, POSE + 30, 'hold'], [8, POSE + 30, out], [18, POSE - 6, soft], [26, POSE]]],
+once('chew', 46, deaf, [shows, 'strength', 1], ...scales(pool, [0, 0.9, 0.9, out], [16, 1, 1]), [leaps, 'strength', 0], [tilt, 'turn', [[0, POSE + 30, 'hold'], [8, POSE + 30, out], [18, POSE - 6, soft], [26, POSE]]],
   [dip, 'y', [[0, 0, 'hold'], [8, 0, out], [17, HIGH - 14, soft], [24, HIGH, soft], ...[27, 31, 36, 40, 45].map((t, i): Key => [t, HIGH + (i % 2 ? -3 : 6), soft])]],
   ...jaws([0, 0, 'hold'], ...[18, 23, 27, 31, 36, 40, 45].map((t, i): [number, number, By] => [t, i % 2 ? 0.34 : 0, soft])), ...scales(bulk, [0, 0.94, 1.08, 'hold'], [8, 0.94, 1.08, soft], [20, 1, 1, soft], ...[27, 31, 36, 40, 45].map((t, i): [number, number, number, By] => [t, i % 2 ? 0.99 : 1.08, i % 2 ? 1.01 : 0.94, soft])),
   [squint, 'alpha', 0], [sparks, 'alpha', 0], ...scales(eyes, [0, 1.05, 0.5]), [stare, 'x', [[0, -3, soft], [24, 3, soft], [45, -3]]])
@@ -362,31 +371,64 @@ once('burp', 126, ...scales(pool, [0, 1, 1, 'hold'], [98, 1, 1, soft], [126, 0, 
   [air, 'alpha', [[0, 0, 'hold'], [SPIT + 2, 1, 'hold'], [46, 1, linear], [54, 0]]], ...scales(air, ...[24, 34, 44].flatMap((t): [number, number, number, By][] => [[t, 0.6, 0.6, out], [t + 9, 1.15, 1.15, 'hold']])),
   [squint, 'alpha', 0], [sparks, 'alpha', 0], [eyes, 'alpha', 1], ...scales(eyes, [0, 1.05, 0.5, 'hold'], [6, 1.1, 0.1, 'hold'], [13, 1.1, 0.1, out], [17, 1.35, 1.35, 'hold'], [52, 1.35, 1.35, out], [58, 1.05, 0.3]), [stare, 'x', 0], [tongue, 'sy', [[0, 0.7, 'hold'], [SPIT, 0.7, out], [30, 1.1, 'hold'], [52, 1.1, out], [58, 0.7]]])
 
+// If it has more to give than fits into one time, it goes on in here, and shakes. The last bit comes when it believes that it is over.
+loop('spout', 24, deaf, [shows, 'strength', 1], [leaps, 'strength', 0], ...scales(pool, [0, 1, 1]), [dip, 'y', [[0, HIGH - 8, soft], [12, HIGH + 8, soft], [24, HIGH - 8]]], [tilt, 'turn', [...shaking(0, 24, POSE + 24, 3), [24, POSE + 21]]],
+  ...jaws([0, 1.1, soft], [12, 0.85, soft], [24, 1.1]), ...scales(bulk, [0, 0.9, 1.14, soft], [12, 1.12, 0.92, soft], [24, 0.9, 1.14]), [squint, 'alpha', 1], [eyes, 'alpha', 0], ...scales(eyes, [0, 1.05, 0.5]), [stare, 'x', 0], [sparks, 'alpha', 0],
+  ...hides.map((it): Track => [it, 'color', SICK]), [tongue, 'sy', [[0, 1.4, soft], [12, 1.15, soft], [24, 1.4]]])
+once('recover', 112, ...scales(pool, [0, 1, 1, 'hold'], [84, 1, 1, soft], [112, 0, 0]), [dip, 'y', [[0, HIGH, 'hold'], [82, HIGH, [0.5, -0.3, 0.8, 0.6]], [110, 20]]],
+  [tilt, 'turn', [[0, POSE + 20, soft], [14, POSE + 4, soft], [23, POSE - 6, linear], [27, POSE + 30, soft], [42, POSE + 8]]], ...jaws([0, 0.9, soft], [12, 0, 'hold'], [23, 0, linear], [26, 0.95, soft], [38, 0]),
+  ...scales(bulk, [0, 1, 1, soft], [14, 1, 1, soft], [23, 1.16, 0.87, linear], [27, 0.9, 1.12, soft], [42, 1, 1]), [squint, 'alpha', [[0, 1, 'hold'], [10, 0]]], [eyes, 'alpha', [[0, 0, 'hold'], [10, 1]]],
+  ...scales(eyes, [0, 1.05, 0.5, 'hold'], [18, 1.05, 0.5, out], [23, 1.35, 1.35, 'hold'], [56, 1.35, 1.35, out], [62, 1, 1]), [stare, 'x', 0], [sparks, 'alpha', 0], ...hides.map((it): Track => [it, 'color', [[0, SICK, 'hold'], [36, SICK, linear], [72, BONE]]]), [tongue, 'sy', [[0, 1.3, soft], [12, 0.7]]])
+
 const dives: By = [0.6, 0, 0.9, 0.6], bored: Link = { to: 'sinks', when: [['guest', '=', false]], ms: 800, ease: dives }, away: Link = { to: 'sinks', when: [['far']], ms: 800, ease: dives }
 const home: Link = { to: 'cruises', after: 'end', when: [['guest', '=', false]] }
 const starts: Act[] = [{ set: 'under', to: false }, { set: 'far', to: false }, { set: 'hunting', to: true }], hidden: Act[] = [{ set: 'under', to: true }]
-once('gone', 40, [shows, 'strength', 0], ...scales(pool, [0, 0, 0]), [orbit, 'y', GONE], [dip, 'y', 0], [leaps, 'strength', 0], listening)
+const under: Track[] = [[shows, 'strength', 0], ...scales(pool, [0, 0, 0]), [orbit, 'y', GONE], [dip, 'y', 0], [leaps, 'strength', 0], listening]
+once('gone', 40, ...under)
+once('wait for more', 90, ...under)
+once('pounce', 20, ...under, [wake, 'sx', 0], ...bubble.flatMap((it, i) => [...scales(it, ...(i ? [[0, 0, 0]] : [[0, 0, 0, out], [8, 1, 1, 'hold'], [14, 1.5, 1.5, 'hold'], [15, 0, 0]]) as [number, number, number, By][]), [it, 'y', 0] as Track]))
+/** A second click on the way up is part of the first one. Later ones are for the next bite. */
+const forgets: Act = { set: 'hungry', to: false }
+const aiming: Act[] = [{ tell: aims }, { set: 'busy', to: true }, { set: 'hunting', to: false }, forgets]
 sea.layer('shark', [
   { name: 'cruises', animation: 'cruise', acts: [{ set: 'hunting', to: false }], links: [{ to: 'notices', when: [['guest']], ms: 500, ease: both }] },
   { name: 'notices', animation: 'notice', links: [{ to: 'sinks', after: 'end', ms: 800, ease: dives }] },
   { name: 'sinks', animation: 'sink', acts: [{ set: 'hunting', to: false }], links: [{ to: 'gone', after: 'end' }] },
-  { name: 'gone', animation: 'gone', acts: [...hidden, { set: 'busy', to: false }, { set: 'hungry', to: false }, { set: 'again', to: false }], links: [home, { to: 'behind', after: 'end', when: [['right']] }, { to: 'before', after: 'end' }] },
+  { name: 'gone', animation: 'gone', acts: [...hidden, { set: 'busy', to: false }, { set: 'full', to: false }, { set: 'again', to: false }], links: [home, { to: 'behind', after: 'end', when: [['right']] }, { to: 'before', after: 'end' }] },
   { name: 'before', animation: 'before', acts: starts, links: [bored, away, { to: 'turns right', after: 'end' }] },
   { name: 'behind', animation: 'behind', acts: starts, links: [bored, away, { to: 'turns left', after: 'end' }] },
   { name: 'turns right', animation: 'gone', acts: hidden, links: [home, { to: 'before', after: 'end', when: [['far'], ['right', '=', false]] }, { to: 'behind', after: 'end' }] },
   { name: 'turns left', animation: 'gone', acts: hidden, links: [home, { to: 'behind', after: 'end', when: [['far'], ['right']] }, { to: 'before', after: 'end' }] },
-  { name: 'lurks', animation: 'lurk', acts: [{ tell: aims }, { set: 'busy', to: true }, { set: 'hunting', to: false }], links: [{ to: 'leaps', after: 'end' }] },
+  { name: 'lurks', animation: 'lurk', acts: aiming, links: [{ to: 'leaps', after: 'end' }] },
   { name: 'leaps', animation: 'leap', acts: [{ tell: comes }, { set: 'lost', to: false }, { fire: 'splash' }], links: [...([[['high'], ['finger', '=', false]], [['dodged']], [['here', '=', false], ['finger', '=', false]]] as Test[][]).map((when): Link => ({ to: 'snaps', after: 'end', when })), { to: 'eats', after: 'end' }] },
-  { name: 'eats', animation: 'shut', acts: [{ tell: caught }], links: [{ to: 'stares', after: 'end', when: [['lost']] }, { to: 'gulps', after: 'end' }] },
+  { name: 'eats', animation: 'shut', acts: [{ tell: caught }], links: [{ to: 'stares', after: 'end', when: [['lost']] }, { to: 'gulps', after: 250, when: [['finger'], ['hungry'], ['lost', '=', false]], ms: 60 }, { to: 'munches', after: 'end', when: [['finger']] }, { to: 'gulps', after: 'end' }] },
   { name: 'snaps', animation: 'shut', links: [{ to: 'stares', after: 'end' }] },
   // It tries once more, at the place where the pointer has gone. Then it gives up.
-  { name: 'stares', animation: 'huh', links: [{ to: 'tries again', after: 'end', when: [['again', '=', false], ['here'], ['high', '=', false], ['finger', '=', false]] }, { to: 'gone', after: 'end' }] },
+  { name: 'stares', animation: 'huh', acts: [forgets], links: [{ to: 'tries again', after: 'end', when: [['again', '=', false], ['here'], ['high', '=', false], ['finger', '=', false]] }, { to: 'gone', after: 'end' }] },
   { name: 'tries again', animation: 'lurk', acts: [{ tell: aims }, { set: 'again', to: true }], links: [{ to: 'leaps', after: 'end' }] },
-  { name: 'gulps', animation: 'gulp', links: [{ to: 'chews', after: 'end' }] },
+  // Letters of the page stay down for a while, and the next bite comes quickly.
+  { name: 'munches', animation: 'munch', links: [{ to: 'gulps', when: [['hungry']], ms: 80 }, { to: 'waits', after: 'end' }] },
+  { name: 'waits', animation: 'wait for more', acts: [...hidden, { fire: 'turn' }, { tell: aims }], links: [{ to: 'pounces', when: [['hungry']] }, { to: 'seethes', when: [['sick']] }, { to: 'fizzes', when: [['full']] }, { to: 'gone', after: 'end' }] },
+  { name: 'pounces', animation: 'pounce', acts: [...aiming, { fire: 'turn' }], links: [{ to: 'leaps', after: 'end' }] },
+  { name: 'gulps', animation: 'gulp', links: [{ to: 'waits', after: 'end', when: [['finger']] }, { to: 'chews', after: 'end' }] },
+  // Then all of them want out at once.
+  { name: 'seethes', animation: 'lurk', acts: aiming, links: [{ to: 'is sick', after: 'end' }] },
+  { name: 'is sick', animation: 'chew', acts: [{ tell: comes }, { fire: 'turn' }, { fire: 'splash' }], links: [{ to: 'heaves', after: 'end' }] },
+  { name: 'heaves', animation: 'yuck', acts: [{ set: 'sick', to: false }, { fire: 'spit' }], links: [{ to: 'spouts', after: 600, when: [['gushes']], ms: 90 }, { to: 'gone', after: 'end' }] },
+  { name: 'spouts', animation: 'spout', links: [{ to: 'recovers', when: [['gushes', '=', false]], ms: 120 }] },
+  { name: 'recovers', animation: 'recover', links: [{ to: 'gone', after: 'end' }] },
+  { name: 'fizzes', animation: 'pounce', acts: aiming, links: [{ to: 'bloats', after: 'end' }] },
+  { name: 'bloats', animation: 'chew', acts: [{ set: 'full', to: false }, { fire: 'turn' }, { fire: 'splash' }], links: [{ to: 'belches', after: 'end' }] },
+  { name: 'belches', animation: 'burp', links: [{ to: 'gone', after: 'end' }] },
   { name: 'chews', animation: 'chew', acts: [{ fire: 'turn' }, { fire: 'splash' }], links: [{ to: 'burps', after: 'end', when: [['bites', '=', 1]] }, { to: 'spits', after: 'end' }] },
-  { name: 'spits', animation: 'yuck', acts: [{ set: 'bites', to: 1 }, { fire: 'spit' }], links: [{ to: 'gone', after: 'end' }] },
-  { name: 'burps', animation: 'burp', acts: [{ set: 'bites', to: 0 }, { fire: 'spit' }], links: [{ to: 'gone', after: 'end' }] },
-], [{ to: 'lurks', when: [['hungry'], ['busy', '=', false]], ms: 520, ease: dives }])
+  { name: 'spits', animation: 'yuck', acts: [{ set: 'bites', to: 1 }, forgets, { fire: 'spit' }], links: [{ to: 'gone', after: 'end' }] },
+  { name: 'burps', animation: 'burp', acts: [{ set: 'bites', to: 0 }, forgets, { fire: 'spit' }], links: [{ to: 'gone', after: 'end' }] },
+], (['sick seethes', 'hungry lurks', 'full fizzes'].map((it): Link => { const [when, to] = it.split(' '); return { to: to!, when: [[when!], ['busy', '=', false]], ms: 520, ease: dives } })))
+
+// How round it is, in four steps.
+const ROUND = [0.02, 0.25, 0.6]
+;[0.6, 1, 1.36, 1.75].forEach((size, i) => once(`belly ${i}`, 60, ...scales(paunch, [0, size, 0.55 + size * 0.45])))
+sea.layer('belly', [0, 1, 2, 3].map((i) => ({ name: `belly ${i}`, animation: `belly ${i}`, links: [...(i < 3 ? [{ to: `belly ${i + 1}`, when: [['belly', '>', ROUND[i]!]] as Test[], ms: 260, ease: over }] : []), ...(i ? [{ to: `belly ${i - 1}`, when: [['belly', '<', ROUND[i - 1]!]] as Test[], ms: 260, ease: over }] : [])] })))
 
 once('splash', 48, ...sprays.flatMap((it, i): Track[] => [[it, 'sx', [[0, 0.2, 'hold'], [i * 4 + 1, 0.2, [0.2, 0.5, 0.6, 1]], [i * 4 + 40, 0.85]]], [it, 'sy', [[0, 0, 'hold'], [i * 4 + 1, 0, rise], [i * 4 + 21, 0.85, fall], [i * 4 + 40, 0]]]]),
   ...scales(ripple, [0, 0.4, 0.4, out], [48, 1.4, 1.4]), [ripple, 'alpha', [[0, 1, 'hold'], [16, 1, linear], [48, 0]]])
@@ -434,12 +476,17 @@ loop('worried', 8, ...scales(squash, [0, 1.07, 0.84]), [squash, 'x', [[0, -0.7, 
 once('shocked', 60, ...scales(squash, [0, 0.95, 1.07]), [squash, 'x', 0], ...scales(lids, [0, 1.28, 1.34]), [fears, 'strength', 0], [mouth, 'sy', 0], [hands, 'sy', 1], [raft, 'y', 0], ...scales(gasp, [0, 1, 1]), ...big(0.68))
 once('relieved', 80, ...easy,
   ...scales(squash, [0, 1.02, 0.94, soft], [22, 0.94, 1.09, soft], [46, 1.09, 0.9, soft], [66, 0.98, 1.02, soft], [80, 1, 1]), [lids, 'sx', 1], [lids, 'sy', [[0, 1.1, both], [18, 0.1, 'hold'], [52, 0.1, out], [64, 1]]])
+loop('panic', 6, ...scales(squash, [0, 1.12, 0.76]), [squash, 'x', [[0, -1.8, soft], [3, 1.8, soft], [6, -1.8]]], ...scales(lids, [0, 1.3, 1.36]), [fears, 'strength', 0.1], [mouth, 'sy', 0], [hands, 'sy', 1], [raft, 'y', -5], ...scales(gasp, [0, 1.25, 1.35]), ...big(0.55))
+const dread: Link = { to: 'dreads', when: [['belly', '>', ROUND[0]!]], ms: 280, ease: over }
 const gasps: Link = { to: 'shocked', when: [['busy']], ms: 220, ease: over }, worry = [['close'], ['hunting']] as Test[]
 sea.layer('mood', [
-  { name: 'calm', animation: 'calm', links: [gasps, { to: 'worried', when: worry, ms: 280, ease: over, early: true }] },
-  { name: 'worried', animation: 'worried', links: [gasps, ...['close', 'guest'].flatMap((name): Link[] => [{ to: 'relieved', after: 1500, when: [[name, '=', false]], ms: 160 }, { to: 'calm', when: [[name, '=', false]], ms: 400, ease: over, early: true }])] },
-  { name: 'shocked', animation: 'shocked', links: [{ to: 'relieved', when: [['busy', '=', false]], ms: 160 }] },
-  { name: 'relieved', animation: 'relieved', links: [gasps, { to: 'calm', after: 'end' }] },
+  { name: 'calm', animation: 'calm', links: [gasps, dread, { to: 'worried', when: worry, ms: 280, ease: over, early: true }] },
+  { name: 'worried', animation: 'worried', links: [gasps, dread, ...['close', 'guest'].flatMap((name): Link[] => [{ to: 'relieved', after: 1500, when: [[name, '=', false]], ms: 160 }, { to: 'calm', when: [[name, '=', false]], ms: 400, ease: over, early: true }])] },
+  // As long as the shark has something in it, there is more to come.
+  { name: 'dreads', animation: 'worried', links: [gasps, { to: 'panics', when: [['belly', '>', 0.4]], ms: 200 }, { to: 'relieved', when: [['belly', '<', ROUND[0]!]], ms: 160 }] },
+  { name: 'panics', animation: 'panic', links: [gasps, { to: 'relieved', when: [['belly', '<', ROUND[0]!]], ms: 160 }] },
+  { name: 'shocked', animation: 'shocked', links: [{ ...dread, when: [...dread.when!, ['busy', '=', false]] }, { to: 'relieved', when: [['busy', '=', false]], ms: 160 }] },
+  { name: 'relieved', animation: 'relieved', links: [gasps, dread, { to: 'calm', after: 'end' }] },
 ])
 
 // What it hears
