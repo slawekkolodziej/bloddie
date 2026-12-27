@@ -207,7 +207,7 @@ for (const [how, make] of [['an import', imported], ['a tag', tag]] as const) {
     })
     await ready(tab)
     await expect.poll(async () => (await at(tab)).frame).toBeGreaterThan(1)
-    expect(await tab.locator('#it').evaluate((it) => [it.offsetWidth, it.offsetHeight])).toEqual([200, 100])
+    expect(await tab.locator('#it').evaluate(({ clientWidth, clientHeight }) => [clientWidth, clientHeight])).toEqual([200, 100])
     expect(await tab.evaluate(() => document.querySelectorAll('canvas').length)).toBe(0)
     expect(wrong).toEqual([])
   })
