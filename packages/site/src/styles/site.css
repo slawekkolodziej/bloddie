@@ -195,6 +195,8 @@ footer a { cursor: pointer }
 .sea { color: var(--ink); position: relative; min-height: calc(var(--deep) * .2154) }
 .sea > div { max-width: 1360px; margin: auto; padding: 26px 48px 40px; display: flex; flex-wrap: wrap; gap: 6px 60px; justify-content: space-between }
 .sea a { color: inherit; text-decoration-color: currentColor }
+.sea a.out::after { content: none }
+.sea .egg { display: block }
 
 @media (max-width: 1240px) {
   .hero { grid-template-columns: minmax(0, 1fr) }
@@ -326,3 +328,4 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .film .text { background-image: linear-gradient(#8b827c, #8b827c), linear-gradient(#57504c, #57504c), linear-gradient(#57504c, #57504c); background-size: 46% 5%, 78% 3%, 64% 3%; background-position: 20% 10%, 50% 22%, 31% 30% }
 .film .seen { background-image: linear-gradient(#8b827c, #8b827c), linear-gradient(#57504c, #57504c), linear-gradient(#57504c, #57504c), var(--drop); background-size: 46% 5%, 78% 3%, 64% 3%, auto 62%; background-position: 20% 10%, 50% 22%, 31% 30%, 50% 92% }
 @media (max-width: 420px) { .versions button { padding-inline: 8px; letter-spacing: 0 } }
+@media (max-width: 600px) { .sea > div, .sea > div > div { display: grid; gap: 14px } }

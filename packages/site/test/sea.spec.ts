@@ -169,12 +169,13 @@ for (const [name, click, moves, bites] of [
 test('letters around the pointer go along with it, but only the pointer comes back at once', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 })
   await dive(page)
-  const { x, y, height } = (await page.locator('.sea p').last().boundingBox())!, before = await words(page)
+  const before = await words(page)
   let gone = 0
-  // The middle of three lines, as the last one can be short
-  for (const right of [90, 200]) {
-    await page.mouse.move(x + right, y + height / 2)
-    await page.mouse.click(x + right, y + height / 2)
+  // Both beside the links. The third text is below the picture in a window this narrow, and only a finger gets the shark there.
+  for (const [which, right, down] of [[0, 60, 0.25], [1, 60, 0.25]] as const) {
+    const { x, y, height } = (await page.locator('.sea p').nth(which).boundingBox())!
+    await page.mouse.move(x + right, y + height * down)
+    await page.mouse.click(x + right, y + height * down)
     await expect.poll(() => page.locator('.hole').count(), { timeout: 10_000 }).toBeGreaterThan(gone + 3)
     expect(await cursors(page)).toEqual(GONE)
     await found(page, 4500)
@@ -192,7 +193,7 @@ test('letters around the pointer go along with it, but only the pointer comes ba
 test('links are links and text can be selected, but a click on the text is one on the water', async ({ page }) => {
   const { states } = await dive(page)
   await page.evaluate(() => document.querySelector('.sea a')!.addEventListener('click', (event) => { event.preventDefault(); (window as any).followed = true }))
-  await page.locator('.sea a').click()
+  await page.locator('.sea a').first().click()
   expect(await page.evaluate(() => (window as any).followed)).toBe(true)
   const { x, y } = (await page.locator('.sea p').last().boundingBox())!
   await page.mouse.move(x + 3, y + 12)
@@ -206,7 +207,7 @@ test('links are links and text can be selected, but a click on the text is one o
   await expect.poll(states, { timeout: 10_000 }).toContain('gulp')
   // One does not see the pointer now, but it works.
   await page.evaluate(() => { (window as any).followed = false })
-  await page.locator('.sea a').click()
+  await page.locator('.sea a').first().click()
   expect(await page.evaluate(() => (window as any).followed)).toBe(true)
 })
 
@@ -233,8 +234,8 @@ for (const width of [375, 390, 402, 430]) test(`with every tap the shark has mor
   const page = await phone(browser, browserName, url, width), { at, unit, states } = await dive(page), before = await words(page)
   const middle = async (what: string, down = 0.5, right = 0.5) => { const { x, y, width, height } = (await page.locator(what).boundingBox())!; return [x + width * right, y + height * down] as const }
   let gone = 0, last = 0
-  // The link is in the middle of the first text on the sea, so that one is tapped further to the left.
-  for (const spot of [await middle('#more'), await middle('.more p'), at(0.6, 0.45), at(0.1, 0.62), await middle('.sea p >> nth=0', 0.5, 0.2), await middle('.sea p >> nth=1', 0.8)]) {
+  // The link is in the middle of the first text on the sea, so that one is tapped further to the left. The second one has more of them.
+  for (const spot of [await middle('#more'), await middle('.more p'), at(0.6, 0.45), at(0.1, 0.62), await middle('.sea p >> nth=0', 0.5, 0.2), await middle('.sea p >> nth=2', 0.8, 0.3)]) {
     await page.touchscreen.tap(...spot)
     await until(page, 'shut')
     last = Date.now()
@@ -273,7 +274,7 @@ test('one can feed it all of the text, then it burps, and all of that comes back
   const now = await words(page)
   expect([now.text, now.places, now.high]).toEqual([before.text, before.places, before.high])
   // A link is where it was, also without its letters.
-  await page.locator('.sea a').tap()
+  await page.locator('.sea a').first().tap()
   expect(await page.evaluate(() => (window as any).followed)).toBe(true)
   await page.touchscreen.tap(...at(0.5, 0.5))
   await expect.poll(states, { timeout: 8000 }).toContain('burp')
@@ -337,7 +338,7 @@ test('who selects text with holes in it has all of it, and still has it when the
 test('a finger on a link follows that, and one that stays selects text: no shark', async ({ browser, browserName, url }) => {
   const page = await phone(browser, browserName, url), { states } = await dive(page), before = await words(page)
   await page.evaluate(() => document.querySelector('.sea a')!.addEventListener('click', (event) => { event.preventDefault(); (window as any).followed = true }))
-  await page.locator('.sea a').tap()
+  await page.locator('.sea a').first().tap()
   await expect.poll(() => page.evaluate(() => (window as any).followed)).toBe(true)
   // What is above the sea, but in its box, is still there for a finger.
   expect(await page.locator('main .more').first().evaluate((it) => { const { x, y, width, height } = it.getBoundingClientRect(); return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('a') === it })).toBe(true)
@@ -420,7 +421,7 @@ test('for the keyboard and for screen readers the sea is one picture on the way'
   test.skip(browserName === 'webkit', 'Safari leaves out links, unless one asks for them')
   await page.locator('a.more').focus()
   await page.keyboard.press('Tab')
-  await expect(page.locator('.sea a')).toBeFocused()
+  await expect(page.locator('.sea a').first()).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await expect(page.locator('a.more')).toBeFocused()
 })
