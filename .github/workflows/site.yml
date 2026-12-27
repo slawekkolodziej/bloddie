@@ -25,15 +25,41 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Building the players takes most of the time, and most pushes change only the site. The key has all that they are made of, so what is kept is never old.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: players
+        with:
+          path: |
+            packages/*/dist
+            !packages/site/dist
+          key: players-${{ hashFiles('blood/**', 'scripts/**', 'packages/**', '!packages/site/**', '!packages/visual/**', '!packages/*/test/**', '!packages/**/*.md', 'workspace.blood', 'package.lock', 'package.json', 'pnpm-*.yaml', 'mise.toml', '.github/workflows/site.yml') }}
       # Node, pnpm, and an LLVM that knows wasm
       - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
       - name: Install the version of Blood that workspace.blood names
+        if: steps.players.outputs.cache-hit != 'true'
         run: |
           curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version "$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' workspace.blood)"
-      - run: mise exec -- blood pkg fetch
       - run: mise exec -- pnpm install --frozen-lockfile
-      - run: mise exec -- pnpm build
-      - run: mise exec -- pnpm build:plugins
+      - name: Build the players
+        if: steps.players.outputs.cache-hit != 'true'
+        run: |
+          mise exec -- blood pkg fetch
+          mise exec -- pnpm build
+          mise exec -- pnpm build:plugins
+      # At once, so that a later push that cancels this run doesn't lose them.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.players.outputs.cache-hit != 'true'
+        with:
+          path: |
+            packages/*/dist
+            !packages/site/dist
+          key: ${{ steps.players.outputs.cache-primary-key }}
+      # What the plugin has compiled. It finds each result by its content.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/site/node_modules/.astro
+          key: animations-${{ hashFiles('packages/site/src/**') }}-${{ steps.players.outputs.cache-primary-key }}
+          restore-keys: animations-
       - run: mise exec -- pnpm --filter @bloddie/site build
       - run: mise exec -- node packages/site/scripts/headers.ts
       - name: Publish
