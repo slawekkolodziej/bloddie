@@ -119,6 +119,7 @@ test('tabs work with the keyboard', async ({ page }) => {
   await expect(page.locator('#how-html')).toBeHidden()
   await page.keyboard.press('End')
   await expect(page.locator('#how-js')).toContainText('new Player')
+  await expect(page.locator('#how-js')).toContainText('optimize')
 })
 
 test('a squashed germ grows back', async ({ page }) => {
