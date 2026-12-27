@@ -98,13 +98,19 @@ priv fn over_solid(mut dst: [u8], color: u32) {
     let vs = as_halves(std.simd.u32x8.splat(color))
     let vk = std.simd.u16x16.splat(k.to_u16())
     let i: u64 = 0
-    while i + 32 <= dst.len {
-        std.simd.u16x16.store(vs + mul_halves(std.simd.u16x16.load(dst, i), vk), mut dst, i)
-        i += 32
+    if dst.len >= 32 {
+        let end = dst.len - 32
+        while i <= end {
+            std.simd.u16x16.store(vs + mul_halves(std.simd.u16x16.load(dst, i), vk), mut dst, i)
+            i += 32
+        }
     }
-    while i + 4 <= dst.len {
-        std.bytes.store_u32_le_slice(mut dst, i, color + mul_px(std.bytes.load_u32_le(dst, i), k))
-        i += 4
+    if dst.len >= 4 {
+        let end = dst.len - 4
+        while i <= end {
+            std.bytes.store_u32_le_slice(mut dst, i, color + mul_px(std.bytes.load_u32_le(dst, i), k))
+            i += 4
+        }
     }
 }
 
@@ -141,17 +147,21 @@ priv fn solid_8(px: [u8], i: u64) -> bool {
 
 @overflow(wrap)
 priv fn over_row(mut dst: [u8], src: [u8]) {
+    let n = std.num.min(dst.len, src.len)
     let i: u64 = 0
-    while i + 32 <= dst.len {
-        // Layers are mostly empty or solid.
-        if !clear_8(src, i) {
-            let s = std.simd.u32x8.load(src, i)
-            if !solid_8(src, i) {
-                s = as_words(as_halves(s) + mul_halves(as_halves(std.simd.u32x8.load(dst, i)), alpha_halves(s) ^ std.simd.u16x16.splat(255u16)))
+    if n >= 32 {
+        let end = n - 32
+        while i <= end {
+            // Layers are mostly empty or solid.
+            if !clear_8(src, i) {
+                let s = std.simd.u32x8.load(src, i)
+                if !solid_8(src, i) {
+                    s = as_words(as_halves(s) + mul_halves(as_halves(std.simd.u32x8.load(dst, i)), alpha_halves(s) ^ std.simd.u16x16.splat(255u16)))
+                }
+                std.simd.u32x8.store(s, mut dst, i)
             }
-            std.simd.u32x8.store(s, mut dst, i)
+            i += 32
         }
-        i += 32
     }
     if i < dst.len {
         let d = last_8(dst, i)
@@ -163,14 +173,18 @@ priv fn over_row(mut dst: [u8], src: [u8]) {
 @inline(never)
 @overflow(wrap)
 priv fn sum_row(mut dst: [u8], src: [u8], s_and: u16, s_xor: u16, d_and: u16, d_xor: u16) {
+    let n = std.num.min(dst.len, src.len)
     let i: u64 = 0
-    while i + 32 <= dst.len {
-        let s = std.simd.u32x8.load(src, i)
-        let d = std.simd.u32x8.load(dst, i)
-        let fs = (alpha_halves(d) & std.simd.u16x16.splat(s_and)) ^ std.simd.u16x16.splat(s_xor)
-        let fd = (alpha_halves(s) & std.simd.u16x16.splat(d_and)) ^ std.simd.u16x16.splat(d_xor)
-        std.simd.u32x8.store(add_bytes(mul_halves(as_halves(s), fs), mul_halves(as_halves(d), fd)), mut dst, i)
-        i += 32
+    if n >= 32 {
+        let end = n - 32
+        while i <= end {
+            let s = std.simd.u32x8.load(src, i)
+            let d = std.simd.u32x8.load(dst, i)
+            let fs = (alpha_halves(d) & std.simd.u16x16.splat(s_and)) ^ std.simd.u16x16.splat(s_xor)
+            let fd = (alpha_halves(s) & std.simd.u16x16.splat(d_and)) ^ std.simd.u16x16.splat(d_xor)
+            std.simd.u32x8.store(add_bytes(mul_halves(as_halves(s), fs), mul_halves(as_halves(d), fd)), mut dst, i)
+            i += 32
+        }
     }
     if i < dst.len {
         let d = last_8(dst, i)
@@ -188,22 +202,26 @@ priv fn multiply_row(mut dst: [u8], src: [u8], flip: u16) {
     let all = std.simd.u16x16.splat(255u16)
     let screen = std.simd.u16x16.splat(flip)
     let plain = screen ^ all
+    let n = std.num.min(dst.len, src.len)
     let i: u64 = 0
-    while i + 32 <= dst.len {
-        if !clear_8(src, i) {
-            let s = std.simd.u32x8.load(src, i)
-            let d = std.simd.u32x8.load(dst, i)
-            let sh = as_halves(s)
-            let dh = as_halves(d)
-            let more = (alpha_halves(d) ^ all) & plain
-            let fd = (alpha_halves(s) & plain) ^ all
-            let lo = (sh & all) * (((dh & all) ^ screen) + more) + (dh & all) * fd + std.simd.u16x16.splat(128u16)
-            let hi = (sh >> s8) * (((dh >> s8) ^ screen) + more) + (dh >> s8) * fd + std.simd.u16x16.splat(128u16)
-            lo = (lo + (lo >> s8)) >> s8
-            hi = (hi + (hi >> s8)) & std.simd.u16x16.splat(0xFF00u16)
-            std.simd.u16x16.store(lo | hi, mut dst, i)
+    if n >= 32 {
+        let end = n - 32
+        while i <= end {
+            if !clear_8(src, i) {
+                let s = std.simd.u32x8.load(src, i)
+                let d = std.simd.u32x8.load(dst, i)
+                let sh = as_halves(s)
+                let dh = as_halves(d)
+                let more = (alpha_halves(d) ^ all) & plain
+                let fd = (alpha_halves(s) & plain) ^ all
+                let lo = (sh & all) * (((dh & all) ^ screen) + more) + (dh & all) * fd + std.simd.u16x16.splat(128u16)
+                let hi = (sh >> s8) * (((dh >> s8) ^ screen) + more) + (dh >> s8) * fd + std.simd.u16x16.splat(128u16)
+                lo = (lo + (lo >> s8)) >> s8
+                hi = (hi + (hi >> s8)) & std.simd.u16x16.splat(0xFF00u16)
+                std.simd.u16x16.store(lo | hi, mut dst, i)
+            }
+            i += 32
         }
-        i += 32
     }
     if i < dst.len {
         let d = last_8(dst, i)
@@ -219,22 +237,26 @@ priv fn keep_row(mode: dlist.Matte, mut dst: [u8], src: [u8]) {
     let zero = std.simd.u32x8.splat(0u32)
     let flip = std.simd.u32x8.splat(if mode is .AlphaInverted || mode is .LumaInverted { 255u32 } else { 0 })
     let by_alpha = mode is .Alpha || mode is .AlphaInverted
+    let n = std.num.min(dst.len, src.len)
     let i: u64 = 0
-    while i + 32 <= dst.len {
-        let s = std.simd.u32x8.load(src, i)
-        let a = s >> 24u32
-        if !by_alpha {
-            // Rec. 601 luma. The pixel is premultiplied, so this is already times its alpha.
-            a = ((s & low) * std.simd.u32x8.splat(77u32) + ((s >> 8u32) & low) * std.simd.u32x8.splat(151u32)
-                + ((s >> 16u32) & low) * std.simd.u32x8.splat(28u32) + std.simd.u32x8.splat(128u32)) >> 8u32
+    if n >= 32 {
+        let end = n - 32
+        while i <= end {
+            let s = std.simd.u32x8.load(src, i)
+            let a = s >> 24u32
+            if !by_alpha {
+                // Rec. 601 luma. The pixel is premultiplied, so this is already times its alpha.
+                a = ((s & low) * std.simd.u32x8.splat(77u32) + ((s >> 8u32) & low) * std.simd.u32x8.splat(151u32)
+                    + ((s >> 16u32) & low) * std.simd.u32x8.splat(28u32) + std.simd.u32x8.splat(128u32)) >> 8u32
+            }
+            a = a ^ flip
+            if (a == zero).all() {
+                std.simd.u32x8.store(zero, mut dst, i)
+            } else if !(a == low).all() {
+                std.simd.u32x8.store(as_words(mul_halves(as_halves(std.simd.u32x8.load(dst, i)), as_halves(a | (a << 16u32)))), mut dst, i)
+            }
+            i += 32
         }
-        a = a ^ flip
-        if (a == zero).all() {
-            std.simd.u32x8.store(zero, mut dst, i)
-        } else if !(a == low).all() {
-            std.simd.u32x8.store(as_words(mul_halves(as_halves(std.simd.u32x8.load(dst, i)), as_halves(a | (a << 16u32)))), mut dst, i)
-        }
-        i += 32
     }
     if i < dst.len {
         let d = last_8(dst, i)
@@ -267,13 +289,19 @@ priv fn scale_row(mut px: [u8], k: u32) {
     if k >= 255 { return }
     let vk = std.simd.u16x16.splat(k.to_u16())
     let i: u64 = 0
-    while i + 32 <= px.len {
-        std.simd.u16x16.store(mul_halves(std.simd.u16x16.load(px, i), vk), mut px, i)
-        i += 32
+    if px.len >= 32 {
+        let end = px.len - 32
+        while i <= end {
+            std.simd.u16x16.store(mul_halves(std.simd.u16x16.load(px, i), vk), mut px, i)
+            i += 32
+        }
     }
-    while i + 4 <= px.len {
-        std.bytes.store_u32_le_slice(mut px, i, mul_px(std.bytes.load_u32_le(px, i), k))
-        i += 4
+    if px.len >= 4 {
+        let end = px.len - 4
+        while i <= end {
+            std.bytes.store_u32_le_slice(mut px, i, mul_px(std.bytes.load_u32_le(px, i), k))
+            i += 4
+        }
     }
 }
 
@@ -297,13 +325,16 @@ priv fn spread(eight: u64) -> simd<u16, 16> {
 priv fn mask_row(mut px: [u8], cov: [u8]) {
     let n = std.num.min(px.len >> 2u32, cov.len)
     let i: u64 = 0
-    while i + 8 <= n {
-        let c = std.bytes.load_u64_le(cov, i)
-        if c != std.u64.MAX {
-            let at = i << 2u32
-            std.simd.u16x16.store(mul_halves(std.simd.u16x16.load(px, at), spread(c)), mut px, at)
+    if n >= 8 {
+        let end = n - 8
+        while i <= end {
+            let c = std.bytes.load_u64_le(cov, i)
+            if c != std.u64.MAX {
+                let at = i << 2u32
+                std.simd.u16x16.store(mul_halves(std.simd.u16x16.load(px, at), spread(c)), mut px, at)
+            }
+            i += 8
         }
-        i += 8
     }
     while i < n {
         let at = i << 2u32
@@ -316,13 +347,16 @@ priv fn mask_row(mut px: [u8], cov: [u8]) {
 @overflow(wrap)
 priv fn premultiply_row(mut px: [u8]) {
     let i: u64 = 0
-    while i + 32 <= px.len {
-        if !clear_8(px, i) && !solid_8(px, i) {
-            let v = std.simd.u32x8.load(px, i)
-            let all = as_words(mul_halves(as_halves(v), alpha_halves(v)))
-            std.simd.u32x8.store((all & std.simd.u32x8.splat(0x00FF_FFFFu32)) | (v & std.simd.u32x8.splat(0xFF00_0000u32)), mut px, i)
+    if px.len >= 32 {
+        let end = px.len - 32
+        while i <= end {
+            if !clear_8(px, i) && !solid_8(px, i) {
+                let v = std.simd.u32x8.load(px, i)
+                let all = as_words(mul_halves(as_halves(v), alpha_halves(v)))
+                std.simd.u32x8.store((all & std.simd.u32x8.splat(0x00FF_FFFFu32)) | (v & std.simd.u32x8.splat(0xFF00_0000u32)), mut px, i)
+            }
+            i += 32
         }
-        i += 32
     }
     if i < px.len {
         let d = last_8(px, i)
@@ -335,8 +369,14 @@ priv fn premultiply_row(mut px: [u8]) {
 @overflow(wrap)
 priv fn clear_start(px: [u8]) -> u64 {
     let i: u64 = 0
-    while i + 32 <= px.len && clear_8(px, i) { i += 32 }
-    while i < px.len && std.bytes.load_u32_le(px, i) == 0 { i += 4 }
+    if px.len >= 32 {
+        let end = px.len - 32
+        while i <= end && clear_8(px, i) { i += 32 }
+    }
+    if px.len >= 4 {
+        let end = px.len - 4
+        while i <= end && std.bytes.load_u32_le(px, i) == 0 { i += 4 }
+    }
     i / 4
 }
 
@@ -348,16 +388,19 @@ priv fn unpremultiply_row(mut px: [u8]) {
     let last = zero
     let answer = zero
     let i: u64 = 0
-    while i + 32 <= px.len {
-        if !clear_8(px, i) && !solid_8(px, i) {
-            let v = std.simd.u32x8.load(px, i)
-            if (v != last).any() {
-                last = v
-                answer = unpremultiply_8(v)
+    if px.len >= 32 {
+        let end = px.len - 32
+        while i <= end {
+            if !clear_8(px, i) && !solid_8(px, i) {
+                let v = std.simd.u32x8.load(px, i)
+                if (v != last).any() {
+                    last = v
+                    answer = unpremultiply_8(v)
+                }
+                std.simd.u32x8.store(answer, mut px, i)
             }
-            std.simd.u32x8.store(answer, mut px, i)
+            i += 32
         }
-        i += 32
     }
     if i < px.len {
         let d = last_8(px, i)
