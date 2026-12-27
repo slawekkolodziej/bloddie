@@ -27,10 +27,8 @@ let shown: keyof typeof tabs = 'original'
 function tell(name: Name, version: Version) {
   Object.assign(versions[name], version)
   tabs[name].querySelector('small')!.textContent = version.parts ? kb(total(version.parts)) : name === 'optimized' && !version.note ? 'preparing' : ''
-  if (name === 'optimized') {
-    tabs.optimized.disabled = !version.parts && !version.note
-    tabs.compare.disabled = !version.parts
-  }
+  // Whoever presses one of them too early gets it as soon as it is there.
+  if (name === 'optimized') tabs.optimized.disabled = tabs.compare.disabled = !version.parts && !!version.note
   panel()
 }
 
@@ -61,7 +59,7 @@ function panel() {
   }))
   const share = before && after ? total(after) / total(before) : 1
   by('share').textContent = share < 0.995 ? `${Math.max(1, Math.round(share * 100))}% of the base${total(after!) < before![0]![1] ? ',\nless than your file alone' : ''}` : ''
-  by('note').textContent = [more, note].filter(Boolean).join('\n')
+  by('note').textContent = [more, note].filter(Boolean).join('\n').trim()
   by('versus').hidden = !other || !before
   if (other && before) {
     by('versus').querySelector('span')!.textContent = `Your file (${kb(before[0]![1])}) and ${other.name} (${kb(other.bytes)}) weigh `.replaceAll(' KB', '\u00a0KB')
@@ -180,7 +178,19 @@ async function arrange() {
 
 /** What each version needs to start again from its beginning. */
 let restart: Partial<Record<Name, () => void>> = {}
+/** The tab that waits for the optimized version. */
+let wanted: keyof typeof tabs | undefined
+function want(name?: keyof typeof tabs) {
+  wanted = name
+  for (const [it, tab] of Object.entries(tabs)) tab.ariaBusy = `${it === name}`
+}
 function show(name: keyof typeof tabs) {
+  if (name !== 'original' && !versions.optimized.parts) {
+    want(name)
+    if (!job) practise()
+    return
+  }
+  want()
   if (name === shown) return
   shown = name
   panel()
@@ -329,6 +339,34 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
     note: [html ? 'The optimized version is HTML and CSS. The browser plays it without a player.' : '', explain(result.problem)].filter(Boolean).join(' '),
     first, save: { url, name: file.name.replace(/\.[^.]+$/, '') + ext },
   })
+  if (wanted) show(wanted)
+}
+
+function prepare(file: File, bytes: ArrayBuffer, signal: AbortSignal, preview?: Preview) {
+  const timer = setTimeout(() => {
+    if (!signal.aborted) tell('original', { note: 'Large files take a while. You can keep watching or choose another file.' })
+  }, 5000)
+  return build(file, bytes, signal, preview).catch((error) => {
+    if (!signal.aborted) none(failure(error.message))
+  }).finally(() => clearTimeout(timer))
+}
+
+/** There will be no optimized version. */
+function none(note: string) {
+  want()
+  tell('optimized', { note })
+}
+
+/** The logo plays from the start, but only who wants to see more of it loads the builder. */
+async function practise() {
+  const { signal } = job = new AbortController()
+  tell('optimized', {})
+  try {
+    const bytes = await (await fetch(patient.src as string)).arrayBuffer()
+    if (!signal.aborted) await prepare(new File([bytes], 'logo.json'), bytes, signal)
+  } catch (error) {
+    if (!signal.aborted) none(failure((error as Error).message))
+  }
 }
 
 async function admit(file: File) {
@@ -339,9 +377,11 @@ async function admit(file: File) {
   free = false
   versions = { original: {}, optimized: {} }
   shown = 'original'
+  want()
   for (const name of ['original', 'optimized'] as const) tell(name, {})
   said.textContent = ''
-  if (file.size > 60e6) return void (said.textContent = 'Please choose a file of up to 60 MB.')
+  const refuse = (why: string) => { none(' '); said.textContent = why }
+  if (file.size > 60e6) return refuse('Please choose a file of up to 60 MB.')
   const rive = /\.riv$/i.test(file.name)
   let bytes: ArrayBuffer, read: Read
   try {
@@ -350,7 +390,7 @@ async function admit(file: File) {
     read = rive ? (await import('bloddie/riv')).stats : stats
     if (signal.aborted) return
   } catch (error) {
-    if (!signal.aborted) said.textContent = (error as Error).message
+    if (!signal.aborted) refuse((error as Error).message)
     return
   }
   by('name').textContent = file.name
@@ -359,16 +399,9 @@ async function admit(file: File) {
   node.addEventListener('ready', event => {
     const { preview } = (event as CustomEvent<{ preview?: Preview }>).detail
     about(event as CustomEvent<AnimationInfo>)
-    requestAnimationFrame(() => {
-      if (signal.aborted) return
-      const timer = setTimeout(() => {
-        if (!signal.aborted) tell('original', { note: 'Large files take a while. You can keep watching or choose another file.' })
-      }, 5000)
-      build(file, bytes, signal, preview).catch(error => {
-        if (!signal.aborted) tell('optimized', { note: failure(error.message) })
-      }).finally(() => clearTimeout(timer))
-    })
+    requestAnimationFrame(() => { if (!signal.aborted) prepare(file, bytes, signal, preview) })
   }, { once: true, signal })
+  node.addEventListener('error', () => { if (!versions.original.parts) none(' ') }, { once: true, signal })
   playing = true
   arrange()
 }
@@ -384,6 +417,7 @@ function about({ detail }: CustomEvent<AnimationInfo>) {
 }
 
 // The first one is in the page already.
+tabs.optimized.disabled = tabs.compare.disabled = false
 sides.original = seated(patient, stats)
 patient.addEventListener('ready', (event) => about(event as CustomEvent<AnimationInfo>))
 patient.addEventListener('frame', (event) => { if (document.activeElement !== frame || playing) frame.value = `${(event as CustomEvent<number>).detail}` })

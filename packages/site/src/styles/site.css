@@ -279,6 +279,7 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .ward .about { align-self: start }
 .ward .versions { display: flex; gap: 2px }
 .versions button { padding: 11px 18px; font-size: 14px; line-height: 24px; text-transform: uppercase; letter-spacing: .06em; color: var(--grey); border-top: 2px solid transparent }
+.versions [aria-busy=true] { color: var(--red) }
 .versions [aria-pressed=true] { background: var(--box); color: var(--bone); border-color: var(--red) }
 .versions button:not([disabled]):hover { color: var(--bone) }
 .versions [disabled] { cursor: default; opacity: .7 }

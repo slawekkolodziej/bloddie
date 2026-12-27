@@ -225,6 +225,27 @@ for (const width of [320, 360, 402, 600, 768, 861, 1024, 1241, 1280, 1760, 1920,
 }
 
 test.describe('the page for own files', () => {
+  test('a tab that is pressed before the optimized version is there opens as soon as it is, also for the logo', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/try.html')
+    const compare = page.locator('#compare'), line = page.locator('#split')
+    await expect(page.locator('#info')).toHaveText(/700/)
+    await compare.click()
+    await expect(compare).toHaveAttribute('aria-busy', 'true')
+    await expect(line).toBeVisible({ timeout: 20000 })
+    await expect(compare).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#share')).toHaveText(/% of the base/)
+    await page.locator('#file').setInputFiles(new URL('../src/anim/hop.json', import.meta.url).pathname)
+    await expect(line).toBeHidden()
+    await page.locator('#optimized').click()
+    await expect(page.locator('#bed iframe')).toBeVisible({ timeout: 20000 })
+    // Nothing waits for a file that nobody can play.
+    await page.locator('#file').setInputFiles({ name: 'broken.riv', mimeType: '', buffer: Buffer.from('nothing') })
+    await expect(page.locator('#said')).toHaveText('This is not a Rive file.')
+    await expect(page.locator('#optimized')).toBeDisabled()
+    await expect(compare).toBeDisabled()
+  })
+
   for (const width of [1280, 390]) test(`plays and saves results at ${width}px`, async ({ page, browserName }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
     const requests: string[] = []
@@ -236,7 +257,7 @@ test.describe('the page for own files', () => {
     const top = await bed.evaluate(it => it.getBoundingClientRect().top + scrollY)
     const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
     const names = page.locator('#parts th'), was = page.locator('#parts td:nth-child(2)'), is = page.locator('#parts td:nth-child(3)'), original = page.locator('#original'), optimized = page.locator('#optimized')
-    await expect(optimized).toBeDisabled()
+    await expect(optimized).toBeEnabled()
     for (const file of ['logo.json', 'sea.riv', 'hop.json']) {
       const css = file === 'hop.json', rive = file === 'sea.riv'
       await page.locator('#file').setInputFiles(new URL(`../src/anim/${file}`, import.meta.url).pathname)
@@ -244,7 +265,7 @@ test.describe('the page for own files', () => {
       await expect(original).toHaveAttribute('aria-pressed', 'true')
       await expect(names).toHaveText(['your file', 'Bloddie player', 'page script', 'worker script', ...(rive ? ['translator'] : []), 'engine', 'in total'])
       for (const it of await was.allTextContents()) expect(it).toMatch(/^[\d.]+ KB$/)
-      await expect(optimized).toBeEnabled({ timeout: 15000 })
+      await expect(optimized).toContainText('KB', { timeout: 15000 })
       await expect(page.locator('#versus')).toHaveText(new RegExp(`Your file \\([\\d.]+\\sKB\\) and ${rive ? 'Rive lite' : 'lottie-web light'} \\([\\d.]+\\sKB\\) weigh [\\d.]+ KB in total\\.$`))
 
       await optimized.click()
@@ -358,7 +379,7 @@ test.describe('the page for own files', () => {
     await pick('hop.json')
     await expect(page.locator('body')).toHaveAttribute('data-stopped', 'yes', { timeout: 2000 })
     await page.locator('#optimized').click({ timeout: 15000 })
-    await expect(page.locator('#note')).toContainText('HTML and CSS')
+    await expect(page.locator('#note')).toContainText('HTML and CSS', { timeout: 15000 })
   })
   test('plays them with the engine', async ({ page }) => {
     await page.goto('/try.html')
