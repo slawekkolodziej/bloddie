@@ -404,7 +404,7 @@ try {
       write(at, { 'node.mjs': NODE, 'workerd.mjs': WORKERD })
       run(at, 'node', ['node.mjs'])
       const said = run(at, 'npx', ['bloddie', 'optimize', 'hero.json', '--format', 'compiled'])
-      if (!/hero\.json .*\d% +hero\.bin/.test(said) || !existsSync(join(at, 'hero.bin'))) throw new Error(said)
+      if (!/hero\.json .*\d% +hero\.drawings\.bin/.test(said) || !existsSync(join(at, 'hero.drawings.bin'))) throw new Error(said)
       run(at, 'npx', ['bloddie', 'optimize', 'door.riv'])
       if (!existsSync(join(at, 'door.acts-shapes-core.bin'))) throw new Error('No program for door.riv')
       run(at, 'npx', ['wrangler', 'deploy', '--dry-run', '--outdir', 'out'])
