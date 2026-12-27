@@ -103,6 +103,10 @@ priv fn size_at(data: [u8], i: u64) -> u64 { std.bytes.load_u32_le(data, i * 4).
 priv fn head(data: [u8], i: u64) -> f32 { f32.from_bits(std.bytes.load_u32_le(data, i * 4)) }
 
 pub fn load(data: [u8]) -> Option<Program> {
+    read_program(data, EXTRA)
+}
+
+priv fn read_program(data: [u8], extra: bool) -> Option<Program> {
     if data.len < HEAD { return .None }
     let start = HEAD + size_at(data, 0) * 4
     let r = Reader { at: [start; 4], end: [start; 4], word: 0, words: size_at(data, 2) / 4, bad: false, grid: 1.0, p: Program.new() }
@@ -114,13 +118,13 @@ pub fn load(data: [u8]) -> Option<Program> {
     r.p.width = head(data, 5)
     r.p.height = head(data, 6)
     if !(r.p.width > 0.0 && r.p.height > 0.0 && r.p.width < 1e6 && r.p.height < 1e6) { return .None }
-    r.ops(data)
-    r.clips(data)
+    r.ops(data, extra)
+    r.clips(data, extra)
     let Reader { bad, p, .. } = move r
     if bad { .None } else { .Some(p) }
 }
 
-priv fn Reader.ops(mut r: Reader, data: [u8]) {
+priv fn Reader.ops(mut r: Reader, data: [u8], extra: bool) {
     r.grid = grid_of(r.num(data, NUMS))
     let count = r.num(data, NUMS)
     // Where each operation begins, and which of them still have to know how far they skip.
@@ -128,10 +132,12 @@ priv fn Reader.ops(mut r: Reader, data: [u8]) {
     for i in 0..count {
         if r.bad || r.p.code.len() > MOST_WORDS { r.bad = true; return }
         let op = r.byte(data)
+        if !extra && (!basic(op) || (op == STROKE && !dlist.built(dlist.LINES)) ||
+            (op is LINEAR | RADIAL && !dlist.built(dlist.RAMPS)) || (op == IMAGE && !dlist.built(dlist.IMAGES))) { r.bad = true; return }
         let at = r.p.code.len()
         starts.push(at.to_u32())
         r.p.code.push(op)
-        if op == OUTLINE { r.outline(data) } else if op == WEIGH { r.weigh(data) } else {
+        if extra && op == OUTLINE { r.outline(data) } else if extra && op == WEIGH { r.weigh(data) } else {
             let s = signs(op)
             for k in 0..s.len() {
                 let sign = s.byte(k)
@@ -141,6 +147,7 @@ priv fn Reader.ops(mut r: Reader, data: [u8]) {
                 break
             }
         }
+        if !extra && op is FILL | STROKE | IMAGE && r.p.code[r.p.code.len() - 1] != 0 { r.bad = true; return }
         if op == SKIP { let n = r.p.code.len(); skips.push((n.to_u32() - 1, i + 1)) }
         r.p.code[at] = op | (r.p.code.len() - at - 1).to_u32() << 8
     }
@@ -180,11 +187,12 @@ priv fn Reader.weigh(mut r: Reader, data: [u8]) {
     }
 }
 
-priv fn Reader.clips(mut r: Reader, data: [u8]) {
+priv fn Reader.clips(mut r: Reader, data: [u8], extra: bool) {
     let eases = r.num(data, NUMS)
     for _ in 0..eases {
         if r.bad { return }
         let way: Way = match r.byte(data) { 0 => .Curve, 1 => .Values, 2 => .SwingIn, 3 => .SwingOut, _ => .SwingBoth }
+        if !extra && way != .Curve { r.bad = true; return }
         let (a, b, c, d) = (r.float(data), r.float(data), r.float(data), r.float(data))
         r.p.eases.push(Ease { way, a, b, c, d })
     }

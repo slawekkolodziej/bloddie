@@ -36,7 +36,10 @@ pub struct Stage {
 /// What a file has: `rive` puts another function in the place of this one, which translates it.
 priv fn opened(data: [u8]) -> Option<(prog.Program, Option<states.Table>)> {
     let .Some(p) = move prog.load(data) else { return .None }
-    if !states.BUILT { return .Some((move p, .None)) }
+    if !states.BUILT {
+        if !prog.EXTRA && std.bytes.load_u32_le(data, 0) >= 2 { return .None }
+        return .Some((move p, .None))
+    }
     // Between the head and the streams: a word for JavaScript, how long the table is, and the table.
     if std.bytes.load_u32_le(data, 0) < 2 { return .Some((move p, .None)) }
     let at = prog.HEAD + 8

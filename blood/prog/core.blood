@@ -1,0 +1,24 @@
+/// The small player reads the same bytes. scripts/build-reel-wasm.sh sets
+/// EXTRA to false for builds without computed values and changing paths.
+namespace prog
+
+pub const EXTRA: bool = true
+
+/// Keep the compiler's choice and the reader's check together. Unknown
+/// instructions always need another reader, even if they have no operands.
+priv fn basic(op: u32) -> bool {
+    op is PLACE | TIMES | SOLID | LINEAR | RADIAL | FILL | STROKE | CLIP | UNCLIP | FRAME | SKIP | TOUCH | IMAGE
+}
+
+pub fn Program.core(p: Program) -> bool {
+    for ease in p.eases { if ease.way != .Curve { return false } }
+    let at = 0u64
+    while at < p.code.len() {
+        let word = p.code[at]
+        let op = word & 255
+        if !basic(op) { return false }
+        at += 1 + (word >> 8).to_u64()
+        if op is FILL | STROKE | IMAGE && p.code[at - 1] != 0 { return false }
+    }
+    true
+}

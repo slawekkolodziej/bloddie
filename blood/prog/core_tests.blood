@@ -1,0 +1,47 @@
+namespace prog
+
+test "a small reader refuses calculations even before a drawing" {
+    let b = Builder.new(false)
+    b.p.width = 32.0
+    b.p.height = 32.0
+    let x = b.variable(0)
+    let y = b.number(3.0)
+    let _ = b.math(MUL, x, y)
+    let p = b.finish()
+    assert !p.core()
+    let data = write(p)
+    assert (move load(data)) is .Some(_)
+    assert (move read_program(data, false)) is .None
+}
+
+test "only ordinary cubic easing needs no extra operations" {
+    let p = Program.new()
+    p.width = 32.0
+    p.height = 32.0
+    for way in [Way.Curve, Way.Values, Way.SwingIn, Way.SwingOut, Way.SwingBoth] {
+        p.eases = [Ease { way, a: 0.1, b: 0.2, c: 0.3, d: 0.4 }]
+        assert p.core() == (way == .Curve)
+        assert ((move read_program(write(p), false)) is .Some(_)) == p.core()
+    }
+}
+
+test "the small reader rejects truncated streams and unknown instructions" {
+    let b = Builder.new(false)
+    b.p.width = 32.0
+    b.p.height = 32.0
+    let size = b.number(32.0)
+    b.draw(FRAME, [size, size])
+    b.draw(UNCLIP, [])
+    let p = b.finish()
+    let data = write(p)
+    assert p.core() && (move read_program(data, false)) is .Some(_)
+    for i in 0..data.len() { assert (move read_program(data.view_of()[0..i], false)) is .None }
+    let last = data.len() - 1
+    data[last] = 255
+    assert (move read_program(data, false)) is .None
+    for i in 0..data.len() {
+        let damaged = write(p)
+        damaged[i] ^= 255
+        let _ = move read_program(damaged, false)
+    }
+}

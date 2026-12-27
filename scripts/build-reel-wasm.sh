@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds blood/reel into FILE with some parts of the rasterizer, as build-tiny-wasm.sh does blood/tiny:
-# build-reel-wasm.sh FILE [sheet] [live] [acts] [PART...]. With `sheet` the browser draws, and nothing here does. With `live` it takes .riv
+# build-reel-wasm.sh FILE [sheet] [live] [acts] [core] [PART...]. With `sheet` the browser draws, and nothing here does. With `live` it takes .riv
 # files and translates them itself, and with `acts` it has state machines. Then there are more files next to it, such as FILE-text.wasm
 # for those that have texts: see riv-modules.txt.
 set -eu
@@ -16,9 +16,12 @@ live=
 if [ "${1:-}" = live ]; then live=1; shift; fi
 acts=false
 if [ "${1:-}" = acts ]; then acts=true; shift; fi
+extra=true
+if [ "${1:-}" = core ]; then extra=false; shift; fi
 for part in "$@"; do built="$built | $part"; done
 cp workspace.blood package.lock "$tmp"
 cp -r blood "$tmp/blood"
+sed -i.old "s/^pub const EXTRA: bool = .*/pub const EXTRA: bool = $extra/" "$tmp/blood/prog/core.blood"
 if [ $live ]; then
   sed -i.old 's/move opened(data)/move rive.program(data)/' "$tmp/blood/reel/stage.blood"
   grep -q 'rive.program' "$tmp/blood/reel/stage.blood"

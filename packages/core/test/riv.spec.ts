@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { GREEN, RED } from '../../rive/test/make.ts'
+import { rivPlayer, rivPlays } from '../src/compiled.ts'
 import { kinds, middle, watch } from './page.ts'
 import type { Made } from './setup.ts'
 
@@ -14,6 +15,16 @@ const close = (color: number[]) => (shown: number[]) => shown.every((x, i) => Ma
 const LOOK = { timeout: 15_000 }
 const is = (page: Page, what: string, color: number[]) => expect.poll(async () => close(color)(await middle(page, what)), { ...LOOK, message: `${what} is ${color}` }).toBe(true)
 const riv = new URL('../dist/riv/', import.meta.url)
+
+test('one program needing extra operations selects them for the whole page', () => {
+  const file = (core: number) => ({ acts: true, program: { data: Buffer.alloc(0), facts: { core } } })
+  const small = rivPlayer([file(1)], ['raster']).build
+  expect(small).toBe('acts-shapes-core')
+  expect(rivPlays(small, file(0))).toBe(false)
+  const both = rivPlayer([file(1), file(0)], ['raster', 'raster']).build
+  expect(both).toBe('acts-shapes')
+  expect(rivPlays(both, file(1))).toBe(true)
+})
 
 for (const name of names) {
   for (const mode of ['build', 'dev'] as const) {
@@ -183,9 +194,9 @@ for (const name of names) {
     test('a page loads what its files need, and none of it where it has none', async ({ page }) => {
       const wasms = new Map(readdirSync(riv).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(file, riv)).toString('base64'), file]))
       for (const [which, expected] of Object.entries({
-        door: ['acts-shapes.wasm'], doorway: ['acts-sheet.wasm'], neighbors: ['acts-shapes.wasm'], slides: [], slide: [], compiled: [],
+        door: ['acts-shapes-core.wasm'], doorway: ['acts-sheet.wasm'], neighbors: ['acts-shapes-core.wasm'], slides: [], slide: [], compiled: [],
         // Imports of all entries share a player, and those of .riv files have no other.
-        ...(name === 'esbuild' && { doorway: ['acts-shapes.wasm'], slide: ['acts-shapes.wasm'] }),
+        ...(name === 'esbuild' && { doorway: ['acts-shapes-core.wasm'], slide: ['acts-shapes-core.wasm'] }),
       })) {
         const { asked } = watch(page)
         await page.goto(made(name).build + path(name, which))

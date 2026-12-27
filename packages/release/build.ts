@@ -4,6 +4,7 @@
  */
 import { copyFileSync, cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { brotliCompressSync } from 'node:zlib'
 import { build } from 'esbuild'
 import { declare, folder } from '../core/adapter.ts'
 
@@ -15,6 +16,7 @@ rmSync(dist, { recursive: true, force: true })
 cpSync(made, dist, { recursive: true, filter: (path) => !/\.test\.js$|LICENSES\.txt$/.test(path) })
 
 await build({
+  define: { BLODDIE_PACKED: 'true' },
   absWorkingDir: root, bundle: true, format: 'esm', target: 'es2022', platform: 'node', splitting: true, minify: true, logLevel: 'warning', outdir: dist, external: ['astro', 'virtual:*'],
   entryPoints: {
     vite: '../vite/src/index.ts',
@@ -38,3 +40,11 @@ declare(root, dist, { vite: 'vite/src/index', rspack: 'rspack/src/index', esbuil
 
 const files = readdirSync(dist, { recursive: true, encoding: 'utf8' }).map((name) => basename(name))
 for (const name of ['precompile.wasm', 'rive-compile.wasm', 'acts.js', 'encoder.js', 'page.js', 'still.css', 'worker.js']) if (!files.includes(name)) throw new Error(`${name} is missing: run pnpm build:plugins`)
+
+// Both are only opened by Node (core/src/disk.ts). Keep the browser and
+// workerd modules as ordinary wasm files.
+for (const name of ['rive-compile', 'encode/avif']) {
+  const path = `${dist}${name}.wasm`
+  writeFileSync(`${path}.br`, brotliCompressSync(readFileSync(path)))
+  rmSync(path)
+}

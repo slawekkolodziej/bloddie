@@ -8,11 +8,11 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
 import { buildFor, BUILDS, hasImages, hasSlots, partsOf, workerOf } from '../../tiny/parts.ts'
-import { SHAPES, SHEET } from '../../rive/parts.ts'
+import { CORE, SHAPES, SHEET } from '../../rive/parts.ts'
 import type { Colors, ConvertOptions, Film, Paint, Riv } from './convert.ts'
 import { isRiv } from './attributes.ts'
 import type { FontFile, FontUse } from './fonts.ts'
-import { convert, keep } from './disk.ts'
+import { convert, keep, rivBytes } from './disk.ts'
 import { asksToCompile, isActed, type Attributes, type Backend, type Render } from './elements.ts'
 import { about, escaped, ownScripts, placeOf, slashes, type About, type Said } from './scripts.ts'
 
@@ -41,7 +41,8 @@ export function rivPlayer(all: Riv[], wanted: (string | undefined)[]) {
   const parts = facts.flatMap(partsOf)
   const drawn = wanted.every((it) => it === 'canvas') && !notes.some(Boolean)
   const shape = drawn ? SHEET : Object.keys(SHAPES).find((name) => parts.every((part) => SHAPES[name]!.includes(part)))
-  return { build: `${all.some(({ acts }) => acts) ? 'acts' : 'reel'}-${shape}`, notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' && !drawn ? 'another animation needs the rasterizer' : undefined)) }
+  const core = shape && CORE[shape] && facts.every((it) => it.core === 1)
+  return { build: `${all.some(({ acts }) => acts) ? 'acts' : 'reel'}-${shape}${core ? '-core' : ''}`, notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' && !drawn ? 'another animation needs the rasterizer' : undefined)) }
 }
 
 /** Why the browser does not draw a program. */
@@ -49,6 +50,7 @@ const sheetProblem = (facts: Film['facts']) => (facts.image || facts.mesh ? 'it 
 
 /** Whether such a player can take a program that it was not chosen for. */
 export function rivPlays(build: string, { acts, program }: Riv) {
+  if (build.endsWith('-core') && program!.facts.core !== 1) return false
   const [kind, name] = build.split('-') as [string, string]
   return (!acts || kind === 'acts') && (name === SHEET ? !sheetProblem(program!.facts) : partsOf(program!.facts).every((part) => SHAPES[name]!.includes(part)))
 }
@@ -61,7 +63,7 @@ const hashOf = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) 
 export async function compile(source: Uint8Array, cache: string, { load, paint }: { load: NonNullable<ConvertOptions['load']>; paint?: Paint }, files: FontFile[] = [], colors: Colors = {}): Promise<Compiled> {
   version ??= hashOf(readFileSync(`${dist}precompile.wasm`), readFileSync(fileURLToPath(import.meta.url)))
   const riv = isRiv(source)
-  if (riv) rivVersion ??= hashOf(version, readFileSync(`${dist}rive-compile.wasm`))
+  if (riv) rivVersion ??= hashOf(version, rivBytes())
   const listed = hashOf(JSON.stringify(files))
   const kept = join(cache, `${hashOf(source, riv ? rivVersion! : version, ...(riv ? [JSON.stringify([colors.machine])] : colors.slots || colors.theme ? [JSON.stringify([colors.slots, colors.theme])] : []))}.json`)
   try {

@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
+import { brotliDecompressSync } from 'node:zlib'
 import { convert as convertApart } from './apart.ts'
 import { isRiv } from './attributes.ts'
 import type { Images } from './choice.ts'
@@ -13,10 +14,17 @@ import type { ConvertOptions } from './convert.ts'
 import { shrinker as shrinkerWith } from './images.ts'
 import { pool } from './pool.ts'
 
+// Only the npm package compresses the two large build-only modules. Hash the
+// bytes on disk; decompress once when a build actually needs the module.
+declare const BLODDIE_PACKED: boolean
+const packed = typeof BLODDIE_PACKED !== 'undefined' && BLODDIE_PACKED
+const binary = (name: string) => `${name}.wasm${packed && (name === 'avif' || name === 'rive-compile') ? '.br' : ''}`
+const moduleOf = (name: string, data: Buffer) => new WebAssembly.Module(binary(name).endsWith('.br') ? brotliDecompressSync(data) : data)
+export const rivBytes = () => readFileSync(new URL(`../dist/${binary('rive-compile')}`, import.meta.url))
 let rivCompiler: WebAssembly.Module | undefined
 /** For Lottie and .riv files. */
 export const convert = (source: Uint8Array, options?: ConvertOptions) =>
-  convertApart(source, options, undefined, isRiv(source) ? (rivCompiler ??= new WebAssembly.Module(readFileSync(new URL('../dist/rive-compile.wasm', import.meta.url)))) : undefined)
+  convertApart(source, options, undefined, isRiv(source) ? (rivCompiler ??= moduleOf('rive-compile', rivBytes())) : undefined)
 
 const encoders = new URL('../dist/encode/', import.meta.url)
 
@@ -36,11 +44,11 @@ export const loader = (file: string, shrink: (data: Buffer) => Promise<Buffer>) 
 /** One for all: what a build may take is for all of its plugins together. */
 let run: ReturnType<typeof pool> | undefined
 const CODECS = ['avif', 'webp', 'unwebp', 'png', 'jpeg']
-export const encode: ReturnType<typeof pool> = (...job) => (run ??= pool((options) => new Worker(new URL('encoder.js', encoders), options), { precompile: compiler(), ...Object.fromEntries(CODECS.map((name) => [name, new WebAssembly.Module(readFileSync(new URL(`${name}.wasm`, encoders)))])) }))(...job)
+export const encode: ReturnType<typeof pool> = (...job) => (run ??= pool((options) => new Worker(new URL('encoder.js', encoders), options), { precompile: compiler(), ...Object.fromEntries(CODECS.map((name) => [name, moduleOf(name, readFileSync(new URL(binary(name), encoders)))])) }))(...job)
 let version: string | undefined
 
 /** Another version of the codecs, or of these rules, makes other files. */
-const versionOf = () => hashOf(readFileSync(fileURLToPath(import.meta.url)), ...['encoder.js', '../precompile.wasm', ...CODECS.map((name) => `${name}.wasm`)].map((name) => readFileSync(new URL(name, encoders))))
+const versionOf = () => hashOf(readFileSync(fileURLToPath(import.meta.url)), ...['encoder.js', '../precompile.wasm', ...CODECS.map(binary)].map((name) => readFileSync(new URL(name, encoders))))
 
 /** Reads and writes images, and remembers in `cache` what became of each. */
 export const shrinker = (usual: Images, { cache }: { cache: string }) =>

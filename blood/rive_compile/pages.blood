@@ -195,5 +195,6 @@ pub fn facts_of(all: prog.Program, at: prog.Program) -> str {
     let (stroke, linear, blend) = (if parts.contains("LINES") { 1u32 } else { 0u32 }, if parts.contains("RAMPS") { 1u32 } else { 0u32 }, if parts.contains("FX") { 1u32 } else { 0u32 })
     let soft = if parts.contains("SOFT") { 1u32 } else { 0u32 }
     let (image, mesh) = (if parts.contains("IMAGES") { 1u32 } else { 0u32 }, if parts.contains("MESH") { 1u32 } else { 0u32 })
-    "stroke=$stroke linear=$linear blend=$blend image=$image mesh=$mesh soft=$soft clip=$clip draw=$draw area=$area"
+    let core = if all.core() { 1u32 } else { 0u32 }
+    "stroke=$stroke linear=$linear blend=$blend image=$image mesh=$mesh soft=$soft clip=$clip draw=$draw area=$area core=$core"
 }

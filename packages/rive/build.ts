@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { build, type BuildOptions, type Plugin } from 'esbuild'
-import { SHAPES, SHEET } from './parts.ts'
+import { CORE, SHAPES, SHEET } from './parts.ts'
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const live = process.argv.includes('--live')
@@ -25,6 +25,12 @@ const wasm: Record<string, [string[], number]> = live
       'reel-shapes': [SHAPES.shapes!, 39], 'reel-lines': [SHAPES.lines!, 43.5], 'reel-drawings': [SHAPES.drawings!, 50.5], 'reel-all': [SHAPES.all!, 66], 'reel-pictures': [SHAPES.pictures!, 58.5], 'reel-full': [SHAPES.full!, 74.5], [`reel-${SHEET}`]: [['sheet'], 28.5],
       'acts-shapes': [['acts', ...SHAPES.shapes!], 53.5], 'acts-lines': [['acts', ...SHAPES.lines!], 58.5], 'acts-drawings': [['acts', ...SHAPES.drawings!], 65.5], 'acts-all': [['acts', ...SHAPES.all!], 81], 'acts-pictures': [['acts', ...SHAPES.pictures!], 73.5], 'acts-full': [['acts', ...SHAPES.full!], 89], [`acts-${SHEET}`]: [['sheet', 'acts'], 43.5],
     }
+
+if (!live) for (const [name, [reel, acts]] of Object.entries(CORE)) {
+  const parts = ['core', ...SHAPES[name]!]
+  wasm[`reel-${name}-core`] = [parts, reel]
+  wasm[`acts-${name}-core`] = [['acts', ...parts], acts]
+}
 
 const common = {
   absWorkingDir: here('.'), bundle: true, format: 'esm', target: 'es2022', minify: true, outdir, logLevel: 'warning',
