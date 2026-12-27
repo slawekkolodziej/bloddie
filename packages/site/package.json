@@ -7,7 +7,7 @@
     "animations": "node animations/make.ts",
     "build": "astro build",
     "dev": "astro dev",
-    "types": "tsc --noEmit",
+    "types": "tsrs --noEmit",
     "test": "playwright test",
     "lighthouse": "node scripts/lighthouse.ts"
   },
@@ -21,6 +21,6 @@
     "lighthouse": "^13.9.1",
     "lottie-web": "5.13.0",
     "subset-font": "^2.10.0",
-    "typescript": "^7.1.2"
+    "tsrs": "^7.1.0"
   }
 }

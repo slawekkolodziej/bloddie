@@ -6,7 +6,7 @@
   "type": "module",
   "description": "Bloddie's plugin for esbuild and Bun: animations as CSS or small compiled files, and first frames that are there before any script",
   "scripts": {
-    "types": "tsc --noEmit",
+    "types": "tsrs --noEmit",
     "test": "playwright test"
   },
   "devDependencies": {
@@ -16,7 +16,7 @@
     "bun": "1.5.0",
     "esbuild": "^0.28.2",
     "lottie-web": "5.13.0",
-    "typescript": "^7.1.2",
+    "tsrs": "^7.1.0",
     "vue": "^3.5.48"
   }
 }

@@ -6,7 +6,7 @@
   "type": "module",
   "description": "Astro integration for Bloddie: animations as CSS where that is enough, and first frames that are there before any script",
   "scripts": {
-    "types": "tsc --noEmit",
+    "types": "tsrs --noEmit",
     "test": "playwright test",
     "example": "astro dev --root example"
   },
@@ -22,6 +22,6 @@
     "lottie-web": "5.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "typescript": "^7.1.2"
+    "tsrs": "^7.1.0"
   }
 }

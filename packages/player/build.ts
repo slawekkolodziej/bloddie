@@ -47,7 +47,7 @@ for (const name of ['fonts.js', 'images.js', 'machine.js', 'score.js']) {
   if (missing > 0) writeFileSync(file, `${code}/*${' '.repeat(missing)}*/`)
 }
 
-const types = spawnSync('node_modules/.bin/tsc', ['-p', 'tsconfig.build.json'], { cwd: root, stdio: 'inherit' })
+const types = spawnSync('node_modules/.bin/tsrs', ['-p', 'tsconfig.build.json'], { cwd: root, stdio: 'inherit' })
 if (types.error) throw types.error
 if (types.status) process.exit(types.status)
 // The compiler leaves the .ts of imports alone in declarations, which not every version can follow.

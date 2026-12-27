@@ -6,7 +6,7 @@
   "type": "module",
   "description": "Rspack plugin for Bloddie: animations as CSS where that is enough, and first frames that are there before any script",
   "scripts": {
-    "types": "tsc --noEmit",
+    "types": "tsrs --noEmit",
     "example": "node example/dev.mjs"
   },
   "devDependencies": {
@@ -18,7 +18,7 @@
     "bloddie": "workspace:*",
     "html-webpack-plugin": "5.6.8",
     "lottie-web": "5.13.0",
-    "typescript": "^7.1.2",
+    "tsrs": "^7.1.0",
     "webpack": "5.114.2"
   }
 }

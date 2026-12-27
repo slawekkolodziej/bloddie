@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 export function declare(root: string, dist: string, names: Record<string, string>, project = '.') {
   const types = mkdtempSync(join(tmpdir(), 'bloddie-types-'))
   try {
-    const { status } = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', project, '--noEmit', 'false', '--declaration', '--emitDeclarationOnly', '--rootDir', '..', '--outDir', types], { cwd: root, stdio: 'inherit' })
+    const { status } = spawnSync(process.execPath, ['node_modules/tsrs/bin/tsrs', '-p', project, '--noEmit', 'false', '--declaration', '--emitDeclarationOnly', '--rootDir', '..', '--outDir', types], { cwd: root, stdio: 'inherit' })
     if (status) process.exit(status)
     const wanted = new Map(Object.entries(names).map(([name, path]) => [join(types, `${path}.d.ts`), name]))
     for (const [file, name] of wanted) {

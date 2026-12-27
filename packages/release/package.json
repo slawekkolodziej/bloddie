@@ -7,7 +7,7 @@
   "description": "Puts the plugins into the package bloddie, packs it as npm gets it, and tests that file in projects outside of here",
   "scripts": {
     "build": "node build.ts",
-    "types": "tsc --noEmit",
+    "types": "tsrs --noEmit",
     "pack": "node pack.ts",
     "release": "node pack.ts && node test.ts"
   },
@@ -15,6 +15,6 @@
     "@playwright/test": "1.61.1",
     "@types/node": "^24.19.5",
     "esbuild": "^0.28.2",
-    "typescript": "^7.1.2"
+    "tsrs": "^7.1.0"
   }
 }
