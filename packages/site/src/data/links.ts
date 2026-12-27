@@ -1,4 +1,4 @@
-/** Fill this in on the day it is public, and the page shows the link. */
-export const repository = ''
+/** The page links to it. */
+export const repository = 'https://github.com/slawekkolodziej/bloddie'
 
 export const blood = 'https://blood-lang.org'

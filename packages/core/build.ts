@@ -13,9 +13,9 @@ await build({
   define: { 'globalThis.customElements': 'undefined' },
   plugins: [{ name: 'player', setup: ({ onResolve }) => void onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: '../index.js', external: true })) }],
 })
-await build({ absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', target: 'es2022', logLevel: 'warning', entryPoints: ['src/strays.ts'], outdir: 'dist' })
+await build({ absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', target: 'es2022', logLevel: 'warning', minify: true, entryPoints: ['src/strays.ts'], outdir: 'dist' })
 writeFileSync(join(dist, 'still.css'), css)
-await build({ absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', target: 'es2022', platform: 'node', logLevel: 'warning', entryPoints: ['src/worker.ts'], outdir: 'dist' })
+await build({ absWorkingDir: import.meta.dirname, bundle: true, format: 'esm', target: 'es2022', platform: 'node', logLevel: 'warning', minify: true, entryPoints: ['src/worker.ts'], outdir: 'dist' })
 
 // The thread that writes images, with the codecs of jSquash as they are. They get their wasm from us, so the URLs in them lead nowhere: webpack would look for the files.
 const encode = join(dist, 'encode')

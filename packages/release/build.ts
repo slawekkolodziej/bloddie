@@ -15,7 +15,7 @@ rmSync(dist, { recursive: true, force: true })
 cpSync(made, dist, { recursive: true, filter: (path) => !/\.test\.js$|LICENSES\.txt$/.test(path) })
 
 await build({
-  absWorkingDir: root, bundle: true, format: 'esm', target: 'es2022', platform: 'node', splitting: true, logLevel: 'warning', outdir: dist, external: ['astro', 'virtual:*'],
+  absWorkingDir: root, bundle: true, format: 'esm', target: 'es2022', platform: 'node', splitting: true, minify: true, logLevel: 'warning', outdir: dist, external: ['astro', 'virtual:*'],
   entryPoints: {
     vite: '../vite/src/index.ts',
     rspack: '../rspack/src/index.ts', loader: '../rspack/src/loader.ts', app: '../rspack/src/app.ts',
