@@ -26,7 +26,7 @@ let shown: keyof typeof tabs = 'original'
 
 function tell(name: Name, version: Version) {
   Object.assign(versions[name], version)
-  tabs[name].querySelector('small')!.textContent = version.parts ? kb(total(version.parts)) : name === 'optimized' && !version.note ? 'preparing' : ''
+  tabs[name].querySelector('small')!.textContent = version.parts ? kb(total(version.parts)) : name === 'optimized' && !version.note ? 'preparing' : '–'
   // Whoever presses one of them too early gets it as soon as it is there.
   if (name === 'optimized') tabs.optimized.disabled = tabs.compare.disabled = !version.parts && !!version.note
   panel()
@@ -358,12 +358,13 @@ function none(note: string) {
 }
 
 /** The logo plays from the start, but only who wants to see more of it loads the builder. */
+const logo = async () => new File([await (await fetch(patient.src as string)).blob()], 'logo.json')
 async function practise() {
   const { signal } = job = new AbortController()
   tell('optimized', {})
   try {
-    const bytes = await (await fetch(patient.src as string)).arrayBuffer()
-    if (!signal.aborted) await prepare(new File([bytes], 'logo.json'), bytes, signal)
+    const file = await logo(), bytes = await file.arrayBuffer()
+    if (!signal.aborted) await prepare(file, bytes, signal)
   } catch (error) {
     if (!signal.aborted) none(failure((error as Error).message))
   }
@@ -419,7 +420,11 @@ function about({ detail }: CustomEvent<AnimationInfo>) {
 // The first one is in the page already.
 tabs.optimized.disabled = tabs.compare.disabled = false
 sides.original = seated(patient, stats)
-patient.addEventListener('ready', (event) => about(event as CustomEvent<AnimationInfo>))
+patient.addEventListener('ready', async (event) => {
+  about(event as CustomEvent<AnimationInfo>)
+  const size = await packed(await logo())
+  if (!job) tell('original', { parts: [['your file', size], ...players.engine!] })
+}, { once: true })
 patient.addEventListener('frame', (event) => { if (document.activeElement !== frame || playing) frame.value = `${(event as CustomEvent<number>).detail}` })
 toggle.onclick = () => play(!playing)
 frame.oninput = () => { const at = Number(frame.value); play(false); for (const side of seen()) side.seek(at) }

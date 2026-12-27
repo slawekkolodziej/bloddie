@@ -21,9 +21,9 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
     </div>
     <div class="preview">
       <div class="versions" role="group" aria-label="Version">
-        <button type="button" id="original" aria-pressed="true">original <small></small></button>
-        <button type="button" id="optimized" aria-pressed="false" disabled>optimized <small></small></button>
-        <button type="button" id="compare" aria-pressed="false" disabled>compare</button>
+        <button type="button" id="original" aria-pressed="true">original <small>–</small></button>
+        <button type="button" id="optimized" aria-pressed="false" disabled>optimized <small>–</small></button>
+        <button type="button" id="compare" aria-pressed="false" disabled>compare <small>both</small></button>
       </div>
       <div class="bed" id="bed"><Bloddie src={mark} render="engine" id="patient" autoplay loop role="img" aria-label="Your animation" width={700} height={420} />
         <div id="split" role="slider" tabindex="0" aria-label="Where the original ends and the optimized version begins" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden></div>

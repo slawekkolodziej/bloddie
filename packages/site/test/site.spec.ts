@@ -230,6 +230,10 @@ test.describe('the page for own files', () => {
     await page.goto('/try.html')
     const compare = page.locator('#compare'), line = page.locator('#split')
     await expect(page.locator('#info')).toHaveText(/700/)
+    // The size of the logo is there without the builder, and the three names are on one line.
+    await expect(page.locator('#original small')).toHaveText(/KB/)
+    const tops = await page.locator('.versions small').evaluateAll((all) => all.map((it) => it.getBoundingClientRect().top))
+    expect(new Set(tops).size).toBe(1)
     await compare.click()
     await expect(compare).toHaveAttribute('aria-busy', 'true')
     await expect(line).toBeVisible({ timeout: 20000 })
