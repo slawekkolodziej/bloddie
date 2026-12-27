@@ -10,7 +10,7 @@ features="--mvp-features --enable-simd --enable-bulk-memory --enable-bulk-memory
   --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals"
 # Entries of modules have to stay functions. Nothing lives below address 1024, so offsets may fold into
 # loads and stores. Similar functions next to each other compress better.
-entries=$(awk '/^[a-z]/ && $1 != "core" { for (i = 3; i <= NF; i++) print "--no-inline=*" $i "$*" }' $rules)
+entries=$(awk '/^[a-z]/ { for (i = 3; i <= NF; i++) print "--no-inline=*" $i "$*" }' $rules)
 set -f
 wasm-opt $features $entries --no-inline=*expr_expr* -O3 --converge --low-memory-unused --reorder-functions-by-name --reorder-locals \
   -g "$raw" -o "$tmp/whole.wasm"

@@ -145,6 +145,7 @@ priv fn solid_8(px: [u8], i: u64) -> bool {
     ((std.simd.u32x4.load(px, i) & std.simd.u32x4.load(px, i + 16)) >= std.simd.u32x4.splat(0xFF00_0000u32)).all()
 }
 
+@inline(never)
 @overflow(wrap)
 priv fn over_row(mut dst: [u8], src: [u8]) {
     let n = std.num.min(dst.len, src.len)
@@ -163,10 +164,16 @@ priv fn over_row(mut dst: [u8], src: [u8]) {
             i += 32
         }
     }
-    if i < dst.len {
-        let d = last_8(dst, i)
-        over_row(mut d, last_8(src, i))
-        put_last(mut dst, i, d)
+    if n >= 4 {
+        let end = n - 4
+        while i <= end {
+            let s = std.bytes.load_u32_le(src, i)
+            if s != 0 {
+                let d = if s >> 24u32 == 255 { s } else { s + mul_px(std.bytes.load_u32_le(dst, i), 255 - (s >> 24u32)) }
+                std.bytes.store_u32_le_slice(mut dst, i, d)
+            }
+            i += 4
+        }
     }
 }
 
