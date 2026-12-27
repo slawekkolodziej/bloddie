@@ -166,6 +166,8 @@ const wake = node(near, { x: 40, y: 12, sx: 0 })
 shape(wake, 'M4 0H34M14 10H46', { stroke: BONE, width: 3 })
 
 // The swimmer
+/** How far it sits in the ring: the front of that hides its feet, or it would sit on a plate. */
+const SUNK = 22
 const swimmer = node(undefined, { x: MID, y: 204 })
 const raft = node(swimmer), hands = node(raft, { y: 14, sy: 0 })
 for (const x of [-35, 35]) oval(hands, [9, 11], { fill: RED }, [x, 0])
@@ -173,12 +175,12 @@ const ring = node(raft, { y: 10 })
 shape(ring, STRIPES, { stroke: RED, width: 11, cap: 0 })
 shape(ring, RING, { fill: BONE })
 // Everything of the drop is around its feet.
-const drop = node(swimmer, { y: 12, sx: 0.92, sy: 0.92 }), squash = node(drop), breath = node(squash)
+const drop = node(swimmer, { y: 12 + SUNK, sx: 0.92, sy: 0.92 }), squash = node(drop), breath = node(squash)
 const bones: Thing[] = []
 for (const y of [0, -50, -50]) bones.push(add('Bone', bones.at(-1) ?? breath, { y }))
 
 // What it looks with: a place in its head that the pointer pulls at, but never far.
-const socket = node(undefined, { x: MID, y: 166 })
+const socket = node(undefined, { x: MID, y: 166 + SUNK })
 const gaze = node(socket), looks = add('Moved', gaze, { target: aim, strength: 0 }), fears = add('Moved', gaze, { target: facing, strength: 0 }), stares = add('Moved', gaze, { target: flyer, strength: 0 })
 add('Near', gaze, { target: socket, far: 5.6 })
 const turned = node(socket), turns = add('Moved', turned, { target: felt, strength: 0 })
@@ -234,7 +236,7 @@ const supple = 'M7 -101C10 -88.5 20.75 -74 30.5 -57.6C41 -40 50 -21.5 50 0C50 27
 shape(breath, standing(hatch(DROP, { light: [-17, -13] })), { stroke: DARK, width: 3 }, skin)
 shape(breath, standing(supple), { fill: RED }, skin)
 const hole = node(raft, { y: 10 })
-oval(hole, [61, 15], { fill: DIM }, [0, -4])
+oval(hole, [61, 15], { fill: DARK }, [0, -4])
 oval(hole, [78, 25], { fill: BONE })
 
 shape(back, wave(240, 26, 214), { fill: DARK })
