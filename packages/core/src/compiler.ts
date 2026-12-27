@@ -14,5 +14,8 @@ declare global {
 
 let precompile: WebAssembly.Module | undefined
 export const compiler = () => (precompile ??= new WebAssembly.Module(readFileSync(join(here, '../dist/precompile.wasm'))))
+export const rivBytes = () => readFileSync(join(here, '../dist/rive-compile.wasm'))
+let riv: WebAssembly.Module | undefined
+export const rivCompiler = () => (riv ??= new WebAssembly.Module(rivBytes()))
 
 export const convertHere = (source: Uint8Array, options: ConvertOptions = {}, module = compiler()) => convert(source, { read: readFileSync, ...options }, module)

@@ -1,12 +1,12 @@
 /** What a .riv file can become: a picture, elements that CSS moves, a file for packages/tiny, or a program for packages/rive. The counterpart of `convertHere`, which knows Lottie files. */
 import { createHash } from 'node:crypto'
-import { closed, type ConvertOptions, type Converted, type Film } from './convert.ts'
+import { closed, instance, type ConvertOptions, type Converted, type Film } from './convert.ts'
 
 /** Those of blood/rive_compile. */
 interface Exports {
   memory: WebAssembly.Memory
   blood_alloc(len: number, align: number): number
-  rc_open(ptr: number, len: number): bigint
+  rc_open(ptr: number, len: number, board: number, boardLen: number): bigint
   rc_problem(h: bigint): number
   rc_choose(h: bigint, how: number, name: number, nameLen: number): number
   rc_info(h: bigint, out: number, n: number): number
@@ -38,15 +38,15 @@ function filmIn(all: Uint8Array, more: object, source?: Uint8Array): Film {
   return { data, facts: Object.fromEntries(facts.filter(([name]) => name[0] !== '@').map(([name, it]) => [name, Number(it)])) }
 }
 
-export function convertRiv(source: Uint8Array, { still: moment, elements: segment, film: wanted, machine }: ConvertOptions, module: WebAssembly.Module): Converted {
-  const x = new WebAssembly.Instance(module).exports as unknown as Exports
+export function convertRiv(source: Uint8Array, { still: moment, elements: segment, film: wanted, machine, artboard = '', most, format }: ConvertOptions, module: WebAssembly.Module): Converted {
+  const x = instance(module, most) as unknown as Exports
   const put = (data: Uint8Array): [ptr: number, len: number] => {
     const ptr = x.blood_alloc(data.length || 1, 16) >>> 0
     if (!ptr) throw new Error('out of memory')
     new Uint8Array(x.memory.buffer).set(data, ptr)
     return [ptr, data.length]
   }
-  const h = x.rc_open(...put(source))
+  const h = x.rc_open(...put(source), ...put(Buffer.from(artboard)))
   const output = () => {
     const [ptr, length] = put(new Uint8Array(x.rc_out(h, 0, 0)))
     x.rc_out(h, ptr, length)
@@ -54,8 +54,9 @@ export function convertRiv(source: Uint8Array, { still: moment, elements: segmen
   }
   const text = () => new TextDecoder().decode(output())
   const problem = x.rc_problem(h)
+  if (problem === -3) throw new Error(`it has no artboard "${artboard}"`)
   if (problem) throw new Error(problems[problem] ?? 'it is damaged')
-  const chosen = x.rc_choose(h, machine === false ? 2 : machine ? 1 : 0, ...put(new TextEncoder().encode(machine || '')))
+  const chosen = x.rc_choose(h, machine === false ? 2 : machine ? 1 : 0, ...put(Buffer.from(machine || '')))
   if (chosen < 0) throw new Error(text())
   const acts = chosen === 1
   const [room] = put(new Uint8Array(32))
@@ -82,7 +83,7 @@ export function convertRiv(source: Uint8Array, { still: moment, elements: segmen
   }
   if (segment) {
     const [from, to] = segment.length ? [Math.max(segment[0]!, firstFrame), Math.min(segment[1]!, lastFrame)] : [firstFrame, lastFrame]
-    const name = `b${createHash('sha256').update(source).update(`${from} ${to}`).digest('hex').slice(0, 6)}_`
+    const name = `b${createHash('sha256').update(source).update(`${from} ${to} ${artboard}`).digest('hex').slice(0, 6)}_`
     const length = x.rc_sheets(h, ...put(new TextEncoder().encode(name)), from, to)
     const page = text()
     if (length < 0) it.elementsProblem = page
@@ -95,12 +96,13 @@ export function convertRiv(source: Uint8Array, { still: moment, elements: segmen
   if (wanted) {
     // As the file has it, where nobody says anything else. What a machine plays goes by itself.
     const settings = { ...((!loops || speed < 0 || bounce) && { settings: { autoplay: false, loop: !loops, speed: 1, direction: speed < 0 ? -1 : 1, bounce } }) }
+    const more = { ...(format && { format }), ...(!acts && settings) }
     if (!acts) {
       if (x.rc_film(h) < 0) it.filmProblem = text()
-      else it.film = filmIn(output(), settings)
+      else it.film = filmIn(output(), more)
     } else it.filmProblem = 'a state machine controls it'
     if (x.rc_program(h) < 0) it.riv!.problem = text()
-    else it.riv!.program = filmIn(output(), acts ? {} : settings, source)
+    else it.riv!.program = filmIn(output(), more, source)
   }
   return it
 }

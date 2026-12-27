@@ -2,7 +2,8 @@
 import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
-import { compiler, here } from './compiler.ts'
+import { compiler, here, rivCompiler } from './compiler.ts'
+import { isRiv } from './attributes.ts'
 import type { Converted, ConvertOptions, Step } from './convert.ts'
 
 /** The slowest file of the corpus takes half of that. A slow machine gets some room, and an endless loop an end. */
@@ -26,8 +27,9 @@ function start() {
   return worker
 }
 
-/** As `convertHere`, but it also fails after a minute, or if it takes more memory than there is. `riv`: the compiler for .riv files, if it is one. */
-export async function convert(source: Uint8Array, { load, paint, ...options }: ConvertOptions = {}, most = MOST_MS, riv?: WebAssembly.Module): Promise<Converted> {
+/** As `convertHere`, but it also fails after a minute, or if it takes more memory than there is. */
+export async function convert(source: Uint8Array, { load, paint, ...options }: ConvertOptions = {}, most = MOST_MS): Promise<Converted> {
+  const riv = isRiv(source) && rivCompiler()
   if (busy >= MOST_THREADS) await new Promise<void>((go) => waiting.push(go))
   else busy++
   const worker = idle.pop() ?? start()

@@ -4,15 +4,17 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import sharp from 'sharp'
 import { rivPlayer, rivPlays } from '../src/compiled.ts'
+import { instance } from '../src/convert.ts'
 
 const dist = new URL('../dist/', import.meta.url)
 const modules = new Map<string, WebAssembly.Module>()
 function open(name: string) {
   if (!modules.has(name)) modules.set(name, new WebAssembly.Module(readFileSync(new URL(name + '.wasm', dist))))
-  return new WebAssembly.Instance(modules.get(name)!).exports as unknown as {
+  const module = modules.get(name)!
+  return (name === 'rive-compile' ? instance(module) : new WebAssembly.Instance(module).exports) as unknown as {
     memory: WebAssembly.Memory
     blood_alloc(n: number, align: number): number
-    rc_open(p: number, n: number): bigint
+    rc_open(p: number, n: number, board: number, length: number): bigint
     rc_choose(h: bigint, mode: number, p: number, n: number): number
     rc_program(h: bigint): number
     rc_out(h: bigint, p: number, n: number): number
@@ -52,7 +54,7 @@ for (const line of readFileSync('scripts/rive-corpus.tsv', 'utf8').split('\n')) 
   if (split !== 'open' || !id) continue
   const source = readFileSync(`${process.argv[2]}/${id.slice(0, 2)}/${id}/file.riv`)
   const x = open('rive-compile')
-  const h = x.rc_open(put(x, source), source.length), mode = x.rc_choose(h, 0, 0, 0)
+  const h = x.rc_open(put(x, source), source.length, 0, 0), mode = x.rc_choose(h, 0, 0, 0)
   if (mode < 0) continue
   const n = x.rc_program(h)
   if (n < 0) continue

@@ -1,4 +1,4 @@
-/** What only builds need of the disk: the compiler for .riv files, and images: where they are, threads that write them, and what became of them the last time. */
+/** What only builds need of the disk: where images are, threads that write them, and what became of them the last time. */
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -6,25 +6,18 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { brotliDecompressSync } from 'node:zlib'
-import { convert as convertApart } from './apart.ts'
-import { isRiv } from './attributes.ts'
+export { convert } from './apart.ts'
 import type { Images } from './choice.ts'
 import { compiler } from './compiler.ts'
-import type { ConvertOptions } from './convert.ts'
 import { shrinker as shrinkerWith } from './images.ts'
 import { pool } from './pool.ts'
 
-// Only the npm package compresses the two large build-only modules. Hash the
+// Only the npm package compresses the build-only AVIF module. Hash the
 // bytes on disk; decompress once when a build actually needs the module.
 declare const BLODDIE_PACKED: boolean
 const packed = typeof BLODDIE_PACKED !== 'undefined' && BLODDIE_PACKED
-const binary = (name: string) => `${name}.wasm${packed && (name === 'avif' || name === 'rive-compile') ? '.br' : ''}`
+const binary = (name: string) => `${name}.wasm${packed && name === 'avif' ? '.br' : ''}`
 const moduleOf = (name: string, data: Buffer) => new WebAssembly.Module(binary(name).endsWith('.br') ? brotliDecompressSync(data) : data)
-export const rivBytes = () => readFileSync(new URL(`../dist/${binary('rive-compile')}`, import.meta.url))
-let rivCompiler: WebAssembly.Module | undefined
-/** For Lottie and .riv files. */
-export const convert = (source: Uint8Array, options?: ConvertOptions) =>
-  convertApart(source, options, undefined, isRiv(source) ? (rivCompiler ??= moduleOf('rive-compile', rivBytes())) : undefined)
 
 const encoders = new URL('../dist/encode/', import.meta.url)
 

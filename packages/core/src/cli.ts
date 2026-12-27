@@ -4,7 +4,8 @@ import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { gzipSync } from 'node:zlib'
-import { ACTS } from './elements.ts'
+import { ACTS, type Attributes } from './elements.ts'
+import { isRiv } from './attributes.ts'
 import { node } from './node.ts'
 import { open } from './optimizer.ts'
 
@@ -16,9 +17,11 @@ const SECONDS = 60
 const HELP = `Usage: npx bloddie optimize <file, folder or URL> [options]
 
   -o, --output <path>   Where to write the result: a file, or a folder for several files
-  --format <format>     lottie    A smaller Lottie file for any player (default)
-                        compiled  A small binary file for the Bloddie player
+  --format <format>     lottie    A smaller Lottie file for any player (default for Lottie)
+                        compiled  A small binary file for the Bloddie player (default for .riv)
                         svg       The first frame as an image
+  --artboard <name>     Which .riv artboard to play
+  --state-machine <name> Which .riv machine to play, or false for the first animation
   -h, --help            Show this help
 
 Examples:
@@ -27,7 +30,7 @@ Examples:
 `
 
 const isUrl = (path: string) => /^https?:\/\//.test(path)
-const isAnimation = (path: string) => /\.(json|lottie)$/i.test(path) && !/\.min\.\w+$/.test(path)
+const isAnimation = (path: string) => /\.(json|lottie|riv)$/i.test(path) && !/\.min\.\w+$/.test(path)
 /** What it takes over the network, as nearly every server packs JSON. */
 const sizeOf = (data: Uint8Array) => Math.min(data.length, gzipSync(data, { level: 9 }).length)
 const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
@@ -63,31 +66,34 @@ interface Row {
 }
 
 /** One file in another format, with what is missing in it. */
-async function make(source: Buffer, format: Format, load: (path: string) => Promise<Buffer>) {
-  const file = await open(node, source, Date.now() + SECONDS * 1000, load)
+async function make(source: Buffer, format: Format, load: (path: string) => Promise<Buffer>, attributes: Attributes) {
+  const file = await open(node, source, Date.now() + SECONDS * 1000, load, attributes)
+  if (format === 'lottie' && file.about.riv) throw new Error('Use --format compiled or svg for .riv files')
   if (format === 'lottie') return { data: await file.lottie(true), extension: file.extension, problem: file.problems.join('; ') }
   if (format === 'compiled') {
     const made = await file.compiled()
     if (!made.data || made.acts) throw new Error(`not compiled: ${made.data ? ACTS : made.problem}`)
-    return { data: made.data, extension: '.bin', problem: file.problems.join('; ') }
+    return { data: made.data, extension: made.extension, problem: file.problems.join('; ') }
   }
   const { still, report } = await file.prepare('still', { loop: '' }, { inline: 0, most: Infinity })
-  if (!still) throw new Error(/no picture: (.*)/.exec(report)?.[1] ?? 'the first frame cannot be drawn')
+  if (!still) throw new Error(/no still: (.*)/.exec(report)?.[1] ?? 'the first frame cannot be drawn')
   return { data: Buffer.from(still.svg), extension: '.svg', problem: '' }
 }
 
-async function one({ path, name }: { path: string; name: string }, format: Format, output: string | undefined, several: boolean): Promise<Row> {
+async function one({ path, name }: { path: string; name: string }, format: Format | undefined, output: string | undefined, several: boolean, attributes: Attributes): Promise<Row> {
   let before: number | undefined
   try {
     const source = await read(path)
     before = sizeOf(source)
     const load = (file: string) => read(isUrl(path) ? new URL(file, path).href : join(dirname(path), file))
-    const { data, extension, problem } = await make(source, format, load)
+    format ??= isRiv(source) ? 'compiled' : 'lottie'
+    const { data, extension, problem } = await make(source, format, load, attributes)
     const same = Buffer.compare(data, source) === 0
     const bare = (file: string) => file.slice(0, file.length - extname(file).length)
     // A new file next to the old one, unless somebody says where. A folder keeps its structure.
     const next = join(isUrl(path) ? '.' : dirname(path), `${bare(basename(name))}${format === 'lottie' ? '.min' : ''}${extension}`)
     const to = output === undefined ? next : several ? join(output, bare(name) + extension) : output
+    if (extension.endsWith('.bin') && extension !== '.bin' && !to.endsWith(extension)) throw new Error(`The player needs a file name ending in ${extension}`)
     if (resolve(to) === resolve(path)) throw new Error('the result would replace the original. Choose another path with -o')
     if (same && output === undefined) return { name, before, after: before, note: 'no images to make smaller. Try --format compiled' }
     await mkdir(dirname(to), { recursive: true })
@@ -113,22 +119,22 @@ function table(rows: Row[]) {
 async function main() {
   let parsed
   try {
-    parsed = parseArgs({ allowPositionals: true, options: { output: { type: 'string', short: 'o' }, format: { type: 'string', default: 'lottie' }, help: { type: 'boolean', short: 'h' } } })
+    parsed = parseArgs({ allowPositionals: true, options: { output: { type: 'string', short: 'o' }, format: { type: 'string' }, artboard: { type: 'string' }, 'state-machine': { type: 'string' }, help: { type: 'boolean', short: 'h' } } })
   } catch (error) {
     stop((error as Error).message)
   }
-  const { values: { output, format, help }, positionals: [command, ...paths] } = parsed
+  const { values: { output, format, help, ...attributes }, positionals: [command, ...paths] } = parsed
   if (help || !command) return void console.log(HELP)
   if (command !== 'optimize') stop(`Unknown command "${command}".`)
   if (!paths.length) stop('Which file should be optimized?')
-  if (!FORMATS.includes(format as Format)) stop(`"${format}" is not a format. Use one of: ${FORMATS.join(', ')}.`)
+  if (format !== undefined && !FORMATS.includes(format as Format)) stop(`"${format}" is not a format. Use one of: ${FORMATS.join(', ')}.`)
   const files = (await Promise.all(paths.map(list))).flat()
-  if (!files.length) stop('There are no .json or .lottie files.')
+  if (!files.length) stop('There are no .json, .lottie or .riv files.')
   const folder = output !== undefined && (files.length > 1 || paths.some((path) => !isUrl(path) && !isAnimation(path)) || /[\\/]$/.test(output) || (await stat(output).then((it) => it.isDirectory(), () => false)))
   const rows: Row[] = []
   let next = 0
   await Promise.all(Array.from({ length: 4 }, async () => {
-    for (let at; (at = next++) < files.length; ) rows[at] = await one(files[at]!, format as Format, output, folder)
+    for (let at; (at = next++) < files.length; ) rows[at] = await one(files[at]!, format as Format | undefined, output, folder, attributes)
   }))
   console.log(`${table(rows)}\n\nSizes are after gzip, as most servers send them.`)
   if (rows.some(({ failed }) => failed)) process.exitCode = 1

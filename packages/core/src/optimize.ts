@@ -8,7 +8,7 @@ const make = optimizer(node)
 /** What is being made of a URL right now, by who keeps it and by everything else that was asked. */
 const running = new Map<unknown, Map<string, ReturnType<Optimize>>>()
 
-/** Makes a small file of a Lottie animation, with its first picture, and says what plays it. Fails if it is no animation, or cannot be loaded or kept. */
+/** Optimizes a Lottie or .riv file, with its first picture, and says what plays it. Fails if it is no animation, or cannot be loaded or kept. */
 export const optimize: Optimize = (source, options = {}) => {
   const { put, load, ...rest } = options
   if (!(typeof source === 'string' || source instanceof URL) || load) return make(source, options)

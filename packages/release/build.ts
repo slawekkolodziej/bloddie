@@ -41,10 +41,7 @@ declare(root, dist, { vite: 'vite/src/index', rspack: 'rspack/src/index', esbuil
 const files = readdirSync(dist, { recursive: true, encoding: 'utf8' }).map((name) => basename(name))
 for (const name of ['precompile.wasm', 'rive-compile.wasm', 'acts.js', 'encoder.js', 'page.js', 'still.css', 'worker.js']) if (!files.includes(name)) throw new Error(`${name} is missing: run pnpm build:plugins`)
 
-// Both are only opened by Node (core/src/disk.ts). Keep the browser and
-// workerd modules as ordinary wasm files.
-for (const name of ['rive-compile', 'encode/avif']) {
-  const path = `${dist}${name}.wasm`
-  writeFileSync(`${path}.br`, brotliCompressSync(readFileSync(path)))
-  rmSync(path)
-}
+// Only Node opens AVIF. Workers need both compilers as ordinary wasm modules.
+const avif = `${dist}encode/avif.wasm`
+writeFileSync(`${avif}.br`, brotliCompressSync(readFileSync(avif)))
+rmSync(avif)

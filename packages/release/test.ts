@@ -232,7 +232,7 @@ const { convertV4MiniflareOptions, Miniflare, Response } = await import(createRe
 const worker = new Miniflare(convertV4MiniflareOptions({
   modulesRoot: 'out', modules: ['lottie.js', ...readdirSync('out').filter((name) => name.endsWith('.wasm'))].map((name) => ({ type: name.endsWith('.js') ? 'ESModule' : 'CompiledWasm', path: 'out/' + name })),
   compatibilityDate: '2026-12-01', host: '127.0.0.1', port: 0,
-  outboundService: ({ url }) => (url === 'https://cdn.jsdelivr.net/hero.json' ? new Response(readFileSync('hero.json')) : new Response('no', { status: 404 })),
+  outboundService: ({ url }) => (['https://cdn.jsdelivr.net/hero.json', 'https://cdn.jsdelivr.net/door.riv'].includes(url) ? new Response(readFileSync(url.split('/').pop())) : new Response('no', { status: 404 })),
 }))
 // It would go on without this one.
 process.on('SIGTERM', () => worker.dispose().then(() => process.exit()))
@@ -243,6 +243,8 @@ const NODE = `import { readFileSync } from 'node:fs'
 import { optimize } from 'bloddie/optimize'
 const hero = await optimize(readFileSync('hero.json'))
 if (hero.player !== 'compiled' || hero.problem) throw new Error(hero.problem)
+const door = await optimize(readFileSync('door.riv'), { attributes: { artboard: 'Board', 'state-machine': 'Door' } })
+if (door.player !== 'program' || !door.still) throw new Error(JSON.stringify(door))
 `
 
 function run(cwd: string, command: string, args: string[]) {
@@ -289,7 +291,7 @@ async function look(browser: Browser, url: string, shows: Record<string, string>
           await new Promise((done) => setTimeout(done, 100))
           if (it.hasAttribute('data-css')) return [it.id, it.getAnimations({ subtree: true }).some((each) => Number(each.currentTime) > 0) ? 'css' : 'still']
           if (!it.player?.info) return [it.id, 'nothing']
-          if (/\.rivb?(\?|$)|^data:application\/x-rivb/.test(it.getAttribute('src')!)) {
+          if (/\.rivb?(\?|$)|^data:application\/x-rivb|\.acts-[\w-]+\.bin$/.test(it.getAttribute('src')!)) {
             const opens = new Promise((done) => (it.addEventListener('stateMachineCustomEvent', () => done('riv'), { once: true }), setTimeout(done, 2000, 'does not open')))
             for (const open of [false, true]) {
               it.player.stateMachineSetInput('open', open)
@@ -397,21 +399,27 @@ try {
       const at = join(sites, 'optimize')
       cpSync(join(root, '../../examples/endpoint'), at, { recursive: true })
       copyFileSync(join(root, '../vite/example/hero.json'), join(at, 'hero.json'))
+      writeFileSync(join(at, 'door.riv'), door())
       install(at, 'npm', ['wrangler@4.177.0'], packed)
       write(at, { 'node.mjs': NODE, 'workerd.mjs': WORKERD })
       run(at, 'node', ['node.mjs'])
       const said = run(at, 'npx', ['bloddie', 'optimize', 'hero.json', '--format', 'compiled'])
       if (!/hero\.json .*\d% +hero\.bin/.test(said) || !existsSync(join(at, 'hero.bin'))) throw new Error(said)
+      run(at, 'npx', ['bloddie', 'optimize', 'door.riv'])
+      if (!existsSync(join(at, 'door.acts-shapes-core.bin'))) throw new Error('No program for door.riv')
       run(at, 'npx', ['wrangler', 'deploy', '--dry-run', '--outdir', 'out'])
       // The player comes from another host than the page, as in the example.
       const cdn = await serve(join(root, 'dist/package'), (_, response) => (response.setHeader('access-control-allow-origin', '*'), false))
       await develop(at, 'npm', ['node', 'workerd.mjs'], async (worker) => {
-        const answer = await fetch(`${worker}api/lottie?file=https://cdn.jsdelivr.net/hero.json`)
-        const html = readFileSync(join(at, 'public/index.html'), 'utf8').replaceAll('https://cdn.jsdelivr.net/npm/bloddie/', cdn.url).replace('autoplay: true', "id: 'hero', autoplay: true")
-        // `serve` only knows files, and takes this one for /api/lottie.
-        write(at, { 'site/index.html': html, 'site/api/lottie.html': await answer.text() })
-        const { url, close } = await serve(join(at, 'site'))
-        await look(browser, url, { hero: 'css' }).finally(close)
+        for (const [file, kind] of [['hero.json', 'css'], ['door.riv', 'riv']] as const) {
+          const answer = await fetch(`${worker}api/lottie?file=https://cdn.jsdelivr.net/${file}`)
+          if (!answer.ok) throw new Error(await answer.text())
+          const html = readFileSync(join(at, 'public/index.html'), 'utf8').replaceAll('https://cdn.jsdelivr.net/npm/bloddie/', cdn.url).replace('autoplay: true', "id: 'hero', autoplay: true")
+          // `serve` only knows files, and takes this one for /api/lottie.
+          write(at, { 'site/index.html': html, 'site/api/lottie.html': await answer.text() })
+          const { url, close } = await serve(join(at, 'site'))
+          await look(browser, url, { hero: kind }).finally(close)
+        }
       }).finally(cdn.close)
     })
   // Servers that make their pages with optimize().
@@ -424,10 +432,14 @@ try {
     await step(`examples/${name}`, async () => {
       const at = join(sites, `example-${name.replace(', ', '-')}`)
       cpSync(join(root, `../../examples/${name.split(',')[0]}`), at, { recursive: true })
+      const page = join(at, name === 'astro' ? 'src/pages/index.astro' : 'app/page.jsx')
+      writeFileSync(page, readFileSync(page, 'utf8')
+        .replace('const hero =', `const door = await optimize(Buffer.from('${door().toString('base64')}', 'base64'))\n  const hero =`)
+        .replace('<h1>Hello</h1>', '<Bloddie id="door" src={door} autoplay />'))
       install(at, 'npm', [...packages], packed)
       run(at, 'npx', [...build])
       env.PORT = '0'
-      await develop(at, 'npm', [...start], (url) => look(browser, url, { hero: 'compiled' })).finally(() => delete env.PORT)
+      await develop(at, 'npm', [...start], (url) => look(browser, url, { hero: 'compiled', door: 'riv' })).finally(() => delete env.PORT)
     })
   }
   for (const [name, project] of Object.entries(projects)) {

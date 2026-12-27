@@ -48,12 +48,14 @@ priv fn with_job(h: u64, f: (mut Job) -> i32) -> i32 {
     }
 }
 
-pub fn open(data: [u8]) -> u64 {
-    let (file, problem) = match (move try rive.read(data)) {
-        .Ok(f) => (move f, 0i32)
+pub fn open(data: [u8], board: [u8]) -> u64 {
+    let (file, problem) = match (move try rive.read_board(data, board)) {
+        .Ok((f, selected)) => {
+            if selected.to_u64() < f.boards.len() { f.unfold(selected) }
+            (move f, if selected == NONE { UNFIT } else { 0i32 })
+        }
         .Err(e) => (rive.File.empty(), match e { .NotRive => NOT_RIVE, .Newer => NEWER, .Damaged => DAMAGED, .Limits => TOO_BIG })
     }
-    if !file.boards.is_empty() { file.unfold(0) }
     match move std.hot.try_box_new_shared_with_key<Job>(Job { file, data: data.to_vec(), problem, part: .None, out: [] }, JOB) { .Ok(h) => h, .Err(_) => 0 }
 }
 
@@ -86,10 +88,10 @@ pub fn choose(h: u64, how: u32, machine: [u8]) -> i32 {
 }
 
 pub fn part_of(f: rive.File, how: u32, machine: [u8]) -> Part fails { Unfit } {
-    if f.boards.is_empty() { fail Unfit { reason: "it has no artboard" } }
-    let b = f.boards[0]
+    if f.whole.to_u64() >= f.boards.len() { fail Unfit { reason: "it has no artboard" } }
+    let b = f.boards[f.whole]
     let m = NONE
-    if how == 0 { m = f.first_machine(0) }
+    if how == 0 { m = f.first_machine(f.whole) }
     if how == 1 {
         for i in b.machines.at..b.machines.at + b.machines.len {
             let n = f.machines[i].name
@@ -104,13 +106,13 @@ pub fn part_of(f: rive.File, how: u32, machine: [u8]) -> Part fails { Unfit } {
     if m == NONE {
         if TRANSLATOR && how == 2 {
             // A preview can show a still artboard. Give it a one-frame clock.
-            let p = try { rive.translate(f, 0, [], false)? } catch { rive.Unfit { reason } => fail Unfit { reason } }
+            let p = try { rive.translate(f, f.whole, [], false)? } catch { rive.Unfit { reason } => fail Unfit { reason } }
             p.clips.push(prog.Clip { fps: 60.0, start: 0.0, end: 1.0, speed: 1.0, loops: .Once, steps: false, channels: prog.Span { at: 0, len: 0 } })
             return Part { program: move p, table: states.Table.new(), anim: .Some(NONE) }
         }
         fail Unfit { reason: "it has no animation" }
     }
-    let (p, t) = try { rive.make(f, 0, [], m, false)? } catch { rive.Unfit { reason } => {
+    let (p, t) = try { rive.make(f, f.whole, [], m, false)? } catch { rive.Unfit { reason } => {
         // Without its machine it can still have something else that nobody can play.
         if m != b.plain && translates(f) {
             if TRANSLATOR && how == 0 { fail Unfit { reason: "$reason, so only its first animation plays" } }
@@ -124,8 +126,8 @@ pub fn part_of(f: rive.File, how: u32, machine: [u8]) -> Part fails { Unfit } {
 priv const OTHERWISE: str = ". Add state-machine=\"false\" to play only the first animation"
 
 priv fn translates(f: rive.File) -> bool {
-    let b = f.boards[0]
-    if b.plain != NONE { return (move try rive.make(f, 0, [], b.plain, false)) is .Ok(_) }
+    let b = f.boards[f.whole]
+    if b.plain != NONE { return (move try rive.make(f, f.whole, [], b.plain, false)) is .Ok(_) }
     let first = b.anims
     if first.len == 0 { return false }
     let it = move try translated(f, first.at, false)
@@ -133,7 +135,7 @@ priv fn translates(f: rive.File) -> bool {
 }
 
 /// `keep`: see [[prog.Builder.new]].
-priv fn translated(f: rive.File, anim: u32, keep: bool) -> prog.Program fails { Unfit } { try { rive.translate(f, 0, [anim], keep)? } catch { rive.Unfit { reason } => fail Unfit { reason } } }
+priv fn translated(f: rive.File, anim: u32, keep: bool) -> prog.Program fails { Unfit } { try { rive.translate(f, f.whole, [anim], keep)? } catch { rive.Unfit { reason } => fail Unfit { reason } } }
 
 /// The program of a machine as it is before anything happens.
 pub fn begun(part: Part) -> prog.Program {

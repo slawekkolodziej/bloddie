@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname } from 'node:path'
-import { door } from '../../rive/test/make.ts'
+import { door, glow, GREEN, RED, slide } from '../../rive/test/make.ts'
 import { FORMAT } from '../../tiny/format.ts'
 import { markup } from '../src/markup.ts'
 import { optimize, type OptimizeOptions } from '../src/optimize.ts'
@@ -16,6 +16,8 @@ const file = (color: number[], more: object[] = [], assets: object[] = []) => JS
 const lacking = [[{ ty: 2, ip: 0, op: 120, st: 0, refId: 'gone', ks: {} }], [{ id: 'gone', w: 9, h: 9, u: '', p: 'gone.png' }]] as const
 const files: Record<string, string | Uint8Array> = { 'door.riv': door(), 'red.json': file([1, 0, 0]), 'blue.json': file([0, 0, 1], ...(lacking as unknown as [object[], object[]])) }
 const how = { autoplay: true, loop: true }
+files['slide.riv'] = slide()
+files['glow.riv'] = glow()
 const get = (name: string, options?: OptimizeOptions) => optimize(Buffer.from(files[name]!), options)
 /** The same in a page. */
 const tag = async (id: string, name: string, attributes = {}, options?: OptimizeOptions) => markup(await get(name, options), { id, ...how, ...attributes })
@@ -68,6 +70,43 @@ const shows = (page: Page, id: string, what: string) => expect.poll(() => color(
 const moves = (page: Page, id: string) => page.locator(`#${id}`).evaluate((it: any) => new Promise((done) => { const seen = new Set(); it.player.on('frame', (frame: number) => seen.add(frame).size > 3 && done(true)) }))
 const SMALL = ['optimized.js', 'plugins/compiled/all-slots.wasm', 'plugins/compiled/raster-images-slots.js']
 const ENGINE = ['engine.wasm', 'optimized.js', 'worker.js']
+
+test('a .riv loop uses the same worker as a compiled Lottie animation', async ({ page }) => {
+  const { wrong, dist } = await open(page, await tag('a', 'slide.riv'))
+  await moves(page, 'a')
+  expect([wrong, dist()]).toEqual([[], SMALL])
+})
+
+test('a click opens the door with only its core player', async ({ page }) => {
+  const { wrong, dist } = await open(page, await tag('a', 'door.riv'))
+  await expect(page.locator('#a > img')).toHaveCSS('visibility', 'hidden')
+  await expect.poll(() => color(page, 'a')).toBe(RED.join())
+  await page.locator('#a').click()
+  await expect.poll(() => color(page, 'a')).toBe(GREEN.join())
+  expect([wrong, dist()]).toEqual([[], ['interact.js', 'optimized.js', 'plugins/riv/acts-shapes-core.wasm', 'plugins/riv/acts.js']])
+})
+
+test('a program below a Lottie loop waits until it comes near', async ({ page }) => {
+  const { wrong, dist } = await open(page, (await tag('a', 'red.json')) + '<div style="height:3000px"></div>' + (await tag('b', 'door.riv')))
+  await moves(page, 'a')
+  expect(dist()).toEqual(SMALL)
+  await page.locator('#b').scrollIntoViewIfNeeded()
+  await expect(page.locator('#b > img')).toHaveCSS('visibility', 'hidden')
+  await page.locator('#b').click()
+  await expect.poll(() => color(page, 'b')).toBe(GREEN.join())
+  expect(wrong).toEqual([])
+})
+
+test('programs with different builds each get their own player', async ({ page }) => {
+  const { wrong, dist } = await open(page, (await tag('a', 'door.riv')) + (await tag('b', 'glow.riv')))
+  for (const id of ['a', 'b']) {
+    await expect(page.locator(`#${id} > img`)).toHaveCSS('visibility', 'hidden')
+    await page.locator(`#${id}`).click()
+    await expect.poll(() => color(page, id)).toBe(GREEN.join())
+  }
+  expect(dist().filter((name) => name.endsWith('.wasm'))).toEqual(['plugins/riv/acts-all.wasm', 'plugins/riv/acts-shapes-core.wasm'])
+  expect(wrong).toEqual([])
+})
 
 test('a compiled animation plays without the engine', async ({ page }) => {
   const { wrong, dist } = await open(page, await tag('a', 'red.json'))

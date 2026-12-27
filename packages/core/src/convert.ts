@@ -65,6 +65,8 @@ export interface ConvertOptions {
   theme?: string
   /** For a .riv file: the state machine with this name instead of the one that it begins with, or none. */
   machine?: string | false
+  /** For a .riv file: use this artboard instead of the first. */
+  artboard?: string
   /** With `film`: also the animation itself with the letters that it takes from fonts. */
   letters?: boolean
 }
@@ -157,9 +159,13 @@ const MOST = 2048
 const PAGES = 16
 
 /** A compiler of its own, which leaves nothing behind when it traps, and whose memory is freed as a whole. */
-export function start(precompile: WebAssembly.Module, most = MOST) {
+export function instance(precompile: WebAssembly.Module, most = MOST) {
   const memory = new WebAssembly.Memory({ initial: 2 * PAGES, maximum: most * PAGES })
-  const x = new WebAssembly.Instance(precompile, { env: { memory } }).exports as unknown as Exports
+  return new WebAssembly.Instance(precompile, { env: { memory } }).exports
+}
+
+export function start(precompile: WebAssembly.Module, most = MOST) {
+  const x = instance(precompile, most) as unknown as Exports
   const put = (data: Uint8Array): [ptr: number, len: number] => {
     const ptr = x.blood_alloc(data.length || 1, 16) >>> 0
     if (!ptr) throw new Error('out of memory')

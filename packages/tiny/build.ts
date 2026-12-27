@@ -4,11 +4,13 @@
  */
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { basename, dirname, resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { build, type BuildOptions, type Plugin } from 'esbuild'
+import { CORE, SHAPES, SHEET } from '../rive/parts.ts'
+import { workerFor } from '../core/src/program.ts'
 import { BUILDS, workerOf } from './parts.ts'
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
@@ -56,26 +58,28 @@ if (!process.argv.includes('--js')) {
   await Promise.all(Object.entries(BUILDS).map(([name, parts]) => promisify(execFile)(here('../../scripts/build-tiny-wasm.sh'), [resolve(outdir, `${name}.wasm`), ...parts])))
 }
 
-/**
- * The player for what `optimize()` gives, into the package next to the engine, whose files it finds there. `compiled:` before a path is another copy of
- * that module and all that it imports, for compiled files: with the worker and the wasm for those, and without what only the engine has.
- */
-const COMPILED: [RegExp, string][] = [[/\bENGINE\b/g, 'false'], [/(['"`]\.\/|['"`])worker\.js/g, '$1plugins/compiled/raster-images-slots.js'], [/\.\/engine\.wasm/g, './plugins/compiled/all-slots.wasm']]
+/** One copy of the page code. Each kind of worker gets its own instance, with its own canvases and queue. */
+const external = ['./svg.js', './interact.js', './sound.js']
+const factory = await build({
+  ...common, write: false, external, define: { ENGINE: 'true', MAIN: 'false' },
+  stdin: { contents: "import { configure, stats, Player } from './index.ts'; api = { configure, stats, Player }", resolveDir: player },
+  plugins: [replace({ 'download.ts': 'optimized-download.ts' })],
+  banner: { js: 'export function create(stream){let api;' }, footer: { js: 'return api}' },
+})
+// Bundlers need each URL written out. Only the worker and wasm of a player that starts are fetched.
+const variants = ['acts', 'reel'].flatMap((kind) => [...Object.keys(SHAPES), SHEET, ...Object.keys(CORE).map((name) => name + '-core')].map((name) => kind + '-' + name))
+const assets = variants.map((name) => [name, workerFor(name), 'riv/' + name + '.wasm'])
+assets.push(['compiled', 'compiled/raster-images-slots.js', 'compiled/all-slots.wasm'])
+const urls = assets.map(([name, worker, wasm]) =>
+  `"${name}":()=>({workerUrl:new URL('./plugins/${worker}', import.meta.url),wasmUrl:new URL('./plugins/${wasm}', import.meta.url)})`)
 await build({
-  ...common, outdir: here('../player/dist'), entryPoints: { optimized: 'src/optimized-element.ts' }, external: ['./svg.js', './interact.js', './sound.js'],
+  ...common, outdir: here('../player/dist'), entryPoints: { optimized: 'src/optimized-element.ts' }, external,
   define: { ENGINE: 'true', MAIN: 'false', 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },
   plugins: [{
-    name: 'both',
+    name: 'players',
     setup({ onLoad, onResolve }) {
-      onResolve({ filter: /^compiled:/ }, ({ path, resolveDir }) => ({ path: resolve(resolveDir, path.slice(9)), namespace: 'compiled' }))
-      onResolve({ filter: /./, namespace: 'compiled' }, ({ path, resolveDir }) => {
-        // What the player only loads later is for the engine.
-        if (path.endsWith('.js')) return { path, external: true }
-        // tiny/src/download.ts imports the other one.
-        const at = resolve(resolveDir, path)
-        return { path: at === `${player}/download.ts` && resolveDir === player ? here('src/download.ts') : at, namespace: 'compiled' }
-      })
-      onLoad({ filter: /./, namespace: 'compiled' }, ({ path }) => ({ contents: COMPILED.reduce((code, [from, to]) => code.replace(from, to), readFileSync(path, 'utf8')), loader: 'ts', resolveDir: dirname(path) }))
+      onResolve({ filter: /^players$/ }, () => ({ path: 'players', namespace: 'players' }))
+      onLoad({ filter: /./, namespace: 'players' }, () => ({ contents: factory.outputFiles[0]!.text + 'export const files={' + urls.join() + '}', resolveDir: player }))
       onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: here('src/optimized.ts') }))
     },
   }],

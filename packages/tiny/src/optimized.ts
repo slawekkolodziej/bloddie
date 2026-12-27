@@ -1,9 +1,6 @@
-/**
- * The players for what `optimize()` gives: compiled files, and others for the engine. Each kind has the page's side of the player to itself, so a page only
- * downloads the workers and wasm of the kinds that it has. The code is there twice, which packs to next to nothing: see `COMPILED` in build.ts.
- */
-import { Player as Engine } from '../../player/src/index.ts'
-import { configure, Player as Small } from 'compiled:../../player/src/index.ts'
+/** Each kind shares one worker. build.ts supplies the factory and the URLs, including after bundling. */
+import { create, files } from 'players'
+import type { Player as Engine } from '../../player/src/index.ts'
 import type { PlayerOptions } from '../../player/src/types.ts'
 import type { BloddiePlayer } from '../../player/src/element.ts'
 import { canvasFor, type Kind } from '../../rive/src/canvases.ts'
@@ -11,18 +8,26 @@ import type { Element } from '../../rive/src/teach.ts'
 import { FORMAT, isCompiled } from '../format.ts'
 
 // Those of 'bloddie' are of another copy, which plays nothing here.
-export { configure, stats } from '../../player/src/index.ts'
-
-// The worker does not know where it is.
-configure({ wasmUrl: new URL('./plugins/compiled/all-slots.wasm', import.meta.url) })
+const live = create()
+export const { configure, stats } = live
 
 /** One for the engine that the page already has. */
-let engine: Kind = Engine
+let engine: Kind = live.Player
+const players = new Map<string, Kind>()
+
+function forBuild(build: string) {
+  if (!players.has(build)) {
+    const it = create(true)
+    it.configure(files[build]!())
+    players.set(build, it.Player)
+  }
+  return players.get(build)!
+}
 
 export const Player = function (canvas: HTMLCanvasElement, options: PlayerOptions) {
   const { src } = options
   const compiled = typeof src === 'string' && isCompiled(src)
-  const Kind = compiled ? Small : engine
+  const Kind = compiled ? forBuild(/\.((?:acts|reel)-[\w-]+)\.bin(?:[?#]|$)/.exec(src)?.[1] ?? 'compiled') : engine
   // A canvas cannot get out of the worker of a player.
   const player = new Kind(canvasFor(Kind, canvas, undefined), options) as Engine
   // Kept results can be older than the player, or newer. The first picture stays.

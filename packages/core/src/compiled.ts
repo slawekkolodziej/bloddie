@@ -8,11 +8,13 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
 import { buildFor, BUILDS, hasImages, hasSlots, partsOf, workerOf } from '../../tiny/parts.ts'
-import { CORE, SHAPES, SHEET } from '../../rive/parts.ts'
+import { canvasProblem, workerFor } from './program.ts'
+export { canvasProblem, rivPlayer, rivPlays } from './program.ts'
 import type { Colors, ConvertOptions, Film, Paint, Riv } from './convert.ts'
 import { isRiv } from './attributes.ts'
 import type { FontFile, FontUse } from './fonts.ts'
-import { convert, keep, rivBytes } from './disk.ts'
+import { convert, keep } from './disk.ts'
+import { rivBytes } from './compiler.ts'
 import { asksToCompile, isActed, type Attributes, type Backend, type Render } from './elements.ts'
 import { about, escaped, ownScripts, placeOf, slashes, type About, type Said } from './scripts.ts'
 
@@ -30,30 +32,9 @@ const dist = slashes(fileURLToPath(new URL('../dist/', import.meta.url)))
 export const runtime = (build: string) => ({ css: `${dist}compiled/css.js`, page: `${dist}compiled/page.js`, films: `${dist}compiled/films.js`, worker: `${dist}compiled/${workerOf(build)}.js`, wasm: `${dist}compiled/${build.replace(/^clock.*/, 'clock')}.wasm` })
 
 /** The same for programs of .riv files: `acts-` or `reel-`, for files with state machines or without, and what draws them. */
-export const rivRuntime = (build: string) => ({ page: `${dist}riv/page.js`, gate: `${dist}riv/gate.js`, worker: build.endsWith(SHEET) ? `${dist}riv/canvas.js` : `${dist}${/^acts/.test(build) ? 'riv/acts' : 'compiled/raster'}${SHAPES[build.split('-')[1]!]?.includes('IMAGES') ? '-images' : ''}.js`, wasm: `${dist}riv/${build}.wasm` })
+export const rivRuntime = (build: string) => ({ page: `${dist}riv/page.js`, gate: `${dist}riv/gate.js`, worker: dist + workerFor(build), wasm: `${dist}riv/${build}.wasm` })
 /** With everything, for development. */
 export const RIV_FULL = 'acts-full'
-
-/** One player for some programs. Canvas is for those that ask for it: which of the two is less work depends on the file and on its size in the page. */
-export function rivPlayer(all: Riv[], wanted: (string | undefined)[]) {
-  const facts = all.map(({ program }) => program!.facts)
-  const notes = facts.map((it, i) => (wanted[i] === 'canvas' ? sheetProblem(it) : undefined))
-  const parts = facts.flatMap(partsOf)
-  const drawn = wanted.every((it) => it === 'canvas') && !notes.some(Boolean)
-  const shape = drawn ? SHEET : Object.keys(SHAPES).find((name) => parts.every((part) => SHAPES[name]!.includes(part)))
-  const core = shape && CORE[shape] && facts.every((it) => it.core === 1)
-  return { build: `${all.some(({ acts }) => acts) ? 'acts' : 'reel'}-${shape}${core ? '-core' : ''}`, notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' && !drawn ? 'another animation needs the rasterizer' : undefined)) }
-}
-
-/** Why the browser does not draw a program. */
-const sheetProblem = (facts: Film['facts']) => (facts.image || facts.mesh ? 'it has images' : canvasProblem(facts))
-
-/** Whether such a player can take a program that it was not chosen for. */
-export function rivPlays(build: string, { acts, program }: Riv) {
-  if (build.endsWith('-core') && program!.facts.core !== 1) return false
-  const [kind, name] = build.split('-') as [string, string]
-  return (!acts || kind === 'acts') && (name === SHEET ? !sheetProblem(program!.facts) : partsOf(program!.facts).every((part) => SHAPES[name]!.includes(part)))
-}
 
 let version: string | undefined
 let rivVersion: string | undefined
@@ -332,23 +313,3 @@ export function together(films: Film[], wanted: Backend[]) {
 export const FULL = { raster: 'all-slots', canvas: 'clock-images-slots' }
 /** Whether a build can play a file. */
 export const plays = (build: string, { facts }: Film) => /^clock/.test(build) ? !canvasProblem(facts) && (!facts.slots || hasSlots(build)) && (!facts.image || hasImages(build)) : partsOf(facts).every((part) => BUILDS[build]!.includes(part))
-
-/**
- * Up to how much of each the browser's 2D canvas gets. By what differed in Chromium, Firefox or Safari, or took them too
- * long, over a corpus of 321 files: 75 have more. `area` and `layers` are for one frame, in canvases that get painted.
- */
-const CANVAS: Record<string, [number, string]> = {
-  blur: [0, 'it has a blur, which Safari cannot draw'],
-  cut: [0, 'it cuts shapes out of others, which Firefox draws differently'],
-  blend: [0, 'it has blend modes'],
-  soft: [0, 'it has soft edges'],
-  shadow: [0, 'it has shadows, which Safari draws differently'],
-  clip: [60, 'it has too many clips'],
-  layers: [12, 'it has too many layers with an opacity or a matte'],
-  area: [5, 'it paints a very large area'],
-  draw: [1500, 'it has too many shapes'],
-}
-
-/** Why the browser's canvas would show a file wrongly, or too slowly. */
-export const canvasProblem = (facts: Film['facts']): string | undefined =>
-  facts.slots && facts.image ? 'it has images, and slots that change' : Object.entries(CANVAS).find(([name, [most]]) => (facts[name] ?? 0) > most)?.[1][1]

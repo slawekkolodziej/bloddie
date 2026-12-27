@@ -38,3 +38,7 @@ export function momentOf(attributes: Attributes): Moment | undefined {
     backwards: direction === '-1' || direction === 'reverse',
   }
 }
+
+/** Which state machine of a .riv file attributes ask for: one with a name, or none. */
+export const machineOf = ({ 'state-machine': name }: Record<string, string | undefined>): { machine?: string | false } =>
+  name === 'false' ? { machine: false } : name && name !== 'true' ? { machine: name } : {}

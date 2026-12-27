@@ -30,7 +30,7 @@ export const guides: Record<string, Guide[]> = {
     { name: 'rive', path: 'packages/rive/README.md', text: rive, about: 'which `.riv` files play, and how' },
   ],
   'Files from a CMS or from users': [
-    { name: 'optimize', path: 'docs/optimize.md', text: optimize, about: 'optimize files on a server or on the command line, for example with Next.js' },
+    { name: 'optimize', path: 'docs/optimize.md', text: optimize, about: 'optimize Lottie and `.riv` files on a server or on the command line' },
   ],
   Optional: [
     { name: 'state-machines', path: 'docs/state-machines.md', text: machines, about: 'how state machines of `.lottie` files run' },

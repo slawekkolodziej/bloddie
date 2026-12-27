@@ -1,7 +1,8 @@
 /** What the scripts of a page may do to its animations, as far as that can be told from their code. */
 
 import { readFileSync } from 'node:fs'
-import { isRivFile, QUERY } from './attributes.ts'
+export { machineOf } from './attributes.ts'
+import { isRivFile, machineOf, QUERY } from './attributes.ts'
 import type { Colors } from './convert.ts'
 import { wantsSound, type Attributes, type Backend } from './elements.ts'
 
@@ -91,10 +92,6 @@ export function autoImport(id: string) {
 
 /** Whether an import is for the engine, and brings it: all that ask for nothing else, unless the build chooses for those that say nothing. */
 export const bringsEngine = (id: string) => QUERY.test(id) && !isRivFile(id.split('?')[0]!) && !compiledImport(id) && !/[?&]render=css\b/.test(id)
-
-/** Which state machine of a .riv file attributes ask for: one with a name, or none. */
-export const machineOf = ({ 'state-machine': name }: Record<string, string | undefined>): { machine?: string | false } =>
-  name === 'false' ? { machine: false } : name && name !== 'true' ? { machine: name } : {}
 
 /** Whether an import brings the player for .riv files, and what it wants of it. */
 export function rivImport(id: string): RivImport | undefined {

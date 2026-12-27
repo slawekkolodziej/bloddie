@@ -131,6 +131,12 @@ priv fn Reader.object(mut r: Reader, data: [u8]) fails { Error } {
 }
 
 pub fn read(data: [u8]) -> File fails { Error } {
+    let (file, _) = move read_board(data, [])?
+    file
+}
+
+/// Also finds the first artboard with this name. An empty name selects the first board. NONE means the name was missing.
+pub fn read_board(data: [u8], board: [u8]) -> (File, u32) fails { Error } {
     if data.len < 8 || data[0] != 'R' || data[1] != 'I' || data[2] != 'V' || data[3] != 'E' { fail .NotRive }
     let r = Reader {
         at: 4, short: false, kinds: Vec.filled<u8>(MOST_KEYS, 0), keys: [], values: [], spots: []
@@ -154,6 +160,7 @@ pub fn read(data: [u8]) -> File fails { Error } {
         if i % 4 == 0 { word = r.word(data) }
         if named[i].to_u64() < MOST_KEYS { r.kinds[named[i]] = ((word >> (i % 4 * 2).to_u32()) & 3).to_u8() }
     }
+    let selected = if board.is_empty() { 0u32 } else { NONE }
     let count: u64 = 0
     while r.at < data.len {
         let type = r.next(data)
@@ -175,13 +182,17 @@ pub fn read(data: [u8]) -> File fails { Error } {
             if r.fonts { r.file.fonts.insert(last.to_u32(), data[r.bytes..r.bytes + len].to_vec()) }
             r.file.assets[last] = Asset { at: r.bytes.to_u32(), len: len.to_u32(), width, height }
         }
+        if type == 1 && selected == NONE {
+            let n = r.text(data, 4)
+            if r.file.names.view_of()[n.at.to_u64()..n.at.to_u64() + n.len.to_u64()] == board { selected = r.file.boards.len().to_u32() }
+        }
         r.take(data, type)
     }
     if r.short { fail .Damaged }
     let Reader { file, .. } = move r
     connect(mut file)
     settle_data(mut file)
-    file
+    (move file, selected)
 }
 
 /// Whether a manifest asks for Rive's own animation before the file's: parts with a number, how long they are, and the third of

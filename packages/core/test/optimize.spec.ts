@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { inflateRawSync } from 'node:zlib'
 import sharp from 'sharp'
-import { door } from '../../rive/test/make.ts'
+import { door, inside as nested, slide, words } from '../../rive/test/make.ts'
 import { FORMAT, isCompiled } from '../../tiny/format.ts'
 import { headOf, moreOf } from '../../tiny/src/head.ts'
 import { archive, entries, packed, unpack } from '../src/images.ts'
@@ -167,8 +167,40 @@ test('what is no animation is refused, whatever was asked for', async () => {
     for (const options of [{}, { attributes: how }, { put: () => 'https://x.com/x' }]) await expect(optimize(source, options), `${source.toString('latin1', 0, 20)}`).rejects.toThrow(/^This is not a Lottie animation/)
 })
 
-test('a .riv file is refused, with what to use instead', async () => {
-  await expect(optimize(door())).rejects.toThrow('This is a .riv file, and optimize() only takes Lottie files so far. For .riv files, use a plugin, or "bloddie/riv" in the page')
+test('a .riv loop can be CSS or a compiled file with a still', async () => {
+  expect(await optimize(slide(), { attributes: how })).toMatchObject({ player: 'css', elements: { css: expect.stringContaining('@keyframes') } })
+  expect(await optimize(slide())).toMatchObject({ player: 'compiled', stillFrame: 0, still: expect.stringMatching(/^data:image/) })
+})
+
+test('the artboard and machine select a program and its player', async () => {
+  const attributes = { artboard: 'Board', 'state-machine': 'Door' }
+  const made = await optimize(nested(), { attributes })
+  expect(made).toMatchObject({ player: 'program', src: expect.stringMatching(/#\.acts-shapes-core\.bin$/), stillFrame: 0 })
+  expect(await web(door())({ attributes: { render: 'canvas' } })).toMatchObject({ player: 'program', src: expect.stringMatching(/#\.acts-sheet\.bin$/) })
+  expect((await optimize(door(), { attributes: { 'state-machine': false } })).player).toBe('compiled')
+  await expect(optimize(door(), { attributes: { artboard: 'Other' } })).rejects.toThrow('no artboard "Other"')
+  await expect(optimize(door(), { attributes: { 'state-machine': 'Missing' } })).rejects.toThrow('no state machine "Missing"')
+  await expect(web(door())({ allow: ['other.example.com'] })).rejects.toThrow(/allow/)
+})
+
+test('an invalid or unsupported .riv never falls back to the Lottie engine', async () => {
+  await expect(optimize(door().subarray(0, 15))).rejects.toThrow(/damaged/)
+  const newer = door()
+  newer[4] = 127
+  await expect(optimize(newer)).rejects.toThrow(/newer/)
+  await expect(optimize(words())).rejects.toThrow(/text/)
+  const large = Buffer.alloc((16 << 20) + 1)
+  large.write('RIVE')
+  await expect(optimize(large)).rejects.toThrow(/16 MB/)
+})
+
+test('a bucket can rename a program without losing its player', async () => {
+  const source = readFileSync(new URL('../../site/src/anim/sea.riv', import.meta.url))
+  const { files, put } = bucket()
+  const made = await optimize(source, { put: (...args) => (put(...args), 'https://cdn.example.com/signed?id=1') })
+  expect(made.player).toBe('program')
+  expect(made.src).toMatch(/^https:\/\/cdn.example.com\/signed\?id=1#\.acts-[\w-]+\.bin$/)
+  expect(Object.keys(files).some((name) => name.endsWith(made.src.split('#')[1]!))).toBe(true)
 })
 
 test('a file from a stranger cannot write into the page', async () => {

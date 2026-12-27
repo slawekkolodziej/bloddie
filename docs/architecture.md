@@ -51,7 +51,7 @@ pixels of each canvas, and skipping frames whose display list is the same as bef
 | `states` | a state machine as a table, inputs, time | which animations play, and how much of each |
 | `rive` | a `.riv` file | a program and a table |
 | `reel` | a program + time | `dlist.List`, and pixels with `raster`; a wasm of its own with the exports of `tiny` |
-| `rive_compile` | a `.riv` file | a program, a compiled file, SVG or CSS, as wasm for Node; build time only |
+| `rive_compile` | a `.riv` file | a program, a compiled file, SVG or CSS, as wasm for builds and servers |
 | `cli` and `rive_cli` | a file and a frame | PNG, timings; developer tool, never shipped |
 
 Dependencies only point down: `geom <- dlist <- raster`, `model <- {parse, expr}`, `{geom, dlist, model, expr} <- eval`,
@@ -70,7 +70,7 @@ them too.
   sound. The methods of `Player` stay, and `stateMachineStart()` tells the developer what to write instead.
 - Files with images get a worker that also plays them before all images have arrived
   ([0006](decisions/0006-images-while-playing.md)).
-- `bloddie/optimized` has the page's side of the player twice, for compiled files and for the engine. The components without
+- `bloddie/optimized` creates a player for each kind of compiled file, program or engine that the page needs. The components without
   a plugin load it ([0010](decisions/0010-optimize.md)).
 
 ### Rive files

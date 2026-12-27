@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { photo } from './adapters.ts'
+import { door, slide } from '../../rive/test/make.ts'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'needs no browser')
 
@@ -60,9 +61,17 @@ test('it writes where it is told, but never over the original', ({}, info) => {
   expect(run(at, 'optimize', '.', '-o', '.').stdout).toContain('would replace the original')
 })
 
+test('a folder of .riv files gets a program and a film, or SVG on request', ({}, info) => {
+  const at = folder(info.outputPath('in'), { 'door.riv': door(), 'loop.riv': slide() })
+  expect(run(at, 'optimize', '.').status).toBe(0)
+  for (const name of ['door.acts-shapes-core.bin', 'loop.bin']) expect(existsSync(join(at, name))).toBe(true)
+  expect(run(at, 'optimize', 'door.riv', '--format', 'svg', '--artboard', 'Board', '--state-machine', 'Door').status).toBe(0)
+  expect(readFileSync(join(at, 'door.svg'), 'utf8')).toMatch(/^<svg/)
+})
+
 test('mistakes get an answer that helps', ({}, info) => {
   const at = folder(info.outputPath('in'))
-  for (const [args, words] of [[['optimize'], 'Which file'], [['optimize', 'none.json'], '"none.json" does not exist'], [['optimize', 'hero.json', '--format', 'gif'], 'lottie, compiled, svg'], [['shrink'], 'Unknown command "shrink"'], [['optimize', 'hero.json', '--quality', '3'], '--quality'], [['optimize', 'sub/images'], 'no .json or .lottie files']] as const) {
+  for (const [args, words] of [[['optimize'], 'Which file'], [['optimize', 'none.json'], '"none.json" does not exist'], [['optimize', 'hero.json', '--format', 'gif'], 'lottie, compiled, svg'], [['shrink'], 'Unknown command "shrink"'], [['optimize', 'hero.json', '--quality', '3'], '--quality'], [['optimize', 'sub/images'], 'no .json, .lottie or .riv files']] as const) {
     const { status, stderr } = run(at, ...args)
     expect(stderr).toContain(words)
     expect(stderr).toContain('--help')

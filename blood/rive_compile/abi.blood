@@ -2,7 +2,7 @@
 namespace rive_compile
 
 @export("rc_open")
-pub fn rc_open(data: [u8]) -> u64 { open(data) }
+pub fn rc_open(data: [u8], board: [u8]) -> u64 { open(data, board) }
 
 @export("rc_problem")
 pub fn rc_problem(h: u64) -> i32 { problem(h) }

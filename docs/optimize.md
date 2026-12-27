@@ -1,9 +1,9 @@
 # Optimize animations at runtime
 
-`bloddie/optimize` makes a small file of a Lottie animation, and an image of its first frame, the still. Use it if your animations are not part of a build: they come from a CMS, from a
+`bloddie/optimize` makes a smaller animation and an image of its first frame, the still. Use it if your animations are not part of a build: they come from a CMS, from a
 bucket or from your users. For files in your project, use the [plugins](../packages/vite/README.md) instead. They do the same at build time.
 
-It takes `.json` and `.lottie` files. It doesn't take `.riv` files yet: use a plugin for them, or [`bloddie/riv`](../packages/rive#without-a-build) in the page.
+It takes `.json`, `.lottie` and [`.riv`](../packages/rive) files.
 
 | You have | Read |
 |---|---|
@@ -84,15 +84,31 @@ import 'bloddie/optimized'
 | `attributes` | How the page plays the animation, for example `{ loop: true }`. Pass the same to the component. Simple animations can then become CSS |
 | `put` | A function that saves a file and returns its URL, see [below](#save-large-files) |
 | `load` | A function that returns the bytes of a file next to the JSON, such as `images/a.png`. With a URL, `optimize()` downloads these files by itself |
-| `seconds` | The time limit. After that, the page gets the original animation. The default is 30 |
+| `seconds` | The time limit. The default is 30. After that, the page can get the original Lottie file. A `.riv` file gives an error |
 
 You can pass a URL or the bytes of a file.
+
+### Choose what plays in a .riv file
+
+By default, you get the first artboard and its starting state machine. To choose another, pass its name:
+
+```js
+const toggle = await optimize(bytes, {
+  attributes: { artboard: 'Controls', 'state-machine': 'Switch', autoplay: true },
+})
+```
+
+Pass `toggle` to your component as `src` and set `autoplay`. The result already has your choice of artboard and state machine.
+
+- To play the first animation without the state machine, set `'state-machine': false`.
+- A loop can become CSS or a compiled file. An interactive animation becomes a program. It [responds to clicks and inputs](../packages/rive#state-machines).
+- If Bloddie can't play the file, `optimize()` tells you why. See [what plays](../packages/rive#what-plays).
 
 ### What you get
 
 | Field | What it is |
 |---|---|
-| `player` | `css`: the animation is CSS and needs no script. `compiled`: the small player plays it. `engine`: the full engine plays it |
+| `player` | `css`: no script. `compiled`: the small player. `program`: a player for the features of this `.riv` file. `engine`: the full Lottie engine |
 | `src` | The animation, as a `data:` URL or as the URL of a file |
 | `still`, `css` | The still, and the styles for it |
 | `width`, `height` | The size of the animation |
@@ -105,8 +121,8 @@ You don't have to look at `player`. The components and `bloddie/optimized` load 
 
 Without `put`, everything goes into the HTML. This works for most animations: half of them have less than 3 KB. An animation with more than 40 KB doesn't go into the page:
 
-- If you passed a URL, the page loads the original file from there. The host has to allow this with the CORS header `Access-Control-Allow-Origin`.
-- If you passed bytes, you get an error.
+- For a Lottie URL, the page loads the original file from there. The host has to allow this with the CORS header `Access-Control-Allow-Origin`.
+- For bytes or a `.riv` file, you get an error.
 
 To avoid both, save the files yourself:
 
@@ -129,7 +145,7 @@ const hero = await optimize(url, {
 `optimize()` fails if it can't download the file, if the file is not an animation, or if `put` fails.
 
 - With `revalidate` in Next.js, visitors keep getting the last good page.
-- To show the original file instead, use `await optimize(url, options).catch(() => url)`.
+- To show the original Lottie file instead, use `await optimize(url, options).catch(() => url)`.
 
 ### Good to know
 
@@ -160,6 +176,7 @@ In Astro, if such a page also has imported animations, add `<script>import 'blod
 
 ```sh
 npx bloddie optimize hero.json
+npx bloddie optimize toggle.riv --artboard Controls --state-machine Switch
 npx bloddie optimize animations -o public --format compiled
 ```
 
@@ -175,12 +192,15 @@ You can pass files, folders and URLs.
 | Option | What it does |
 |---|---|
 | `-o`, `--output` | The file or folder for the result. Without it, the new file goes next to the original |
-| `--format lottie` | The default. The same animation with smaller images. Any Lottie player can play it |
-| `--format compiled` | A small binary file. Only the Bloddie player can play it |
+| `--format lottie` | The default for Lottie files. The same animation with smaller images. Any Lottie player can play it |
+| `--format compiled` | The default for `.riv` files. A small binary file for the Bloddie player |
 | `--format svg` | The first frame as an image, for example for emails and link previews |
+| `--artboard` | The name of the artboard in a `.riv` file |
+| `--state-machine` | The name of a `.riv` state machine, or `false` for the first animation |
 
 - **The large gain is in `compiled`**, which needs our player. In our test, half of the files got at least 57% smaller than the original after gzip.
-- `lottie` is the default because it works everywhere. A file without images stays as it is.
+- With `--format lottie`, a file without images stays as it is.
+- Keep the end of a program's file name, for example `.acts-shapes-core.bin`. It tells the browser which player to load.
 - To play a compiled file, import `bloddie/optimized` in the page and use the URL of the file as `src` of `<bloddie-player>`. Compile the files again when you update `bloddie`.
 - If a file can't be compiled, the table tells you why, and the exit code is 1.
 

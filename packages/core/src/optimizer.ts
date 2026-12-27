@@ -5,7 +5,8 @@
 import { createHash } from 'node:crypto'
 import { deflateRawSync } from 'node:zlib'
 import { FORMAT, isCompiled } from '../../tiny/format.ts'
-import { isRiv, momentOf } from './attributes.ts'
+import { isRiv, machineOf, momentOf } from './attributes.ts'
+import { rivPlayer } from './program.ts'
 import { whole } from './beside.ts'
 import type { Job } from './codecs.ts'
 import type { Converted, ConvertOptions } from './convert.ts'
@@ -22,20 +23,20 @@ type Bytes = Uint8Array | ArrayBuffer
 export interface OptimizeOptions {
   /** The hosts that files may come from: `example.com`, or `*.example.com` for all its subdomains. Needed for a URL. */
   allow?: string[]
-  /** How the page plays it, as for `markup()`. It decides whether CSS can do it, and which frame shows first. */
+  /** How the page plays it, as for `markup()`. For .riv files you can also choose `artboard` and `state-machine`. */
   attributes?: Given
   /** Keeps a file and gives its URL. The name changes with the content, so browsers can keep it for ever. Without it all goes into the page. */
   put?: (name: string, data: Uint8Array, type: string) => Promise<string> | string
   /** Finds the images and fonts next to a JSON, by what it calls them. With a URL they come from there. */
   load?: (path: string) => Promise<Bytes | null | undefined> | Bytes | null | undefined
-  /** After so long the page gets the original. Where there are no threads nothing can stop what has begun, so there the platform has to. Default 30. */
+  /** After so long the page gets the original Lottie file or an error for .riv. On Workers the platform sets the limit. Default 30. */
   seconds?: number
 }
 
 /** For `src` of a component, or for `markup()`. It is plain JSON. */
 export interface Optimized extends BuiltAnimation {
   /** What plays it: `css` is nothing at all. The others are in `bloddie/optimized`, which only downloads what a page needs. */
-  player: 'css' | 'compiled' | 'engine'
+  player: 'css' | 'compiled' | 'program' | 'engine'
   /** Why it takes the engine, or what is missing. */
   problem?: string
   /** Another time that may be different, as there was too little time. Do not keep it for long. */
@@ -70,8 +71,11 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 const bufferOf = (data: Bytes) => (ArrayBuffer.isView(data) ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : Buffer.from(data))
 
 /** A file, and what can be made of it until `end`. Fails if it is no animation. */
-export async function open({ convert: run, encode }: Host, source: Buffer, end: number, load: OptimizeOptions['load']) {
-  const convert = (data: Uint8Array, options: ConvertOptions = {}) => run(data, options, Math.max(1, end - Date.now()))
+export async function open({ convert: run, encode }: Host, source: Buffer, end: number, load: OptimizeOptions['load'], attributes: Attributes = {}) {
+  const riv = isRiv(source)
+  if (riv) new Budget(MOST).take(source.length)
+  const selection = riv ? { ...machineOf(attributes), artboard: attributes.artboard } : {}
+  const convert = (data: Uint8Array, options: ConvertOptions = {}) => run(data, { ...options, ...selection }, Math.max(1, end - Date.now()))
   const late = () => Date.now() > end - 100
   const why = (error: unknown) => (late() ? SLOW : messageOf(error))
   /** Codecs have no end of their own. What is still running then only costs time. */
@@ -80,10 +84,9 @@ export async function open({ convert: run, encode }: Host, source: Buffer, end: 
     const over = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error(SLOW)), Math.max(1, end - Date.now()))))
     return Promise.race([work, over]).finally(() => clearTimeout(timer))
   }
-  // State machines take another player, so half of those files would not play.
-  if (isRiv(source)) throw new Error('This is a .riv file, and optimize() only takes Lottie files so far. For .riv files, use a plugin, or "bloddie/riv" in the page')
   // Nothing of what is not an animation gets into a page, whatever fails after that.
   const about = await convert(source).catch((error) => {
+    if (riv) throw new Error(`Cannot play this .riv file: ${why(error)}`)
     // Node gives its own errors a code, such as for a file of ours that is not there.
     throw new Error(late() || (error as { code?: string }).code || LIMITS.test(messageOf(error)) ? why(error) : `This is not a Lottie animation: ${messageOf(error)}`)
   })
@@ -97,7 +100,7 @@ export async function open({ convert: run, encode }: Host, source: Buffer, end: 
   }
   const { source: small, sizes } = await inTime(slim(source)).catch((error) => (problems.push(`images not changed: ${why(error)}`), { source, sizes: { before: 0, after: 0 } }))
   const archive = source[0] === 0x50 && source[1] === 0x4b
-  const extension = archive ? '.lottie' : '.json'
+  const extension = riv ? '.riv' : archive ? '.lottie' : '.json'
 
   return {
     about, problems, late, extension,
@@ -106,10 +109,16 @@ export async function open({ convert: run, encode }: Host, source: Buffer, end: 
     prepare: (name: string, attributes: Attributes, limits: Limits, segment?: readonly number[]) =>
       prepare(name + extension, small, momentOf(attributes), { convert, limits, segment, original: source, sizes, rough, ...(load && { load: find }), ...(attributes.theme && { theme: attributes.theme }) }),
     /** For our own player. */
-    async compiled(theme?: string): Promise<{ data: Buffer; acts: boolean } | { data?: undefined; problem: string }> {
+    async compiled(theme?: string): Promise<{ data: Buffer; acts: boolean; extension: string } | { data?: undefined; problem: string }> {
       try {
-        const { film, filmProblem } = await convert(small, { film: true, slots: true, format: FORMAT, paint, ...(theme && { theme }), ...(load && { load: find }) })
-        return film ? { data: deflateRawSync(film.data, { level: 9 }), acts: !!film.facts.acts } : { problem: filmProblem! }
+        const { film, filmProblem, riv } = await convert(small, { film: true, slots: true, format: FORMAT, paint, ...(theme && { theme }), ...(load && { load: find }) })
+        if (riv && !film) {
+          if (!riv.program) return { problem: riv.problem ?? filmProblem! }
+          const { build, notes } = rivPlayer([riv], [attributes.render])
+          if (notes[0]) problems.push(notes[0])
+          return { data: deflateRawSync(riv.program.data, { level: 9 }), acts: false, extension: `.${build}.bin` }
+        }
+        return film ? { data: deflateRawSync(film.data, { level: 9 }), acts: !!film.facts.acts, extension: '.bin' } : { problem: filmProblem! }
       } catch (error) {
         return { problem: why(error) }
       }
@@ -127,7 +136,7 @@ export async function open({ convert: run, encode }: Host, source: Buffer, end: 
 /** What a file is called. The same content has the same name, whoever has put it there. */
 const nameOf = (name: string, extension: string, data: Uint8Array) => `${name}-${createHash('sha256').update(data).digest('hex').slice(0, 16)}${extension}`
 /** By that the player knows which they are, also from who gives his files names of his own. */
-const marked = (url: string) => (isCompiled(url) ? url : `${url}#.bin`)
+const marked = (url: string, extension: string) => ((extension === '.bin' ? isCompiled(url) : url.endsWith(extension)) ? url : `${url}#${extension}`)
 
 export const optimizer = (host: Host): Optimize => async (from, { allow, attributes: given = {}, put, load, seconds = 30 } = {}) => {
   const end = Date.now() + seconds * 1000
@@ -143,8 +152,10 @@ export const optimizer = (host: Host): Optimize => async (from, { allow, attribu
   } else source = bufferOf(from)
 
   const attributes = written(given)
-  const file = await open(host, source, end, load)
+  const file = await open(host, source, end, load, given['state-machine'] === false ? { ...attributes, 'state-machine': 'false' } : attributes)
   const { about, problems } = file
+  // The compiler has already selected the machine. Lottie checks this attribute at playback.
+  if (about.riv) delete attributes['state-machine']
   const name = url?.pathname.split('/').at(-1)!.replace(/\.\w+$/, '').replace(/[^\w-]+/g, '-').slice(0, 40) || 'animation'
   const inline = put ? INLINE : MOST_INLINE
   const upload = async (data: Uint8Array, extension: string, type: string) => {
@@ -167,16 +178,19 @@ export const optimizer = (host: Host): Optimize => async (from, { allow, attribu
 
   const picture = still && { css, stillFrame: still.frame, still: put && still.size > inline ? await upload(Buffer.from(still.svg), '.svg', 'image/svg+xml') : dataUri(still.svg) }
   const loud = !!about.sounds && wantsSound(attributes)
-  const no = attributes.render === 'engine' ? 'you asked for engine' : isActed(attributes) ? 'a state machine plays it' : loud ? SOUND : undefined
+  const no = !about.riv && attributes.render === 'engine' ? 'you asked for engine' : isActed(attributes) ? 'a state machine plays it' : loud ? SOUND : undefined
   const film = no === undefined ? await file.compiled(attributes.theme) : { problem: no }
   if (film.data && !(film.acts && isActed(attributes, true))) {
-    const { data } = film
+    const { data, extension } = film
     const type = 'application/octet-stream'
-    if (data.length <= inline) return finish({ ...picture, src: `data:${type};base64,${data.toString('base64')}`, player: 'compiled' })
-    if (put) return finish({ ...picture, src: marked(await upload(data, '.bin', type)), player: 'compiled' })
+    if (data.length <= inline || put) {
+      const url = data.length <= inline ? `data:${type};base64,${data.toString('base64')}` : await upload(data, extension, type)
+      return finish({ ...picture, src: marked(url, extension), player: extension === '.bin' ? 'compiled' : 'program' })
+    }
     problems.push(`not compiled: with ${kb(data.length)} it is too large for the page, and there is no "put" to keep it elsewhere`)
   } else problems.push(`not compiled: ${film.data ? ACTS : film.problem}`)
 
+  if (about.riv) throw new Error(`bloddie: ${problems.join('; ')}`)
   const data = await file.lottie(loud)
   const engine = (src: string) => finish({ ...picture, src, player: 'engine', ...(loud && { sound: true }) })
   // As text it compresses better than with base64.

@@ -21,24 +21,28 @@ The package has two builds. The `workerd` condition in `exports` selects the one
 
 ## The player in the page
 
-Nobody knows the files when the site is built. So `bloddie/optimized` can play both kinds. It has the page's side of the player twice, once for each kind, and each has its own
+Nobody knows the files when the site is built. `bloddie/optimized` creates a player for each kind of file on the page. They share the code on the page. Each has its own
 worker and wasm. A page only downloads what its animations need. Gzip:
 
 | Page with | It loads |
 |---|---|
 | Only CSS | Nothing |
 | Compiled files | 76 KB |
+| A `.riv` program with a state machine and solid shapes (`acts-shapes-core`) | 63 KB |
 | Files for the engine | 93 KB |
 | Both | 162 KB |
 | A plugin, for comparison | 38 to 74 KB |
 
-- **It is not as small as a plugin.** A plugin knows all files and picks the smallest wasm file for them. This player always loads the one that can do everything.
-- **The components without a plugin use it, too.** This adds 1.4 KB to them. Without it, every app would have to import the right player itself.
+- **For compiled Lottie files it loads the wasm with all features.** A plugin knows all files and can pick a smaller one.
+- **The components without a plugin use it, too.** Without it, every app would have to import the right player itself.
 - **It joins any player that the page already has**, or that comes later. Bundlers decide which script runs first. An element then gets one canvas for each kind of file, as a canvas
   can't move to another worker.
 - **`Player` from `bloddie` is a second player in such a page.** The console says what to import instead. This costs 24 bytes in `bloddie`.
-- **`.riv` files give an error.** `optimize()` could compile those that only loop. State machines need another player, so half of the files would stand still. The compiler for them has
-  1 MB, which no server function has to carry now.
+- **A `.riv` program names its player.** The server uses the same rules as the plugins, including the smaller `-core` builds.
+  The name goes at the end of the URL, for example `.acts-shapes-core.bin`. For inline files and URLs that `put` renames, it goes after `#`.
+  This also works for files from the command line. The page looks up the name in a fixed list of worker and wasm URLs.
+  Bundlers can move these assets. No code URL comes from the animation or the server that optimized it.
+  Two programs with different builds can cost two downloads. The server sees one file at a time.
 - **Astro always builds this player,** also if no page needs it. The build can't know what a page gets later. Visitors don't download it.
 
 ## Versions
@@ -64,7 +68,7 @@ Bundlers move code, and then `optimize()` can't find its wasm files and threads.
 
 ## Time and memory
 
-100 website files, one thread, the first file of a new process:
+100 Lottie files from websites, one thread, the first file of a new process:
 
 | | Median | 90% | 99% | Worst |
 |---|---|---|---|---|
@@ -80,6 +84,7 @@ Bundlers move code, and then `optimize()` can't find its wasm files and threads.
 | Vercel, Node.js | 300 s by default | 100 | 2.5 MB |
 | Lambda with 1,769 MB (one CPU) | 60 s in the example | 100 | 3 MB zip |
 
+The code sizes above are for the original Lottie build. The `.riv` compiler adds 1.15 MB, or 0.50 MB gzip, to a server bundle.
 The platform limits come from their documentation. Local tools do not enforce them.
 
 - **Lambda, in the image of AWS:** a 960 KB file took 9.6 s with one CPU and 39 s with 512 MB, which has less than a third of one.
@@ -88,7 +93,9 @@ The platform limits come from their documentation. Local tools do not enforce th
 - **Cloudflare's cache for Workers** follows the `Cache-Control` header, and
   [runs the Worker once](https://developers.cloudflare.com/workers/cache/#request-collapsing) for simultaneous requests in a data center. Wrangler 4.177.0 accepts the setting. We
   only read about the rest (docs of 2026-12-26), as it can't be tested without an account.
-- **Node.js has threads.** After the time limit the page gets the original file. Simultaneous calls for one URL compile it once.
+- **Node.js has threads.** After the time limit the page can get the original Lottie file. A `.riv` file needs compilation, so a timeout gives an error. Simultaneous calls for one URL compile it once.
+- **Both platforms load the `.riv` compiler on demand.** Node reads it from disk. Workers import the same wasm as a module.
+  The package ships it as plain wasm because Workers cannot compile bytes from a Brotli file.
 
 ## Security
 

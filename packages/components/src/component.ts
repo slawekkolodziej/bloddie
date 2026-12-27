@@ -8,7 +8,7 @@ export type { BloddiePlayer, BuiltAnimation }
 
 /** The options of the player. All but `src`, `autoplay`, `preload` and `priority` change an animation while it plays. */
 export interface Options extends Omit<PlayerOptions, 'src' | 'priority'> {
-  /** What `import hero from './hero.json?bloddie&render=raster'` gives, or the URL of a `.json` or `.lottie`. */
+  /** A Lottie or .riv animation from an import or optimize(), or the URL of a `.json` or `.lottie`. */
   src: BuiltAnimation | string
   /** Downloads before the photos of the page. */
   priority?: boolean | 'high' | 'low'

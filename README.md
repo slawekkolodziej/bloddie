@@ -74,8 +74,9 @@ Set the size with CSS, as for an image.
 
 | | |
 |---|---|
-| [`bloddie/optimize`](docs/optimize.md) | Optimizes a file on your server, for example in Next.js or Astro |
-| [`npx bloddie optimize`](docs/optimize.md#on-the-command-line) | The same for files on your computer |
+| [`bloddie/optimize`](docs/optimize.md) | Optimizes `.json`, `.lottie` and `.riv` files on your server |
+| [`bloddie/optimized`](docs/optimize.md#other-frameworks) | Loads the player each optimized animation needs |
+| [`npx bloddie optimize`](docs/optimize.md#on-the-command-line) | Optimizes Lottie and `.riv` files on your computer |
 
 ## What it plays
 

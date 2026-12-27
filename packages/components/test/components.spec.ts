@@ -2,7 +2,9 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { hear, mounted } from '../src/component.ts'
-import { kinds, watch } from '../../core/test/page.ts'
+import { kinds, middle, watch } from '../../core/test/page.ts'
+import { optimize } from '../../core/src/optimize.ts'
+import { door, GREEN } from '../../rive/test/make.ts'
 import { build } from 'vite'
 import { serve } from '../../core/test/serve.ts'
 import { cases, frameworks, needy } from './apps.ts'
@@ -35,6 +37,18 @@ function listen(page: Page) {
 }
 
 for (const name of Object.keys(frameworks)) {
+  test(`${name}: a page without a plugin can switch to an optimized .riv program`, async ({ page }) => {
+    const { wrong, wasm } = listen(page)
+    await page.goto(made(`${name} url server`).url)
+    await expect.poll(() => heard(page, 'ready')).toEqual([200])
+    expect(wasm().some((url) => url.includes('acts-'))).toBe(false)
+    await set(page, { src: await optimize(door()) })
+    await expect(page.locator('#hero>img')).toHaveCSS('visibility', 'hidden')
+    await page.locator('#hero').click()
+    await expect.poll(() => middle(page, '#hero')).toEqual(GREEN)
+    expect(wrong).toEqual([])
+  })
+
   for (const [which, { becomes, controlled }] of Object.entries(cases)) {
     const still = becomes === 'css' && !controlled
     for (const from of ['scripts', 'server']) {
