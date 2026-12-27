@@ -54,7 +54,7 @@ priv fn gen_paint(mut t: std.Tape, mut l: dlist.List, size: f32) -> dlist.Paint 
 }
 
 priv fn gen_fx(mut t: std.Tape, mut l: dlist.List) -> dlist.Fx {
-    let sigma = unit(mut t) * unit(mut t) * 9.0
+    let sigma = if t.pick(4) == 0 { 6.0 + unit(mut t) * 30.0 } else { unit(mut t) * unit(mut t) * 9.0 }
     let dx = unit(mut t) * 16.0 - 8.0
     let dy = unit(mut t) * 16.0 - 8.0
     match t.pick(10) {
@@ -504,4 +504,57 @@ test "a still picture is made only where it pays, and given up again" {
     // Another size is another picture.
     let _ = r.render(mut s, new_list(50, 50), mut px, false)
     assert s.backdrop.px.len() == 0
+}
+
+/// Noise over a layer of `side` pixels, which takes all of it for each of its pixels, and a spot in each corner of the canvas.
+priv fn noise_and_spots(side: f32, color: dlist.Color) -> dlist.List {
+    let l = new_list(200, 200)
+    let at = l.nums.len().to_u32()
+    for x in [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, dlist.RARE_NOISE, 6.0, 0.2, 1.0, 0.0, 0.4, 5.0, 9.0, 4.0, 0.6, 0.1, 0.6, 20.0] { l.nums.push(x) }
+    add_push(mut l, box_of(0.0, 0.0, side, side))
+    add_solid(mut l, rect(0.0, 0.0, side, side), RED)
+    add_pop(mut l, 1.0, .Normal, [.Warp { kind: .Rare, m: dlist.Span { at, len: 26 } }])
+    for x in [0.0f32, 190.0] { for y in [0.0f32, 190.0] { add_solid(mut l, rect(x, y, x + 9.0, y + 9.0), color) } }
+    l
+}
+
+test "what changes in several places gets as much time as a fresh picture" {
+    // Four times the noise would be too much.
+    let r = Renderer.new()
+    let s = Surface.new()
+    let px = render_with(mut r, mut s, noise_and_spots(800.0, BLUE))
+    assert s.over == 0
+    let next = noise_and_spots(800.0, GREEN)
+    let _ = r.render(mut s, next, mut px.view_of_mut(), false)
+    assert s.over == 0 && px == render_once(next)
+    // Nor does it matter how it is cut into parts.
+    r.parts.clear()
+    for x in [0i32, 100] { for y in [0i32, 100] { r.parts.push(Area { x0: x, y0: y, x1: x + 100, y1: y + 100 }) } }
+    let _ = draw_parts(mut r, mut s, next, mut px.view_of_mut(), canvas_area(200, 200), 0)
+    assert s.over == 0 && px == render_once(next)
+}
+
+test "after a picture that was too much, there is less time, but what fits is complete" {
+    let r = Renderer.new()
+    let s = Surface.new()
+    let px = render_with(mut r, mut s, noise_and_spots(3000.0, BLUE))
+    assert s.over != 0
+    let small = noise_and_spots(100.0, BLUE)
+    let _ = r.render(mut s, small, mut px.view_of_mut(), false)
+    assert s.over != 0 && px == render_once(small)
+    // A fresh surface has the time for this one.
+    let large = noise_and_spots(800.0, BLUE)
+    let _ = r.render(mut s, large, mut px.view_of_mut(), false)
+    assert s.over != 0 && px != render_once(large)
+}
+
+test "a layer that is worked on as a whole is drawn once, and does not join what lies elsewhere" {
+    let r = Renderer.new()
+    let s = Surface.new()
+    let px = render_with(mut r, mut s, noise_and_spots(200.0, BLUE))
+    let _ = r.render(mut s, noise_and_spots(200.0, GREEN), mut px.view_of_mut(), false)
+    assert r.parts.len() == 1
+    px = render_with(mut r, mut s, noise_and_spots(20.0, BLUE))
+    let _ = r.render(mut s, noise_and_spots(20.0, GREEN), mut px.view_of_mut(), false)
+    assert r.parts.len() == 2
 }

@@ -82,6 +82,10 @@ priv fn mix_paint(h: u64, l: dlist.List, paint: dlist.Paint) -> u64 {
 @derive(Copy)
 priv struct Effects { priv area: Area, priv reach: i32 }
 
+/// The longer one. An effect that needs all of a layer carries pixels so far, and each part it shows in works on all.
+@overflow(wrap)
+priv fn side_of(a: Area) -> i32 { std.num.max(a.x1 - a.x0, a.y1 - a.y0) }
+
 /// Describes every op of a list, in order.
 @overflow(wrap)
 priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mut images: Images, modules: u32) -> Effects {
@@ -141,7 +145,7 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mu
                     for f in run_of(l.fx, fx) { h = mix(h, f.hash()) }
                     h = mix_area(mix(h, nums), layer)
                     let r = fx_total(l, fx, modules)
-                    carried = std.num.max(std.num.max(r.left, r.right), std.num.max(r.top, r.bottom))
+                    carried = std.num.max(std.num.max(r.left, r.right), std.num.max(r.top, r.bottom)) + if r.whole { side_of(layer) } else { 0 }
                     own = area_spread(layer, r)
                 }
             }
@@ -155,6 +159,7 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mu
                 h = mix_area(mix(mix(now.hash, nums), m.at.to_u64()), now.layer)
                 mode = .DstIn
                 everywhere = true
+                carried = side_of(now.layer)
             }
         }
         // Erases what it does not cover, as far as the layer goes.
