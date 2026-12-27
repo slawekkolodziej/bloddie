@@ -110,9 +110,19 @@ test('nothing below is downloaded before it is near', async ({ page }) => {
   await page.goto('/')
   expect(await moves(page, page.locator('.mark'))).toBe(true)
   expect(loaded.filter((it) => /(press|hop)\.[\w-]+\.bin/.test(it))).toEqual([])
-  expect(loaded.filter((it) => /\.wasm/.test(it))).toHaveLength(1)
+  // The page has Lottie files and the sea, a .riv file: so the player for the first is the base and a patch. The sea's patch waits until it is near.
+  const wasm = () => loaded.filter((it) => /\.wasm/.test(it)).map((it) => it.split('/').at(-1)!.replace(/\.[\w-]+\.wasm$/, '')).sort()
+  expect(wasm()).toEqual(['base', 'lines.patch'])
   // Nor the engine at all, or what belongs to the other group and to the drop.
   expect(loaded.filter((it) => /engine|lottie|placebo|inside|egg/.test(it))).toEqual([])
+  await scrollTo(page.locator('#sea'))
+  await expect.poll(wasm).toEqual(['acts-lines.patch', 'base', 'lines.patch'])
+  // The picture goes when the player draws.
+  await expect(page.locator('#sea img')).toHaveCSS('visibility', 'hidden', { timeout: 20_000 })
+  // The mark at the top went on meanwhile, and no finished build was needed.
+  await scrollTo(page.locator('.mark'))
+  expect(await moves(page, page.locator('.mark'))).toBe(true)
+  expect(wasm()).toEqual(['acts-lines.patch', 'base', 'lines.patch'])
 })
 
 test('tabs work with the keyboard', async ({ page }) => {
