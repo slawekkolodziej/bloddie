@@ -159,8 +159,13 @@ pub fn Stage.machine(mut s: Stage, op: u32, a: f32, b: f32, mut out: [u32]) -> i
     s.dirty = false
     if op == SET || op == KIND {
         if !(a >= 0.0 && a < t.count(states.INPUTS).to_f32()) { return BAD_ARGUMENT }
-        if op == KIND { return match t.input(a.to_u32()).kind { .Flag => 0, .Number => 1, .Trigger => 2 } }
+        if op == KIND { return match t.input(a.to_u32()).kind { .Flag => 0, .Number => 1, .Trigger | .Cue => 2, .Color => 4, .Word => 5 } }
         s.acting[0].live.set(t, a.to_u32(), b)
+        return 0
+    }
+    if op == PAINT {
+        let i = geom.clamp(a, 0.0, 16777215.0).to_u32()
+        s.acting[0].live.set(t, i / 256, f32.from_bits((i % 256) << 24 | geom.clamp(b, 0.0, 16777215.0).to_u32()))
         return 0
     }
     let .Some(m) = s.mat.invert() else { return 0 }

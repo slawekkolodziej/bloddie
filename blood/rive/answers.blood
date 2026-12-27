@@ -81,7 +81,7 @@ priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut
     for i in heard..heard + m.listeners.len {
         fits(t)?
         let x = f.listeners[i]
-        let acts = acts_of(f, a, m, x.acts, mut k, mut t)?
+        let acts = acts_of(mut w, f, a, m, x.acts, mut k, mut t)?
         let event = NONE
         if x.hears & 32 != 0 {
             // One that is about another artboard has an event of that.
@@ -97,7 +97,8 @@ priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut
         for q in tracks.at..tracks.at + tracks.len {
             let x = f.tracks[q]
             if x.blend != .Call || x.node == NONE { continue }
-            w.spend(f.feeds.len() + x.keys.len.to_u64() + 1)?
+            w.spend(f.feeds.len() + w.fired.len() + x.keys.len.to_u64() + 1)?
+            for (node, fact) in w.fired.clone() { if node == x.node { let input = w.before + w.given(fact); for key in x.keys.at..x.keys.at + x.keys.len { fires.push((i.to_u32(), f.keys[key].t.to_bits(), input)) } } }
             if fed_by(f, m, x.node) is .Some(input) { for key in x.keys.at..x.keys.at + x.keys.len { fires.push((i.to_u32(), f.keys[key].t.to_bits(), input)) } }
             if !is_event(f, a, x.node - a.nodes.at) { continue }
             quiet(f, a, x.node - a.nodes.at)?
@@ -113,10 +114,11 @@ priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut
     t.events = k.events.len().to_u32()
     for (clip, at, input) in fires { t.add(states.CALLS, [clip, at, t.events + input]) }
     gates(mut w, f, m)
+    let gifts = gifts(mut w, f, mut t)?
     if m.crew.len > 1 { for i in m.crew.at..m.crew.at + m.crew.len { let c = f.crews[i]; t.add(states.GROUPS, [c.layers.at, c.layers.len, c.inputs.at, c.inputs.len, c.listeners.at, c.listeners.len, c.slide]) } }
     fits(t)?
     w.spend(k.events.len() * f.tags.len())?
-    t.names = names_of(f, a, m, k.events)
+    t.names = names_of(f, a, m, k.events, gifts)
 }
 
 priv fn index_in(mut all: Vec<u32>, x: u32) -> u32 {
@@ -162,11 +164,12 @@ priv fn layer(f: File, a: Board, m: Machine, all: Span, anims: Vec<u32>, mut k: 
         }
         for q in x.parts.at..x.parts.at + x.parts.len {
             let part = f.parts[q]
-            if part.input != NONE && !input_of(f, m, part.input, 56) { fail Unfit { reason: "one of its blend states has no input" } }
-            t.add(states.PARTS, [clip_of(w, anims, part.anim), (part.value).to_bits(), part.input])
+            let input = blended(mut w, f, m, part.input)?
+            if part.input != NONE && input == NONE { fail Unfit { reason: "one of its blend states has no input" } }
+            t.add(states.PARTS, [clip_of(w, anims, part.anim), (part.value).to_bits(), input])
         }
         let parts = prog.Span { at: from, len: t.count(states.PARTS) - from }
-        let acts = acts_of(f, a, m, x.acts, mut k, mut t)?
+        let acts = acts_of(mut w, f, a, m, x.acts, mut k, mut t)?
         let links = t.count(states.LINKS)
         for q in x.links.at..x.links.at + x.links.len {
             let y = f.links[q]
@@ -174,27 +177,76 @@ priv fn layer(f: File, a: Board, m: Machine, all: Span, anims: Vec<u32>, mut k: 
             if y.flags & 1 != 0 || y.to == NONE { continue }
             fits(t)?
             let asks = t.count(states.ASKS)
+            let never = false
             for c in y.asks.at..y.asks.at + y.asks.len {
                 let z = f.asks[c]
+                if z.kind != 0 { if !about_data(mut w, f, z, mut t)? { never = true }; continue }
                 // One about an input that is not there always holds.
                 if z.input >= m.inputs.len { continue }
-                let how: states.Is = match z.op { 0 => .Same, 1 => .Other, 2 => .UpTo, 3 => .From, 4 => .Below, 5 => .Above, _ => .Fired }
-                t.add_ask(states.Ask { input: z.input, how, value: z.value })
+                t.add_ask(states.Ask { input: z.input, how: how_of(z.op), value: z.value })
             }
+            if never { continue }
             let asks = prog.Span { at: asks, len: t.count(states.ASKS) - asks }
-            let acts = acts_of(f, a, m, y.acts, mut k, mut t)?
+            let acts = acts_of(mut w, f, a, m, y.acts, mut k, mut t)?
             let ease = ease_of(mut w, f, y.ease)?
             t.add_link(states.Link { to: first + y.to - all.at, flags: y.flags & 62, long: y.ms, wait: y.exit, ease, weight: y.weight, part: y.part, asks, acts })
         }
         t.add_state(states.State {
-            play: match x.kind { .Anim => .Clip, .Line => .Along, .Each => .Each, _ => .Nothing }, flags: x.flags & 3 | if x.kind == .Anim && is_idle(f, x) { states.IDLE } else { 0 }, speed: x.speed, input: if x.kind == .Line && input_of(f, m, x.input, 56) { x.input } else { NONE }
+            play: match x.kind { .Anim => .Clip, .Line => .Along, .Each => .Each, _ => .Nothing }, flags: x.flags & 3 | if x.kind == .Anim && is_idle(f, x) { states.IDLE } else { 0 }, speed: x.speed, input: if x.kind == .Line { blended(mut w, f, m, x.input)? } else { NONE }
             parts, links: prog.Span { at: links, len: t.count(states.LINKS) - links }, acts
         })
     }
     t.add(states.LAYERS, [first, all.len, entry, any])
 }
 
-priv fn acts_of(f: File, a: Board, m: Machine, all: Span, mut k: Making, mut t: states.Table) -> prog.Span fails { Unfit } {
+priv fn how_of(op: u32) -> states.Is { match op { 0 => .Same, 1 => .Other, 2 => .UpTo, 3 => .From, 4 => .Below, 5 => .Above, _ => .Fired } }
+
+/// The input that a blend goes by, or `NONE`.
+priv fn blended(mut w: Work, f: File, m: Machine, x: u32) -> u32 fails { Unfit } {
+    if !is_ref(x) { return if input_of(f, m, x, 56) { x } else { NONE } }
+    let not = false
+    w.input(f, x, mut not)?
+}
+
+/// Writes a condition about data. Answers `false` for one that never holds.
+priv fn about_data(mut w: Work, f: File, z: Ask, mut t: states.Table) -> bool fails { Unfit } {
+    if z.kind == 1 || z.op == NEVER { return false }
+    let not = false
+    let input = w.input(f, z.input, mut not)?
+    let how = how_of(z.op)
+    if input == NONE {
+        let (x, y) = (z.other, z.value)
+        return match how { .Same => x == y, .Other => x != y, .UpTo => x <= y, .From => x >= y, .Below => x < y, .Above => x > y, .Fired => false }
+    }
+    let value = if z.kind == 474 { f32.from_bits(f.told(.Choice, z.value.to_u32(), f.list_of(f.fact_of(z.input - REF)))) } else if not { 1.0 - z.value } else { z.value }
+    t.add_ask(states.Ask { input, how, value })
+    true
+}
+
+/// What sets a value: to one that the file has, or to another value.
+priv fn change(mut w: Work, f: File, x: Act) -> Option<(states.Do, u32, f32)> fails { Unfit } {
+    let (not, other) = (false, false)
+    let to = f.fact_of(x.what - REF)
+    if to == NONE { return .None }
+    let input = w.input(f, x.what, mut not)?
+    w.written.push(to)
+    let type = f.facts[to].type
+    let sort = sort_of(type)
+    if type == 501 { return .Some((.Flip, input, 0.0)) }
+    // One that only fires has nothing to give to others.
+    if x.type == 614 { return .None }
+    if sort == .Other { fail Unfit { reason: UNFIT } }
+    let from = if x.from == NONE { NONE } else { w.input(f, REF | x.from, mut other)? }
+    if from == NONE {
+        let v = f32.from_bits(f.told(sort, x.value, if sort == .Choice { f.list_of(to) } else { NONE }))
+        return .Some((.Set, input, if not { 1.0 - v } else { v }))
+    }
+    if sort_of(f.facts[f.fact_of(x.from)].type) != sort { fail Unfit { reason: UNFIT } }
+    if not == other { return .Some((.Copy, input, from.to_f32())) }
+    if from == input { .Some((.Flip, input, 0.0)) } else { fail Unfit { reason: UNFIT } }
+}
+
+priv fn acts_of(mut w: Work, f: File, a: Board, m: Machine, all: Span, mut k: Making, mut t: states.Table) -> prog.Span fails { Unfit } {
     let from = t.count(states.ACTS)
     for i in all.at..all.at + all.len {
         if (i - all.at) % 1000 == 999 { fits(t)? }
@@ -204,6 +256,7 @@ priv fn acts_of(f: File, a: Board, m: Machine, all: Span, mut k: Making, mut t: 
             118 if input_of(f, m, x.what, 56) => (.Set, x.what, f32.from_bits(x.value))
             115 if input_of(f, m, x.what, 58) => (.Flip, x.what, 0.0)
             126 if is_movable(f, a, x.what) => (if x.value != 0 { .Drag } else { .Bring }, index_in(mut k.grips, x.what), 0.0)
+            487 | 614 => match change(mut w, f, x)? { .Some(y) => y, .None => continue }
             168 | 169 if is_event(f, a, x.what) => { quiet(f, a, x.what)?; (.Tell, index_in(mut k.events, x.what), 0.0) }
             _ => continue
         }
@@ -314,12 +367,20 @@ priv fn within_shape(f: File, s: u32, target: u32) -> bool {
 }
 
 /// All names as JSON, for the page. It hears nothing of what is in the artboards inside.
-priv fn names_of(f: File, a: Board, m: Machine, events: Vec<u32>) -> Vec<u8> {
+priv fn names_of(f: File, a: Board, m: Machine, events: Vec<u32>, gifts: Vec<Vec<u8>>) -> Vec<u8> {
     let o: Vec<u8> = []
     put(mut o, "{\"name\":")
     quote(mut o, f, m.name)
     put(mut o, ",\"inputs\":[")
     for i in 0..f.own(m).inputs.len { if i > 0 { o.push(',') }; quote(mut o, f, f.inputs[m.inputs.at + i].name) }
+    // Values are at the end, after the inputs of artboards inside.
+    if !gifts.is_empty() {
+        for _ in f.own(m).inputs.len..m.inputs.len { put(mut o, if o[o.len() - 1] == '[' { "0" } else { ",0" }) }
+        for name in gifts {
+            if o[o.len() - 1] != '[' { o.push(',') }
+            if name.is_empty() { o.push('0') } else { quoted(mut o, name) }
+        }
+    }
     put(mut o, "],\"states\":[")
     let first = true
     for l in m.layers.at..m.layers.at + f.own(m).layers.len {
@@ -371,10 +432,10 @@ priv fn decimal(mut o: Vec<u8>, x: f32) {
     o.push('.')
     for by in [1000i64, 100, 10, 1] { if rest > 0 { o.push('0' + (rest / by).to_u8()); rest = rest % by } }
 }
-priv fn quote(mut o: Vec<u8>, f: File, name: Span) {
+priv fn quote(mut o: Vec<u8>, f: File, name: Span) { quoted(mut o, f.names.view_of()[name.at.to_u64()..name.at.to_u64() + name.len.to_u64()]) }
+priv fn quoted(mut o: Vec<u8>, name: [u8]) {
     o.push('"')
-    for i in name.at..name.at + name.len {
-        let c = f.names[i]
+    for c in name {
         if c == '"' || c == '\\' { o.push('\\'); o.push(c) } else if c < 32 { o.push(' ') } else { o.push(c) }
     }
     o.push('"')

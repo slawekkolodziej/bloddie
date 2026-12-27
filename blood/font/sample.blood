@@ -1,0 +1,56 @@
+/// A small font for tests, also those of other packages. Nothing else asks for it, so no build has it.
+namespace font
+
+priv fn put16(mut b: Vec<u8>, x: i32) { b.push((x >> 8 & 255).to_u8()); b.push((x & 255).to_u8()) }
+
+priv fn put_all(mut b: Vec<u8>, all: [i32]) { for x in all { put16(mut b, x) } }
+
+priv fn put_tag(mut b: Vec<u8>, tag: str) { for c in std.bytes.of_str(tag).view_of() { b.push(c) } }
+
+/// A square with its lower left corner at `x`, 0. Clockwise, as TrueType has it.
+priv fn square(x: i32, side: i32) -> Vec<u8> {
+    let b: Vec<u8> = []
+    put_all(mut b, [1, x, 0, x + side, side, 3, 0])
+    for _ in 0u32..4 { b.push(1) }
+    put_all(mut b, [x, 0, side, 0, 0, side, 0, -side])
+    b
+}
+
+/// Upright letters in a font of 1000 units: A, V, f and i are squares of 100 to 400, and glyph 5 is f and i in one. A
+/// and V are 50 closer to each other than others.
+pub fn sample() -> Vec<u8> {
+    let glyphs: Vec<Vec<u8>> = [[], square(0, 100), square(0, 200), square(0, 300), square(0, 400), []]
+    // Made of the first two, the second half as large.
+    let both: Vec<u8> = []
+    put_all(mut both, [-1, 0, 0, 0, 0, 0x23, 1, 0, 0, 0x0B, 2, 300, 10, 0x2000])
+    glyphs[5] = move both
+    let (glyf, loca): (Vec<u8>, Vec<u8>) = ([], [])
+    for g in glyphs { put16(mut loca, (glyf.len() / 2).to_i32()); glyf.append_copy(g) }
+    put16(mut loca, (glyf.len() / 2).to_i32())
+    let (head, hhea, maxp, hmtx, cmap, kern, gsub): (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) = ([], [], [], [], [], [], [])
+    put_all(mut head, [1, 0, 0, 0, 0, 0, 0, 0, 0, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    put_all(mut hhea, [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6])
+    put_all(mut maxp, [1, 0, 6])
+    put_all(mut hmtx, [500, 0, 500, 0, 500, 0, 500, 0, 500, 0, 900, 0])
+    // Segments of one character each, and the last one.
+    put_all(mut cmap, [0, 1, 3, 1, 0, 12, 4, 56, 0, 10, 0, 0, 0, 65, 86, 102, 105, -1, 0, 65, 86, 102, 105, -1, 1 - 65, 2 - 86, 3 - 102, 4 - 105, 1, 0, 0, 0, 0, 0])
+    put_all(mut kern, [0, 1, 0, 20, 1, 1, 0, 0, 0, 1, 2, -50])
+    put_all(mut gsub, [1, 0, 10, 30, 44])
+    put_all(mut gsub, [1])
+    put_tag(mut gsub, "DFLT")
+    put_all(mut gsub, [8, 4, 0, 0, -1, 1, 0])
+    put_all(mut gsub, [1])
+    put_tag(mut gsub, "liga")
+    put_all(mut gsub, [8, 0, 1, 0])
+    put_all(mut gsub, [1, 4, 4, 0, 1, 8, 1, 18, 1, 8, 1, 4, 5, 2, 4, 1, 1, 3])
+    let tables: [(str, Vec<u8>); 9] = [("GSUB", gsub), ("cmap", cmap), ("glyf", glyf), ("head", head), ("hhea", hhea), ("hmtx", hmtx), ("kern", kern), ("loca", loca), ("maxp", maxp)]
+    let (out, body): (Vec<u8>, Vec<u8>) = ([], [])
+    put_all(mut out, [1, 0, 9, 0, 0, 0])
+    for (tag, data) in tables {
+        put_tag(mut out, tag)
+        put_all(mut out, [0, 0, 0, (12 + 9 * 16 + body.len()).to_i32(), 0, data.len().to_i32()])
+        body.append_copy(data)
+    }
+    out.append_copy(body)
+    out
+}

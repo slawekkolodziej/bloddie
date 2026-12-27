@@ -95,10 +95,10 @@ test "a type that nobody knows says so and does not get in the way" {
     let n = Maker.new()
     n.add(23, [], [], [])
     n.add(1, [], [(7, 100.0), (8, 50.0)], [])
-    n.add(134, [(5, 0)], [], [])
+    n.add(547, [(5, 0)], [], [])
     n.add(31, [], [], [])
     let g = read(n.out)?
-    assert g.missing(0) == [134]
+    assert g.missing(0) == [547]
     assert program(n.out) is .None
 }
 

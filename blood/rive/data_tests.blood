@@ -1,0 +1,245 @@
+/// What is tied to data: where it is at first, and what comes of it when a page, the pointer or a machine changes a value.
+namespace rive
+
+/// An object with whole numbers and some bytes.
+pub fn Maker.thing(mut m: Maker, type: u32, whole: [(u32, u32)], key: u32, data: [u8]) {
+    m.num(type)
+    for (k, x) in whole { m.num(k); m.num(x) }
+    m.num(key)
+    m.num(data.len.to_u32())
+    for x in data { m.out.push(x) }
+    m.num(0)
+}
+
+/// A model with the fields `x` that begins with 30, `on`, `go` and `way`, which is `up` or `down`.
+priv fn told_of() -> Maker {
+    let m = Maker.new()
+    m.add(23, [], [], [])
+    m.add(438, [], [], [])
+    m.thing(445, [], 578, ['u', 'p'])
+    m.thing(445, [], 578, ['d', 'o', 'w', 'n'])
+    m.add(435, [], [], [])
+    m.thing(431, [], 557, ['x'])
+    m.thing(448, [], 557, ['o', 'n'])
+    m.thing(502, [], 557, ['g', 'o'])
+    m.thing(439, [(574, 0)], 557, ['w', 'a', 'y'])
+    m.thing(440, [], 557, ['i', 'n', 'k'])
+    m.add(437, [(566, 0)], [], [])
+    m.add(442, [(554, 0)], [(575, 30.0)], [])
+    m.add(449, [(554, 1)], [], [])
+    m.add(501, [(554, 2)], [], [])
+    m.add(432, [(554, 3), (560, 1)], [], [])
+    m.add(426, [(554, 4)], [], [(555, GREEN)])
+    m
+}
+priv const GREEN: u32 = 0xFF00_FF00
+priv const F_X: u8 = 0
+priv const F_ON: u8 = 1
+priv const F_GO: u8 = 2
+priv const F_WAY: u8 = 3
+priv const F_INK: u8 = 4
+
+/// Ties a property of the last object to a field.
+pub fn Maker.tied(mut m: Maker, key: u32, field: u8, flags: u32, conv: u32) {
+    if conv == NONE { m.thing(447, [(586, key), (587, flags)], 588, [0, field]) } else { m.thing(447, [(586, key), (587, flags), (660, conv)], 588, [0, field]) }
+}
+/// A board of 100 by 50 with a red square of 10 at (20, 25), whose place across is tied to `x`.
+priv fn Maker.square(mut m: Maker, conv: u32) {
+    m.add(1, [(583, 0)], [(7, 100.0), (8, 50.0)], [])
+    m.add(3, [(5, 0)], [(13, 20.0), (14, 25.0)], [])
+    m.tied(13, F_X, 0, conv)
+    m.add(7, [(5, 1)], [(20, 10.0), (21, 10.0)], [])
+    m.add(20, [(5, 1)], [], [])
+    m.add(18, [(5, 3)], [], [(37, RED)])
+}
+/// A machine that begins with the first animation of the artboard, and has as many of them as there are.
+pub fn Maker.begins(mut m: Maker) {
+    m.add(53, [], [], [])
+    m.add(57, [], [], [])
+    m.add(63, [], [], [])
+    m.add(65, [(151, 1)], [], [])
+    m.add(61, [(149, 0)], [], [])
+}
+/// A condition about a field: `bound` and `value` are the types that hold it, and what it is compared with.
+priv fn Maker.asks(mut m: Maker, field: u8, bound: u32, key: u32, value: u32, how: (u32, u32)) {
+    m.add(482, [], [], [])
+    m.add(bound, [], [], [])
+    m.tied(key, field, 0, NONE)
+    m.add(479, [], [], [])
+    m.add(value, [how], [], [])
+}
+priv fn Played.where(s: Played) -> f32 { for op in s.list.ops.view_of() { if op is .Fill { bounds, .. } { return (bounds.x0 + bounds.x1) * 0.5 } }; -1.0 }
+priv fn Played.ink(s: Played) -> u32 { for op in s.list.ops.view_of() { if op is .Fill { paint, .. } { return match s.list.paints[paint] { .Solid { color } => 0xFF00_0000 | (color.r * 255.0).round().to_u32() << 16 | (color.g * 255.0).round().to_u32() << 8 | (color.b * 255.0).round().to_u32(), _ => NONE } } }; NONE }
+pub fn Played.names(s: Played) -> str { std.text.from_utf8(s.t.names) ?? "" }
+
+test "a value moves what is tied to it, from the first picture on" {
+    let m = told_of()
+    m.square(NONE)
+    m.add(31, [], [], [])
+    m.begins()
+    let s = show(m)
+    assert s.where() == 30.0
+    assert s.names().contains("\"inputs\":[\"x\"]")
+    s.l.set(s.t, 0, 70.0)
+    s.go(0.1)
+    assert s.where() == 70.0
+}
+
+test "without a machine the values are those of the file" {
+    let m = told_of()
+    m.square(NONE)
+    m.add(31, [], [], [])
+    assert boxes(m.out, 0.0)[0].x0 == 25.0
+}
+
+test "a file whose artboard is shown with nothing looks as it says itself" {
+    let m = told_of()
+    m.board()
+    m.add(3, [(5, 0)], [(13, 20.0), (14, 25.0)], [])
+    m.tied(13, F_X, 0, NONE)
+    m.add(7, [(5, 1)], [(20, 10.0), (21, 10.0)], [])
+    m.add(20, [(5, 1)], [], [])
+    m.add(18, [(5, 3)], [], [(37, RED)])
+    m.add(31, [], [], [])
+    assert boxes(m.out, 0.0)[0].x0 == 15.0
+}
+
+test "a color is tied like a place" {
+    let m = told_of()
+    m.square(NONE)
+    m.tied(37, F_INK, 0, NONE)
+    m.add(31, [], [], [])
+    m.begins()
+    let s = show(m)
+    let first = s.ink()
+    s.l.set(s.t, 0, 0.0)
+    s.go(0.1)
+    assert s.names().contains("\"inputs\":[\"x\",\"ink\"]") && first == GREEN && s.ink() == GREEN
+}
+
+/// The square and a machine whose second state holds it at 40 down.
+priv fn Maker.two(mut m: Maker, field: u8, bound: u32, key: u32, value: u32, how: (u32, u32)) {
+    m.square(NONE)
+    m.add(31, [], [], [])
+    m.add(31, [], [], [])
+    m.add(25, [(51, 1)], [], [])
+    m.add(26, [(53, 14)], [], [])
+    m.add(30, [], [(70, 40.0)], [])
+    m.add(53, [], [], [])
+    m.add(57, [], [], [])
+    m.add(63, [], [], [])
+    m.add(65, [(151, 1)], [], [])
+    m.add(61, [(149, 0)], [], [])
+    m.add(65, [(151, 2)], [], [])
+    m.add(482, [], [], [])
+    m.add(bound, [], [], [])
+    m.tied(key, field, 0, NONE)
+    m.add(479, [], [], [])
+    // Numbers are written as such.
+    if value == 484 { m.add(value, [], [(how.0, how.1.to_f32())], []) } else { m.add(value, [how], [], []) }
+    m.add(61, [(149, 1)], [], [])
+}
+/// A listener on the square: a click on it writes to a field.
+priv fn Maker.clicked(mut m: Maker, field: u8, bound: u32, key: u32, how: (u32, u32), flags: u32) {
+    m.add(114, [(224, 1), (225, 6)], [], [])
+    if key == 636 { m.add(bound, [], [(key, how.1.to_f32())], []) } else { m.add(bound, [how], [], []) }
+    m.tied(key, field, flags, NONE)
+    m.add(487, [], [], [])
+}
+priv fn Played.click(mut s: Played) { for kind in [4u32, 8] { s.l.point(s.t, s.p, mut s.r, kind, geom.vec2(20.0, s.down())) }; s.go(0.1) }
+priv fn Played.down(s: Played) -> f32 { for op in s.list.ops.view_of() { if op is .Fill { bounds, .. } { return (bounds.y0 + bounds.y1) * 0.5 } }; -1.0 }
+/// How low the square is before and after a value is set.
+priv fn Played.told(mut s: Played, value: f32) -> (f32, f32) {
+    s.go(0.1)
+    let before = s.down()
+    // The place of the square is a value, too, and comes first.
+    let at = if s.names().contains("[\"x\"]") { 0 } else { 1 }
+    s.l.set(s.t, at, value)
+    s.go(0.1)
+    (before, s.down())
+}
+
+test "a machine asks for flags, numbers and choices" {
+    let flag = told_of()
+    flag.two(F_ON, 472, 634, 481, (647, 1))
+    let f = show(flag)
+    assert f.told(1.0) == (25.0, 40.0)
+    let number = told_of()
+    number.two(F_X, 473, 636, 484, (652, 60))
+    let n = show(number)
+    assert n.told(60.0) == (25.0, 40.0)
+    let choice = told_of()
+    choice.two(F_WAY, 474, 637, 485, (653, 0))
+    let c = show(choice)
+    assert c.told(mark_of(['u', 'p'])) == (25.0, 40.0)
+}
+
+test "a click writes to the data, and the machine hears it" {
+    let m = told_of()
+    m.two(F_ON, 472, 634, 481, (647, 1))
+    m.clicked(F_ON, 472, 634, (634, 1), 1)
+    let s = show(m)
+    // Rive's names for that: the value goes from the listener to the data.
+    s.l.set(s.t, 0, 20.0)
+    s.go(0.1)
+    assert s.down() == 25.0
+    s.click()
+    assert s.down() == 40.0
+}
+
+test "a trigger of the data works once" {
+    let m = told_of()
+    m.two(F_GO, 503, 686, 505, (689, 0))
+    let s = show(m)
+    s.go(0.1)
+    assert s.down() == 25.0
+    s.l.set(s.t, 1, 1.0)
+    s.go(0.1)
+    assert s.down() == 40.0 && s.l.values[1] == 0.0
+}
+
+test "converters reckon with values: ranges, sums and whole numbers" {
+    // From 0 to 100 becomes 10 to 60, and half of that.
+    let m = Maker.new()
+    m.add(23, [], [], [])
+    m.add(519, [(715, 3)], [(716, 0.0), (717, 100.0), (718, 10.0), (719, 60.0)], [])
+    m.add(500, [(682, 2)], [(681, 0.5)], [])
+    m.add(499, [], [], [])
+    m.add(498, [(679, 0)], [], [])
+    m.add(498, [(679, 1)], [], [])
+    m.add(435, [], [], [])
+    m.thing(431, [], 557, ['x'])
+    m.add(437, [(566, 0)], [], [])
+    m.add(442, [(554, 0)], [(575, 40.0)], [])
+    m.square(2)
+    m.add(31, [], [], [])
+    m.begins()
+    let s = show(m)
+    assert s.where() == 15.0
+    s.l.set(s.t, 0, 1000.0)
+    s.go(0.1)
+    assert s.where() == 30.0
+}
+
+test "data that leads nowhere or in circles is refused or left out, and does no harm" {
+    // A path that goes past all fields, a converter that is made of itself, a model that holds itself.
+    let m = told_of()
+    m.add(499, [], [], [])
+    m.add(498, [(679, 0)], [], [])
+    m.square(0)
+    m.thing(447, [(586, 14)], 588, [0, 77, 3, 200, 200, 200, 200, 200, 200])
+    m.thing(447, [(586, 13), (660, 9999)], 588, [])
+    m.add(31, [], [], [])
+    m.begins()
+    let _ = program(m.out)
+    let round = Maker.new()
+    round.add(23, [], [], [])
+    round.add(435, [], [], [])
+    round.thing(436, [(565, 0)], 557, ['i', 'n'])
+    round.add(437, [(566, 0)], [], [])
+    round.add(444, [(554, 0), (577, 0)], [], [])
+    round.square(NONE)
+    round.add(31, [], [], [])
+    round.begins()
+    let _ = program(round.out)
+}

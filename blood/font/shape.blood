@@ -1,0 +1,62 @@
+/// Glyphs for a piece of text, one after the other, for whoever places them itself.
+namespace font
+
+/// `from`: the first of the characters that it stands for. `wide`: how far the next one is, in sizes of the font.
+@derive(Copy, Show)
+pub struct Glyph { pub id: u32, pub from: u32, pub wide: f32 }
+
+/// A glyph that shows nothing and has no width.
+pub const NOTHING: u32 = 0xFFFF_FFFF
+
+/// Numbers for places are whole in this many parts of the size, as with others who lay out text.
+priv const GRID: f32 = 2048.0
+
+/// How far a font goes above and below the line, in its sizes.
+pub fn Face.heights(f: Face) -> (f32, f32) {
+    let (os2, hhea) = (table(f, T_OS2), table(f, T_HHEA))
+    let typo = (short(os2, 68), short(os2, 70))
+    let (up, down) = if word(os2, 62) & 128 != 0 && typo != (0, 0) { typo } else if (short(hhea, 4), short(hhea, 6)) != (0, 0) { (short(hhea, 4), short(hhea, 6)) } else if typo != (0, 0) { typo } else { (word(os2, 74).to_i32(), -word(os2, 76).to_i32()) }
+    (f.even(up.to_f32()), f.even(-down.to_f32()))
+}
+
+priv fn Face.even(f: Face, x: f32) -> f32 { (x * GRID / f.units).round() / GRID }
+
+/// Whether a text can be made of glyphs next to each other at all.
+pub fn is_plain(c: u32) -> bool { is_simple(c) }
+
+/// The glyphs for characters of one kind of writing. Those that the font does not have are its glyph 0. `left` is what may be done for all of them.
+pub fn Face.shape(f: Face, chars: [u32], mut left: u32) -> Vec<Glyph> {
+    let run = Run { ids: [], from: [] }
+    let all: Vec<u32> = []
+    for i in 0..chars.len {
+        let c = chars[i]
+        all.push(c)
+        let id = glyph_of(f, c)
+        if id == 0 { id = glyph_of(f, stand_in(c)) }
+        run.ids.push(if is_nothing(c) { NOTHING } else { id })
+        run.from.push(i.to_u32())
+    }
+    let script = script_of(all)
+    substitute(table(f, T_GSUB), script, FEATURES, mut run, mut left)
+    let pairs = lookups(table(f, T_GPOS), script, ["kern"])
+    let out: Vec<Glyph> = []
+    for i in 0..run.ids.len() {
+        let id = run.ids[i]
+        let wide = if id == NOTHING { 0.0 } else { f.even(advance(f, id)) }
+        if id != NOTHING && i + 1 < run.ids.len() && run.ids[i + 1] != NOTHING { wide += f.even(kerning(f, pairs, id, run.ids[i + 1])) }
+        out.push(Glyph { id, from: run.from[i], wide })
+    }
+    out
+}
+
+/// Appends the outline of a glyph of size 1 through `m`. `left`: how many points there may be.
+pub fn Face.draw(f: Face, id: u32, m: geom.Mat, mut left: u32, mut out: geom.Path) fails { Error } {
+    if id == NOTHING { return }
+    let purse = Purse { points: left }
+    let k = 1.0 / f.units
+    let to = m.mul(geom.Mat { a: k, b: 0.0, c: 0.0, d: -k, tx: 0.0, ty: 0.0 })
+    let had = out.pts.len()
+    match f.outlines { .Cff => drawn_cff(f, id, to, mut purse, mut out)?, _ => drawn_glyf(f, id, to, 0, mut purse, mut out)? }
+    let took = std.num.max((out.pts.len() - had).to_u32(), left - purse.points)
+    left -= std.num.min(took, left)
+}

@@ -85,7 +85,9 @@ pub struct Live {
     priv grips: Vec<u32>
     /// Where in the code an input gets its value from, and what was there.
     priv feeds: Vec<(u32, u32)>
-    /// The same for all `SLIDE`.
+    /// Where registers are that get what is in an input.
+    priv gives: Vec<u32>
+    /// The same as in `feeds` for all `SLIDE`.
     priv slides: Vec<(u32, u32)>
     priv luck: u32
 }
@@ -94,11 +96,11 @@ pub fn Live.new(t: Table, p: prog.Program, mut r: prog.Runner) -> Live {
     let l = Live {
         room: ROOM, marks: [], mark: 0
         values: [], used: Vec.filled<bool>((t.count(LAYERS) * t.count(INPUTS)).to_u64(), false), lanes: [], runs: [], ears: [], news: [], who: 0, owners: Vec.filled<u32>(t.count(LISTENERS).to_u64(), 0), passed: [], said: [], awake: true
-        touches: prog.find(p, prog.TOUCH), grips: prog.find(p, prog.GRIP), feeds: [], slides: [], luck: 0x9E37_79B9
+        touches: prog.find(p, prog.TOUCH), grips: prog.find(p, prog.GRIP), feeds: [], gives: prog.find(p, prog.GIVE), slides: [], luck: 0x9E37_79B9
     }
     r.led = true
     for at in prog.find(p, prog.SLIDE) { l.slides.push((at, NONE)) }
-    for i in 0..t.count(INPUTS) { let x = t.input(i); l.values.push(if x.kind == .Trigger { 0.0 } else { x.value }) }
+    for i in 0..t.count(INPUTS) { let x = t.input(i); l.values.push(if x.kind is .Trigger | .Cue || !x.value.is_finite() && x.kind != .Color { 0.0 } else { x.value }) }
     for _ in 0..t.count(LISTENERS) { l.ears.push(Ear { over: false, was: false, phase: 0, last: geom.ORIGIN, done: false }) }
     for i in 0..t.count(LAYERS) {
         for _ in 0..2 { l.runs.push(Run { state: NONE, clocks: [], much: [], base: [] }) }
@@ -108,6 +110,7 @@ pub fn Live.new(t: Table, p: prog.Program, mut r: prog.Runner) -> Live {
     for at in prog.find(p, prog.WHILE) { let i = p.code[at + 1]; if i < l.lanes.len() { l.lanes[i].gate = at; l.lanes[i].fresh = p.code[at + 2] != 0 } }
     for at in prog.find(p, prog.FEED) { l.feeds.push((at, r.regs[p.code[at + 2]])) }
     for i in 0..t.count(LAYERS) { let first = t.layer(i).entry; if first != NONE { l.enter(t, p, mut r, i, first) } }
+    l.give(p, mut r)
     l
 }
 
@@ -116,6 +119,7 @@ pub fn moves(t: Table, p: prog.Program) -> Vec<u32> {
     let there = Vec.filled<bool>(p.regs.len(), false)
     for i in 0..t.count(PARTS) { let c = p.clips[t.part(i).clip].channels; for k in c.at..c.at + c.len { if p.channels[k].mix < 3 { there[p.channels[k].reg] = true } } }
     for at in prog.find(p, prog.GRIP) { there[p.code[at + 1]] = true; there[p.code[at + 2]] = true }
+    for at in prog.find(p, prog.GIVE) { there[p.code[at + 2]] = true }
     let out: Vec<u32> = []
     for i in 0..there.len() { if there[i] { out.push(i.to_u32()) } }
     out
@@ -128,14 +132,19 @@ priv fn Live.say(mut l: Live, what: u32, a: u32, b: u32, c: u32) {
 
 /// Sets an input, or fires a trigger.
 pub fn Live.set(mut l: Live, t: Table, input: u32, x: f32) {
-    if input >= t.count(INPUTS) || !x.is_finite() { return }
+    if input >= t.count(INPUTS) { return }
     let old = l.values[input]
     let kind = t.input(input).kind
-    let x = match kind { .Number => x, .Trigger => 1.0, .Flag => if x != 0.0 { 1.0 } else { 0.0 } }
-    if x == old { return }
+    if !x.is_finite() && kind != .Color { return }
+    let x = match kind { .Trigger | .Cue => 1.0, .Flag => if x != 0.0 { 1.0 } else { 0.0 }, _ => x }
+    if x.to_bits() == old.to_bits() { return }
     l.values[input] = x
     l.awake = true
-    if kind == .Trigger { l.say(FIRED, input, 0, 0) } else { l.say(if kind == .Flag { CHANGED + 1 } else { CHANGED }, input, old.to_bits(), x.to_bits()) }
+    match kind {
+        .Trigger | .Cue => l.say(FIRED, input, 0, 0)
+        .Flag | .Number => l.say(if kind == .Flag { CHANGED + 1 } else { CHANGED }, input, old.to_bits(), x.to_bits())
+        _ => {}
+    }
 }
 
 pub fn Live.tell(mut l: Live, event: u32) {
@@ -168,6 +177,13 @@ pub fn Live.step(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner, dt:
             if any { moved = true; l.advance(t, p, mut r, g, 0.0) }
         }
         if !moved { break }
+    }
+    l.give(p, mut r)
+    let all = t.count(INPUTS)
+    for i in 0..all {
+        if l.values[i] == 0.0 || t.input(i).kind != .Cue { continue }
+        l.values[i] = 0.0
+        for k in 0..t.count(LAYERS) { l.used[k * all + i] = false }
     }
     if !l.news.is_empty() { l.awake = true }
 }
@@ -209,8 +225,11 @@ priv fn Live.advance(mut l: Live, t: Table, p: prog.Program, mut r: prog.Runner,
     }
     for i in own.at..own.at + own.len { if t.input(i).kind == .Trigger { l.values[i] = 0.0 } }
     let all = t.count(INPUTS)
-    for i in s.at * all..(s.at + s.len) * all { l.used[i] = false }
+    for i in s.at * all..(s.at + s.len) * all { if l.used[i] && t.input(i % all).kind != .Cue { l.used[i] = false } }
 }
+
+/// Hands inputs on to the program.
+priv fn Live.give(l: Live, p: prog.Program, mut r: prog.Runner) { for at in l.gives { if p.code[at + 1] < l.values.len() { r.regs[p.code[at + 2]] = l.values[p.code[at + 1]].to_bits() } } }
 
 /// Whether something else keeps a layer from going on.
 priv fn Live.stands(l: Live, p: prog.Program, r: prog.Runner, i: u32) -> bool {
@@ -226,7 +245,7 @@ priv fn Live.feed(mut l: Live, t: Table, p: prog.Program, r: prog.Runner) {
         let (input, now) = (p.code[at + 1], r.regs[p.code[at + 2]])
         if now == last || input >= t.count(INPUTS) { continue }
         l.feeds[i] = (at, now)
-        l.set(t, input, if t.input(input).kind == .Number { f32.from_bits(now) } else if now != 0 { 1.0 } else { 0.0 })
+        l.set(t, input, if t.input(input).kind is .Number | .Color | .Word { f32.from_bits(now) } else if now != 0 { 1.0 } else { 0.0 })
     }
 }
 

@@ -27,23 +27,29 @@ priv fn drawn_glyf(f: Face, glyph: u32, m: geom.Mat, depth: u32, mut purse: Purs
             let w = all[glyph]
             let b = table(f, T_GLYF)
             if w.contours == 0 { return }
-            if w.contours < 0 { return f.parts(rest(b, w.parts.to_u64()), m, depth, mut purse, mut out)? }
+            if w.contours < 0 { return f.parts(rest(b, w.parts.to_u64()), m, [], depth, mut purse, mut out)? }
             woven_dots(b, w, mut purse, mut dots, mut ends)?
             let left: f32 = std.f32.INFINITY
             for d in dots { left = geom.min(left, d.at.x) }
             if bearing(f, glyph) is .Some(x) { shift = x - left }
         }
         _ => {
-            let long_ones = word(table(f, T_HEAD), 50) != 0
-            let i = glyph.to_u64()
-            let loca = table(f, T_LOCA)
-            let (from, to) = if long_ones { (long(loca, i * 4).to_u64(), long(loca, i * 4 + 4).to_u64()) } else { (word(loca, i * 2).to_u64() * 2, word(loca, i * 2 + 2).to_u64() * 2) }
-            if to <= from { return }
-            let b = part(table(f, T_GLYF), from, to - from)
+            let b = bytes_of(f, glyph)
+            if b.is_empty() { return }
             // Whoever draws text puts the left edge where the metrics say, which some fonts need.
             if bearing(f, glyph) is .Some(x) { shift = x - short(b, 2).to_f32() }
-            if short(b, 0) < 0 { return f.parts(rest(b, 10), if depth == 0 { m.mul(geom.Mat.translate(shift, 0.0)) } else { m }, depth, mut purse, mut out)? }
+            if short(b, 0) < 0 {
+                let n = dots_of(f, glyph).to_u64()
+                let moved = deltas(f, glyph, n + 4, [], [])
+                if !moved.is_empty() { shift -= moved[n].x }
+                return f.parts(rest(b, 10), if depth == 0 { m.mul(geom.Mat.translate(shift, 0.0)) } else { m }, moved, depth, mut purse, mut out)?
+            }
             plain_dots(b, mut purse, mut dots, mut ends)?
+            let moved = deltas(f, glyph, dots.len() + 4, dots, ends)
+            if !moved.is_empty() {
+                shift -= moved[dots.len()].x
+                for i in 0..dots.len() { dots[i].at = dots[i].at.add(moved[i]) }
+            }
         }
     }
     // Only of what is a character by itself.
@@ -56,8 +62,10 @@ priv fn drawn_glyf(f: Face, glyph: u32, m: geom.Mat, depth: u32, mut purse: Purs
 }
 
 /// A glyph that is made of others.
-priv fn Face.parts(f: Face, b: [u8], m: geom.Mat, depth: u32, mut purse: Purse, mut out: geom.Path) fails { Error } {
+/// `moved`: how far each of them is from where the file puts it.
+priv fn Face.parts(f: Face, b: [u8], m: geom.Mat, moved: [geom.Vec2], depth: u32, mut purse: Purse, mut out: geom.Path) fails { Error } {
     let at: u64 = 0
+    let k: u64 = 0
     loop {
         if at + 4 > b.len() || purse.points < 10 { fail Error { reason: DAMAGED } }
         purse.points -= 10
@@ -75,11 +83,37 @@ priv fn Face.parts(f: Face, b: [u8], m: geom.Mat, depth: u32, mut purse: Purse, 
         else if flags & 0x80 != 0 { own = geom.Mat { a: turn[0], b: turn[1], c: turn[2], d: turn[3], tx: 0.0, ty: 0.0 }; at += 8 }
         let to = geom.vec2(x.to_f32(), y.to_f32())
         if flags & 0x800 != 0 { to = geom.vec2(to.x * geom.vec2(own.a, own.b).len(), to.y * geom.vec2(own.c, own.d).len()) }
+        if k < moved.len { to = to.add(moved[k]) }
+        k += 1
         own.tx = to.x
         own.ty = to.y
         drawn_glyf(f, glyph, m.mul(own), depth + 1, mut purse, mut out)?
         if flags & 0x20 == 0 { return }
     }
+}
+
+/// How many points a glyph has, or how many others it is made of.
+priv fn dots_of(f: Face, glyph: u32) -> u32 {
+    if glyph >= f.glyphs || !(f.outlines is .Glyf) { return 0 }
+    let b = bytes_of(f, glyph)
+    let n = short(b, 0)
+    if n >= 0 { return if n == 0 { 0 } else { word(b, 8 + n.to_u64() * 2) + 1 } }
+    let (at, count) = (10u64, 0u32)
+    while at < b.len() {
+        let flags = word(b, at)
+        at += 4 + if flags & 1 != 0 { 4 } else { 2 } + if flags & 8 != 0 { 2 } else if flags & 0x40 != 0 { 4 } else if flags & 0x80 != 0 { 8 } else { 0 }
+        count += 1
+        if flags & 0x20 == 0 { break }
+    }
+    count
+}
+
+/// Where a glyph is, if the font is not WOFF2.
+priv fn bytes_of(f: Face, glyph: u32) -> [u8] {
+    let i = glyph.to_u64()
+    let loca = table(f, T_LOCA)
+    let (from, to) = if word(table(f, T_HEAD), 50) != 0 { (long(loca, i * 4).to_u64(), long(loca, i * 4 + 4).to_u64()) } else { (word(loca, i * 2).to_u64() * 2, word(loca, i * 2 + 2).to_u64() * 2) }
+    part(table(f, T_GLYF), from, if to <= from { 0 } else { to - from })
 }
 
 priv fn tiny(b: [u8], at: u64) -> i32 { let x = byte(b, at).to_i32(); if x > 127 { x - 256 } else { x } }

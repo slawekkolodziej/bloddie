@@ -10,12 +10,25 @@ priv fn rolled(mut seed: u64) -> u64 {
     seed
 }
 
-/// A few bytes are others, and now and then the end is gone.
-priv fn damaged(data: [u8], mut seed: u64) -> Vec<u8> {
+/// Where the fonts of a file are, each from where to where.
+priv fn fonts_in(data: [u8]) -> Vec<(u64, u64)> {
+    let f = rive.read(data) catch { _ => return [] }
+    let out: Vec<(u64, u64)> = []
+    for i in 0..f.assets.len() { let a = f.assets[i]; if a.len > 400 && f.fonts.contains(i.to_u32()) { out.push((a.at.to_u64(), a.at.to_u64() + a.len.to_u64())) } }
+    out
+}
+
+/// A few bytes are others, and now and then the end is gone. Fonts are most of a file, so what is around them gets half of it, and the tables at their start more than their share.
+priv fn damaged(data: [u8], fonts: Vec<(u64, u64)>, mut seed: u64) -> Vec<u8> {
     let out = data.to_vec()
     if out.is_empty() { return out }
     for _ in 0..rolled(mut seed) % 6 + 1 {
         let at = rolled(mut seed) % out.len()
+        let how = rolled(mut seed) % 4
+        if !fonts.is_empty() && how < 3 {
+            for _ in 0..16 { if fonts.any({ x => at >= x.0 && at < x.1 }) { at = rolled(mut seed) % out.len() } }
+            if how == 0 { at = fonts[rolled(mut seed) % fonts.len()].0 + rolled(mut seed) % 400 }
+        }
         out[at] = match rolled(mut seed) % 4 { 0 => 0u8, 1 => 255, 2 => out[at] ^ (1u32 << (rolled(mut seed) % 8).to_u32()).to_u8(), _ => (rolled(mut seed) & 255).to_u8() }
     }
     if rolled(mut seed) % 8 == 0 { out.truncate(rolled(mut seed) % out.len()) }
@@ -26,7 +39,9 @@ priv fn damaged(data: [u8], mut seed: u64) -> Vec<u8> {
 priv fn bare(data: [u8]) -> Vec<u8> {
     let f = rive.read(data) catch { _ => return data.to_vec() }
     let (out, at): (Vec<u8>, u64) = ([], 0)
-    for a in f.assets {
+    for i in 0..f.assets.len() {
+        let a = f.assets[i]
+        if f.fonts.contains(i.to_u32()) { continue }
         let (from, end) = (a.at.to_u64(), a.at.to_u64() + a.len.to_u64())
         if a.len < 2000 || from < at { continue }
         // Its length comes right before it, in as many bytes as it takes for so much.
@@ -49,6 +64,7 @@ priv const PATIENCE: u64 = 10_000
 /// How often there was still a program to play, and the milliseconds of the slowest. Ends with the first that takes too long.
 priv fn harm(data: [u8], times: u32, mut seed: u64) -> (u32, u32, u64) needs { std.sys.Clock } {
     let data = bare(data)
+    let fonts = fonts_in(data)
     let (read, loaded): (u32, u32) = (0, 0)
     let (slowest, began): (u64, u64) = (0, 0)
     for i in 0..times + 1 {
@@ -56,13 +72,13 @@ priv fn harm(data: [u8], times: u32, mut seed: u64) -> (u32, u32, u64) needs { s
         if i > 0 { slowest = std.num.max(slowest, (now - began) / 1_000_000) }
         if i == times || slowest > PATIENCE { break }
         began = now
-        let bad = damaged(data, mut seed)
+        let bad = damaged(data, fonts, mut seed)
         let p = match (move try whole(bad)) { .Ok(p) => move p, .Err(_) => continue }
         read += 1
         play(p)
         let bytes = prog.write(p)
         for _ in 0..4 {
-            let again = damaged(bytes, mut seed)
+            let again = damaged(bytes, [], mut seed)
             let .Some(q) = move prog.load(again) else { continue }
             loaded += 1
             play(q)
@@ -79,7 +95,7 @@ priv fn act_out(data: [u8], mut seed: u64) {
     let (p, t) = answering(f) catch { _ => return }
     let bytes = states.write(t)
     for i in 0..4 {
-        let u = if i == 0 { t } else { let .Some(u) = move states.load(damaged(bytes, mut seed), p) else { continue }; move u }
+        let u = if i == 0 { t } else { let .Some(u) = move states.load(damaged(bytes, [], mut seed), p) else { continue }; move u }
         let s = screen(p)
         let l = states.Live.new(u, p, mut s.r)
         for k in 0..12u32 {

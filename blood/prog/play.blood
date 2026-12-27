@@ -76,8 +76,9 @@ priv fn value_at(p: Program, h: Channel, t: f32) -> u32 {
 
 /// How far something is after `x` of its time, with `ease` as keys have it.
 pub fn eased(p: Program, ease: u32, x: f32) -> f32 {
-    if ease < 2 { return x }
-    let e = p.eases[ease - 2]
+    if ease < 2 { x } else { eased_by(p.eases[ease - 2], x) }
+}
+pub fn eased_by(e: Ease, x: f32) -> f32 {
     match e.way { .Values => x, .Curve => along(e.b, e.d, seek(e.a, e.c, x)), _ => swung(e, x) }
 }
 

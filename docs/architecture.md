@@ -80,6 +80,7 @@ them too.
 - The build turns a file that only plays an animation into CSS or a compiled file, like a Lottie file.
 - A file with a state machine becomes a program. `packages/rive` plays it with the same `Player` and worker, but with `blood/reel` behind them.
 - `bloddie/riv` does this translation in the browser instead.
+  What reads fonts for it is a module, `riv-text.wasm`, and loads for files with texts. `scripts/split-wasm.sh` cuts it off, by the rules in `scripts/riv-modules.txt`.
 
 A page can have both kinds of files. There is one `<bloddie-player>` for both, and `static Player` of its class says who plays. `packages/rive` puts a
 function there that picks a player by the file (`teach.ts`). Each player has its own worker.

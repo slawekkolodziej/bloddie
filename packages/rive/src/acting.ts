@@ -12,7 +12,8 @@ export interface Exports extends Common {
 /** What everything in a machine is called, as blood/rive writes it. */
 export interface Names {
   name: string
-  inputs: string[]
+  /** The values of data binding come after the inputs. 0: it is in another artboard than the first. */
+  inputs: (string | 0)[]
   states: string[]
   events: { eventName: string; url?: string; target?: string; properties?: object }[]
 }
@@ -31,6 +32,7 @@ export const enum Do {
   Read,
   Names,
   Kind,
+  Paint,
   Pointer = 256,
 }
 

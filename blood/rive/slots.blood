@@ -72,6 +72,9 @@ pub const PLACEMENT: u32 = 1
 // Artboards inside.
 pub const WHICH: u32 = 8
 pub const PAUSED: u32 = 9
+// Which thing it is shown with: numbers in `File.steps`.
+pub const PATH_AT: u32 = 10
+pub const PATH_LEN: u32 = 11
 pub const WHICH_CLIP: u32 = 0
 pub const MUCH: u32 = 1
 /// How fast an animation is, or which part of it is shown.
@@ -85,6 +88,43 @@ pub const NET_AT: u32 = 0
 pub const NET_LEN: u32 = 1
 pub const VU: u32 = 2
 pub const VV: u32 = 3
+// Texts, after the numbers that shapes have, too.
+pub const TEXT_W: u32 = 8
+pub const TEXT_H: u32 = 9
+pub const TEXT_X: u32 = 10
+pub const TEXT_Y: u32 = 11
+pub const ALIGN: u32 = 12
+pub const SIZING: u32 = 13
+pub const OVER: u32 = 14
+pub const APART: u32 = 15
+pub const ORIGIN: u32 = 16
+pub const CUTS: u32 = 17
+pub const WRAP: u32 = 18
+pub const UPRIGHT: u32 = 19
+pub const FROM_BASE: u32 = 20
+// Their styles and runs.
+pub const SIZE: u32 = 0
+pub const FONT: u32 = 1
+pub const HEAD: u32 = 2
+pub const GAP: u32 = 3
+pub const SAYS: u32 = 0
+pub const STYLE: u32 = 1
+pub const TAG: u32 = 0
+pub const AXIS: u32 = 1
+/// The first of eight: a place, an origin, a scale, an angle and an opacity.
+pub const GROUP_X: u32 = 0
+pub const FLAGS: u32 = 8
+/// The first of four: where it begins and ends, and where all of it is there.
+pub const FROM: u32 = 0
+pub const MOVED: u32 = 4
+pub const HARD: u32 = 5
+pub const UNITS: u32 = 6
+pub const KIND: u32 = 7
+pub const HOW: u32 = 8
+pub const KEEPS_IN: u32 = 9
+pub const OF_RUN: u32 = 10
+/// [[mark_of]] nothing.
+pub const NO_WORDS: u32 = 0x4B01_1C9D
 // Curves.
 pub const EASE: u32 = 0
 // Bones.
@@ -182,6 +222,49 @@ priv fn slot_of(class: Class, key: u32) -> Option<Slot> {
         (.Artboard, 8) => slot(BOARD_H, 0)
         (.Artboard, 11) => slot(BOARD_X, 0)
         (.Artboard, 12) => slot(BOARD_Y, 0)
+        (.Text, 23) => slot(BLEND, 3)
+        (.Text, 129) => slot(DRAW_FLAGS, 0)
+        (.Text, 285) => slot(TEXT_W, 0)
+        (.Text, 286) => slot(TEXT_H, 0)
+        (.Text, 366) => slot(TEXT_X, 0)
+        (.Text, 367) => slot(TEXT_Y, 0)
+        (.Text, 281) => slot(ALIGN, 0)
+        (.Text, 284) => slot(SIZING, 0)
+        (.Text, 287) => slot(OVER, 0)
+        (.Text, 371) => slot(APART, 0)
+        (.Text, 377) => slot(ORIGIN, 0)
+        (.Text, 446) => slot(CUTS, 0)
+        (.Text, 683) => slot(WRAP, 0)
+        (.Text, 685) => slot(UPRIGHT, 0)
+        (.Text, 703) => slot(FROM_BASE, 1)
+        (.Letters, 274) => slot(SIZE, 0x4140_0000)
+        (.Letters, 279) => slot(FONT, NONE)
+        (.Letters, 370) => slot(HEAD, 0xBF80_0000)
+        (.Letters, 390) => slot(GAP, 0)
+        (.Run, 268) => slot(SAYS, NO_WORDS)
+        (.Run, 272) => slot(STYLE, NONE)
+        (.Axis, 289) => slot(TAG, 0)
+        (.Axis, 288) => slot(AXIS, 0)
+        (.Group, 322) => slot(GROUP_X, 0)
+        (.Group, 323) => slot(GROUP_X + 1, 0)
+        (.Group, 328) => slot(GROUP_X + 2, 0)
+        (.Group, 329) => slot(GROUP_X + 3, 0)
+        (.Group, 330) => slot(GROUP_X + 4, ONE)
+        (.Group, 331) => slot(GROUP_X + 5, ONE)
+        (.Group, 332) => slot(GROUP_X + 6, 0)
+        (.Group, 324) => slot(GROUP_X + 7, ONE)
+        (.Group, 335) => slot(FLAGS, 0)
+        (.Range, 327) => slot(FROM, 0)
+        (.Range, 336) => slot(FROM + 1, ONE)
+        (.Range, 317) => slot(FROM + 2, 0)
+        (.Range, 318) => slot(FROM + 3, ONE)
+        (.Range, 319) => slot(MOVED, 0)
+        (.Range, 334) => slot(HARD, ONE)
+        (.Range, 316) => slot(UNITS, 0)
+        (.Range, 325) => slot(KIND, 0)
+        (.Range, 326) => slot(HOW, 0)
+        (.Range, 333) => slot(KEEPS_IN, 0)
+        (.Range, 378) => slot(OF_RUN, NONE)
         (.Picture, 23) => slot(BLEND, 3)
         (.Picture, 129) => slot(DRAW_FLAGS, 0)
         (.Picture, 206) => slot(ASSET, NONE)
@@ -197,6 +280,10 @@ priv fn slot_of(class: Class, key: u32) -> Option<Slot> {
         (.Inner, 129) => slot(DRAW_FLAGS, 0)
         (.Inner, 197) => slot(WHICH, NONE)
         (.Inner, 895) => slot(PAUSED, 0)
+        // `Reader.node` puts the numbers there.
+        (.Inner, 582) => slot(PATH_LEN, 0)
+        (.Custom, 243) | (.Custom, 245) | (.Custom, 836) | (.Custom, 872) => slot(VALUE, 0)
+        (.Custom, 873) => slot(VALUE + 1, 0)
         (.InnerClip, 198) | (.InnerSlide, 198) | (.InnerMachine, 198) | (.InnerInput, 237) => slot(WHICH_CLIP, NONE)
         (.InnerClip, 200) | (.InnerSlide, 200) => slot(MUCH, ONE)
         (.InnerClip, 199) => slot(RATE, ONE)
@@ -305,7 +392,7 @@ priv fn slot_of(class: Class, key: u32) -> Option<Slot> {
 @inline pub fn is_bone(c: Class) -> bool { c is .Bone | .RootBone }
 @inline pub fn is_paint(c: Class) -> bool { c is .Fill | .Stroke }
 /// Whether it has a place that its children share.
-@inline pub fn is_placed(c: Class) -> bool { is_path(c) || c is .Artboard | .Node | .Shape | .Solo | .RootBone | .Bone | .Inner | .Picture }
+@inline pub fn is_placed(c: Class) -> bool { is_path(c) || c is .Artboard | .Node | .Shape | .Solo | .RootBone | .Bone | .Inner | .Picture | .Text }
 
 priv fn class_of(type: u32) -> Class {
     match type {
@@ -353,12 +440,19 @@ priv fn class_of(type: u32) -> Class {
         81 => .Reach
         92 => .Inner
         100 => .Picture
+        134 => .Text
+        137 => .Letters
+        135 => .Run
+        144 => .Axis
+        159 => .Group
+        158 => .Range
         109 => .Net
         108 | 111 => .Knot
         96 => .InnerClip
         98 => .InnerSlide
         95 => .InnerMachine
         122 | 123 | 124 => .InnerInput
+        127 | 129 | 592 | 616 => .Custom
         _ => .Other
     }
 }

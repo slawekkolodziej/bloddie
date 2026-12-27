@@ -34,7 +34,7 @@ pub fn write(t: Table) -> Vec<u8> {
                 let c = s.byte(k)
                 if c == '?' { continue }
                 // `NONE` is 0.
-                if c == 'f' { for q in 0..4u32 { o.push(((v[i] >> (q * 8)) & 255).to_u8()) } } else { put(mut o, if k > 0 && s.byte(k - 1) == '?' { v[i] + 1 } else { v[i] }) }
+                if c is 'f' | 'x' { for q in 0..4u32 { o.push(((v[i] >> (q * 8)) & 255).to_u8()) } } else { put(mut o, if k > 0 && s.byte(k - 1) == '?' { v[i] + 1 } else { v[i] }) }
                 i += 1
             }
         }
@@ -60,8 +60,7 @@ priv fn Reader.num(mut r: Reader, data: [u8]) -> u32 {
 priv fn Reader.float(mut r: Reader, data: [u8]) -> u32 {
     if data.len - r.at < 4 { r.bad = true; return 0 }
     r.at += 4
-    let x = std.bytes.load_u32_le(data, r.at - 4)
-    if f32.from_bits(x).is_finite() { x } else { 0 }
+    std.bytes.load_u32_le(data, r.at - 4)
 }
 
 /// Nothing if it does not go with this program. Everything that a row names is there, and [[Live]] relies on that.
@@ -84,7 +83,8 @@ pub fn load(data: [u8], p: prog.Program) -> Option<Table> {
             for k in 0..s.len() {
                 let c = s.byte(k)
                 if c == '?' { continue }
-                let x = if c == 'f' { r.float(data) } else { r.num(data) }
+                let x = if c is 'f' | 'x' { r.float(data) } else { r.num(data) }
+                if c == 'f' && !f32.from_bits(x).is_finite() { x = 0 }
                 let before = if k > 0 { s.byte(k - 1) } else { 'n' }
                 if before == '?' { x -= 1 }
                 // A span is two of them, of which the sign before says so for the first.
@@ -92,7 +92,7 @@ pub fn load(data: [u8], p: prog.Program) -> Option<Table> {
                 if before == '(' {
                     let from = t.rows[kind][t.rows[kind].len() - 1].to_u64()
                     if from + x.to_u64() > most[(c - 'a').to_u64()].to_u64() { r.bad = true }
-                } else if !(c == 'f' || c == 'n' || before == '?' && x == NONE) && x >= most[if c == 'v' { EASES } else { (c - 'a').to_u64() }] { r.bad = true }
+                } else if !(c is 'f' | 'n' | 'x' || before == '?' && x == NONE) && x >= most[if c == 'v' { EASES } else { (c - 'a').to_u64() }] { r.bad = true }
                 t.rows[kind].push(x)
             }
             // One without a clip would have no clock.

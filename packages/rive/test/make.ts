@@ -1,4 +1,5 @@
 import { crc32, deflateSync } from 'node:zlib'
+import { font } from '../../core/test/font.ts'
 
 /** Writes .riv files for tests, by https://rive.app/docs/runtimes/advanced-topic/format: ours, and only what each test is about. */
 
@@ -74,8 +75,18 @@ export const door = () => opens(Event)
 export const gate = () => opens(Sound)
 /** An artboard that has nothing but the door in it, with its machine: nobody names what is inside. */
 export const inside = () => riv([[23], [Artboard, { [NAME]: 'Around', [WIDTH]: f(200), [HEIGHT]: f(200) }], [Inner, { [UP]: 0, 197: 1 }], [InnerMachine, { [UP]: 1, 198: 0 }], ...opening(Event).slice(1)])
-/** With text, which nothing here can draw yet. */
-export const words = () => riv([...square(120, red), [Text, { [UP]: 0 }], ...slides])
+/** With a text along a path, which nothing here can draw yet. */
+export const words = () => riv([...square(120, red), [547, { [UP]: 0 }], ...slides])
+/** A green square, and before it a red letter, for which a click puts nothing. Its font has an `A` that is a block. */
+export const letter = () => riv([
+  [23], [FontAsset], [Contents, { 212: font() }], [Artboard, { [NAME]: 'Board', [WIDTH]: f(200), [HEIGHT]: f(200) }],
+  [Text, { [UP]: 0, [X]: f(100), [Y]: f(100), 366: f(0.5), 367: f(0.5) }], [137, { [UP]: 1, 274: f(200), 279: 0 }], [Fill, { [UP]: 2 }], [SolidColor, { [UP]: 3, [COLOR]: argb(red) }], [135, { [UP]: 1, 272: 2, 268: 'A' }],
+  ...square(160, green).slice(2).map(([type, all]): [number, Record<number, Value>] => [type, { ...all, [UP]: all![UP] ? (all![UP] as number) + 5 : 0 }]),
+  ...['A', ''].flatMap((says): Parameters<typeof riv>[0] => [[Animation, { 55: says ? 'Said' : 'Silent', 56: 60, 57: 1 }], [Object_, { 51: 5 }], [Property, { 53: 268 }], [142, { 67: 0, 280: says }]]),
+  [Machine, { 55: 'Letter' }], [Bool, { 138: 'gone', 141: 0 }], [Layer], [Any], [Exit], [Entry], [Link, { 151: 3 }],
+  [Plays, { 149: 0 }], [Link, { 151: 4 }], [IfBool, { 155: 0, 156: 0 }], [Plays, { 149: 1 }],
+  [Listener, { 224: 6, 225: 2 }], [SetsBool, { 227: 0, 228: 2 }],
+])
 
 /** A PNG of 100 by 100 in one color, but for a line of noise at its edge, so that it is worth making smaller. */
 function png([r, g, b]: number[]) {
@@ -89,7 +100,7 @@ function png([r, g, b]: number[]) {
   }
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk('IHDR', Buffer.from([0, 0, 0, 100, 0, 0, 0, 100, 8, 2, 0, 0, 0])), chunk('IDAT', deflateSync(rows, { level: 0 })), chunk('IEND', Buffer.alloc(0))])
 }
-const Asset = 105, Contents = 106, Picture = 100, Mesh = 109, Corner = 108, OPACITY = 18
+const Asset = 105, FontAsset = 141, Contents = 106, Picture = 100, Mesh = 109, Corner = 108, OPACITY = 18
 /** A red image of 160 by 160, which is object 1 of the board. */
 const hung = (): Parameters<typeof riv>[0] => [
   [23], [Asset, { 204: 1 }], [Contents, { 212: png(RED) }], [Artboard, { [NAME]: 'Board', [WIDTH]: f(200), [HEIGHT]: f(200) }],
@@ -111,4 +122,21 @@ export const curtain = () => riv([
   [Layer], [Any], [Exit], [Entry], [Link, { 151: 3 }],
   [Plays, { 149: 0 }], [Link, { 151: 4 }], [IfBool, { 155: 0, 156: 0 }], [Plays, { 149: 1 }],
   [Listener, { 224: 2, 225: 2 }], [SetsBool, { 227: 0, 228: 2 }],
+])
+const Tied = 447, FROM = 586, PATH = 588, FLAGS = 587
+/**
+ * A square whose color is the value `ink`, red at first, over a green one. It goes away while the value `door` is `open`, which
+ * a click makes of it.
+ */
+export const lamp = () => riv([
+  [23], [438], [445, { 578: 'closed' }], [445, { 578: 'open' }], [435], [440, { 557: 'ink' }], [439, { 557: 'door', 574: 0 }],
+  [437, { 566: 0 }], [426, { 554: 0, 555: argb(red) }], [432, { 554: 1, 560: 0 }],
+  [Artboard, { [NAME]: 'Board', [WIDTH]: f(200), [HEIGHT]: f(200), 583: 0 }],
+  ...square(160, green).slice(2), [Tied, { [FROM]: COLOR, [PATH]: Buffer.from([0, 0]) }],
+  ...square(160, green).slice(2).map(([type, all]): [number, Record<number, Value>] => [type, { ...all, [UP]: all![UP] ? (all![UP] as number) + 4 : 0 }]),
+  ...[1, 0].flatMap((to): Parameters<typeof riv>[0] => [[Animation, { 55: to ? 'Closed' : 'Open', 56: 60, 57: 1 }], [Object_, { 51: 1 }], [Property, { 53: OPACITY }], [Number_, { 67: 0, 68: 1, 70: f(to) }]]),
+  [Machine, { 55: 'Lamp' }], [Layer], [Any], [Exit], [Entry], [Link, { 151: 3 }],
+  [Plays, { 149: 0 }], [Link, { 151: 4 }], [482], [474], [Tied, { [FROM]: 637, [PATH]: Buffer.from([0, 1]) }], [479], [485, { 653: 1 }],
+  [Plays, { 149: 1 }], [Link, { 151: 3 }], [482, { 650: 1 }], [474], [Tied, { [FROM]: 637, [PATH]: Buffer.from([0, 1]) }], [479], [485, { 653: 1 }],
+  [Listener, { 224: 1, 225: 2 }], [474, { 637: 1 }], [Tied, { [FROM]: 637, [FLAGS]: 1, [PATH]: Buffer.from([0, 1]) }], [487],
 ])

@@ -29,6 +29,10 @@ pub enum Class {
     Inner, InnerClip, InnerSlide, InnerMachine, InnerInput
     // An image, the triangles that it can be on, and the corners of those.
     Picture, Net, Knot
+    // A value that an artboard has for itself, and that animations can change.
+    Custom
+    // A text, how some of it is written, what it says, a number for a font, and letters that something else moves, with which of them it is.
+    Text, Letters, Run, Axis, Group, Range
 }
 
 /// `type` is the number in the file. `first` and `next` are its first child and the next one of its parent, in the order of the file.
@@ -37,8 +41,9 @@ pub struct Node { pub type: u32, pub class: Class, pub up: u32, pub first: u32, 
 
 /// `order` in `File.orders`: its nodes, parents before children. `start`: the machine that it begins with, counted from its first, or `NONE`.
 /// `own`: how many of the nodes are not from artboards inside. `plain`: the machine for one without any, if something moves in those.
+/// `model`, `refs` and `binds`: what it is shown with, see `data.blood`.
 @derive(Copy, Eq, Show)
-pub struct Board { pub nodes: Span, pub order: Span, pub anims: Span, pub machines: Span, pub start: u32, pub own: u32, pub plain: u32 }
+pub struct Board { pub nodes: Span, pub order: Span, pub anims: Span, pub machines: Span, pub start: u32, pub own: u32, pub plain: u32, pub model: u32, pub refs: Span, pub binds: Span }
 
 /// One artboard of all that are in one: the node that shows it, or `NONE`, its first node, and those it has in `File.orders`.
 @derive(Copy, Eq, Show)
@@ -81,14 +86,16 @@ pub struct Part { pub anim: u32, pub value: f32, pub input: u32 }
 @derive(Copy, Eq, Show)
 pub struct Link { pub to: u32, pub flags: u32, pub ms: u32, pub exit: u32, pub ease: u32, pub weight: u32, pub part: u32, pub asks: Span, pub acts: Span }
 
-/// `op` as in the file, or `FIRED` for a trigger.
+/// `op` as in the file, or `FIRED` for a trigger. `kind`: 0, or for one about data the type of what it compares, and then `other` is what that is if there is no data.
 @derive(Copy, Eq, Show)
-pub struct Ask { pub input: u32, pub op: u32, pub value: f32 }
+pub struct Ask { pub input: u32, pub op: u32, pub value: f32, pub kind: u32, pub other: f32 }
 pub const FIRED: u32 = 99
+pub const NEVER: u32 = 98
 
 /// `type` is the number in the file, `what` an input or a node, `value` as the type has it. `nested`: instead of `what` a node for an input of an artboard inside.
+/// `from`: a [[Ref]] that it takes the value from, or `NONE`.
 @derive(Copy, Eq, Show)
-pub struct Act { pub type: u32, pub late: bool, pub what: u32, pub value: u32, pub nested: u32 }
+pub struct Act { pub type: u32, pub late: bool, pub what: u32, pub value: u32, pub nested: u32, pub from: u32 }
 
 /// `hears`: a bit for each kind. `event`: a node.
 @derive(Copy, Eq, Show)
@@ -136,6 +143,10 @@ pub struct File {
     pub crews: Vec<Crew>
     pub tags: Vec<Tag>
     pub names: Vec<u8>
+    /// Everything that texts can say, by [[mark_of]] it, in `letters`, and the bytes of fonts by their number among the assets.
+    pub words: Map<u32, Span>
+    pub letters: Vec<u8>
+    pub fonts: Map<u32, Vec<u8>>
     pub assets: Vec<Asset>
     /// The corners of triangles, three for each.
     pub nets: Vec<u32>
@@ -143,7 +154,29 @@ pub struct File {
     pub feels: bool
     /// What the evaluator would leave out: an artboard, and the number of a type, or that of a property above `PROPERTY`.
     pub lacks: Vec<(u32, u32)>
+    // What it says about data.
+    pub models: Vec<Model>
+    pub fields: Vec<Field>
+    pub things: Vec<Thing>
+    pub facts: Vec<Fact>
+    /// Lists of choices, and [[mark_of]] each of them.
+    pub choices: Vec<Span>
+    pub marks: Vec<u32>
+    pub refs: Vec<Ref>
+    pub steps: Vec<u32>
+    pub binds: Vec<Bind>
+    pub convs: Vec<Conv>
+    pub members: Vec<u32>
+    pub tokens: Vec<Token>
+    /// Nothing for one that is a script.
+    pub curves: Vec<Option<prog.Ease>>
+    /// Where a value of a thing is, and the first thing of each model.
+    pub known: Map<u64, u32>
+    pub firsts: Vec<u32>
     // Of the artboard that `unfold` was last asked for.
+    pub contexts: Vec<Context>
+    /// Values that decided what is in the artboard, and so cannot change any more.
+    pub settled: Vec<u32>
     pub whole: u32
     pub levels: Vec<Level>
     /// What plays each layer, or `NONE`, as far as there are any from artboards inside.
@@ -158,7 +191,7 @@ pub struct File {
 pub const PROPERTY: u32 = 100_000
 
 pub fn File.empty() -> File {
-    File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], parts: [], links: [], asks: [], acts: [], inputs: [], listeners: [], crews: [], tags: [], names: [], assets: [], nets: [], feels: false, lacks: [], whole: NONE, levels: [], players: [], slides: [], feeds: [], marked: false }
+    File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], parts: [], links: [], asks: [], acts: [], inputs: [], listeners: [], crews: [], tags: [], names: [], words: Map.new(), letters: [], fonts: Map.new(), assets: [], nets: [], feels: false, lacks: [], models: [], fields: [], things: [], facts: [], choices: [], marks: [], refs: [], steps: [], binds: [], convs: [], members: [], tokens: [], curves: [], known: Map.new(), firsts: [], contexts: [], settled: [], whole: NONE, levels: [], players: [], slides: [], feeds: [], marked: false }
 }
 
 /// What of a machine is from the outermost artboard.

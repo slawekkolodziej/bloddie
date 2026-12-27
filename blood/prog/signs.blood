@@ -11,6 +11,7 @@ namespace prog
 priv fn signs(op: u32) -> str {
     match op {
         FADE => "dcr"
+        EASE => "dnr"
         SAME => "dcc"
         PICK => "drcc"
         PLACE => "Dmrrrrr"
@@ -33,7 +34,7 @@ priv fn signs(op: u32) -> str {
         TOUCH => "n(pmr)"
         GRIP => "rrm"
         WHILE => "nnrr(cc)"
-        FEED => "nc"
+        FEED | GIVE => "nc"
         SLIDE => "rrn(cc)"
         IMAGE => "nnnmrn"
         MESH => "ppmnnnrn(n)"

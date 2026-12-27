@@ -2,11 +2,14 @@
 import type { AnimationInfo } from '../../player/src/types.ts'
 import { check } from '../../player/src/worker/engine.ts'
 import { EngineError } from '../../tiny/src/engine.ts'
+import { extend } from './load-live.ts'
 import { Do, Engine as Compiled, type Acting, type Exports as Common } from './acting.ts'
 
 export * from './acting.ts'
 
 export interface Exports extends Common {
+  /** As `tn_load`, but answers 1 if the file has texts and `texts` is 0. */
+  tn_open(data: number, len: number, texts: number): bigint
   tn_info(h: bigint, out: number, n: number): number
   tn_why(data: number, len: number, out: number, n: number): number
   tn_album(h: bigint, data: number, len: number, out: number, n: number): number
@@ -16,6 +19,8 @@ export interface Exports extends Common {
 const MOST = 1000
 
 export class Engine extends Compiled {
+  #texts = 0
+
   /** Why a file cannot be played, or only without its state machine. */
   #why(data: Uint8Array) {
     const x = this.x as Exports
@@ -37,7 +42,13 @@ export class Engine extends Compiled {
 
   override async load(data: Uint8Array): Promise<Acting> {
     const x = this.x as Exports
-    const h = this.lend(data, (ptr) => x.tn_load(ptr, data.length))
+    const open = () => this.lend(data, (ptr) => x.tn_open(ptr, data.length, this.#texts))
+    let h = open()
+    if (h === 1n) {
+      await extend(x)
+      this.#texts = 1
+      h = open()
+    }
     if (!h) throw new EngineError(`This .riv file can't be played: ${this.#why(data)}`)
     const has = check(x.tn_info(h, this.scratch, 5))
     const [width, height, frameRate, firstFrame, lastFrame] = this.numbers(5) as unknown as [number, number, number, number, number]

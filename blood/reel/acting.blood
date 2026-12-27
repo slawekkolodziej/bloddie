@@ -8,6 +8,8 @@ pub const SET: u32 = 3
 pub const READ: u32 = 4
 pub const NAMES: u32 = 5
 pub const KIND: u32 = 6
+/// Sets a color: 256 times the input and its opacity in 255ths, and the rest of it as `0xRRGGBB`. All of it would be too much for one float.
+pub const PAINT: u32 = 7
 
 /// Commands of the clock, as docs/abi.md has them.
 priv const PLAY: u32 = 1

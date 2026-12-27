@@ -1,0 +1,375 @@
+/// Numbers of a picture that are tied to data. Whatever changes a value on its way is written out as arithmetic, so a player only hands the
+/// values to the program and knows nothing else of all this.
+namespace rive
+
+priv const UNFIT: str = "it has data binding that Bloddie can't play yet"
+priv const MOST_CONVS: u32 = 16
+/// A choice from more than that cannot be told by its number while it changes.
+priv const MOST_CHOICES: u32 = 64
+
+/// What a value is on its way to a number.
+@derive(Copy, Eq)
+pub enum Sort { Number, Flag, Color, Choice, Text, Other }
+
+/// `reg` has a float: 1 and 0 for a flag, and [[mark_of]] its name for a choice. `list`: that which a choice is from.
+@derive(Copy)
+priv struct Way { sort: Sort, reg: u32, list: u32 }
+
+priv fn sort_of(type: u32) -> Sort { match type { 442 | 473 => .Number, 449 | 472 => .Flag, 426 | 475 => .Color, 432 | 474 => .Choice, 433 | 471 => .Text, _ => .Other } }
+
+/// Which list a value is a choice from.
+pub fn File.list_of(f: File, fact: u32) -> u32 {
+    for x in f.things { if fact >= x.facts.at && fact < x.facts.at + x.facts.len && x.model.to_u64() < f.models.len() {
+        let s = f.models[x.model].fields
+        let q = f.facts[fact].field
+        return if q < s.len && f.fields[s.at + q].about.to_u64() < f.choices.len() { f.fields[s.at + q].about } else { NONE }
+    } }
+    NONE
+}
+/// The bits that a player has for a value of the file. A choice without a name is its number.
+pub fn File.told(f: File, sort: Sort, value: u32, list: u32) -> u32 {
+    match sort {
+        .Flag => (if value != 0 { 1.0f32 } else { 0.0 }).to_bits()
+        .Choice => if list.to_u64() < f.choices.len() && value < f.choices[list].len { f.marks[f.choices[list].at + value] } else { value.to_f32().to_bits() }
+        .Number | .Color | .Text => value
+        .Other => 0
+    }
+}
+pub fn File.told_first(f: File, w: Work, fact: u32) -> u32 {
+    if w.starts.lookup(fact) is .Some(x) { return x }
+    let sort = sort_of(f.facts[fact].type)
+    f.told(sort, f.facts[fact].value, if sort == .Choice { f.list_of(fact) } else { NONE })
+}
+
+/// Which of the values that a machine has this is, after its own inputs.
+pub fn Work.given(mut w: Work, fact: u32) -> u32 {
+    if w.givens.lookup(fact) is .Some(i) { return i }
+    let i = w.gifts.len().to_u32()
+    w.gifts.push(fact)
+    w.givens.insert(fact, i)
+    i
+}
+
+/// A value as a register: one that changes if there is a machine.
+priv fn told(mut w: Work, f: File, fact: u32) -> Way fails { Unfit } {
+    let sort = sort_of(f.facts[fact].type)
+    if sort == .Other { fail Unfit { reason: UNFIT } }
+    let list = if sort == .Choice { f.list_of(fact) } else { NONE }
+    if w.told.lookup(fact) is .Some(reg) { return Way { sort, reg, list } }
+    let bits = f.told_first(w, fact)
+    let reg = if w.alive { w.b.variable(bits) } else { w.b.constant(bits) }
+    if w.alive { let i = w.given(fact); w.b.draw(prog.GIVE, [w.before + i, reg]) }
+    w.told.insert(fact, reg)
+    Way { sort, reg, list }
+}
+
+/// What a part of a picture gets that is shown with `ctx`, or nothing if there is no such value.
+priv fn meant(mut w: Work, f: File, ref: u32, ctx: u32) -> Option<Way> fails { Unfit } {
+    let fact = f.fact_for(ctx, f.refs[ref].path)
+    if fact == NONE { return .None }
+    let x = told(mut w, f, fact)?
+    let conv = f.refs[ref].conv
+    if conv == NONE { return .Some(x) }
+    .Some(changed(mut w, f, conv, x, 0)?)
+}
+
+priv fn as_number(reg: u32) -> Way { Way { sort: .Number, reg, list: NONE } }
+
+priv fn number_from(mut w: Work, f: File, x: Way) -> u32 fails { Unfit } {
+    match x.sort {
+        .Number | .Flag => x.reg
+        .Choice => {
+            if w.b.is_fixed(x.reg) && x.list == NONE { return x.reg }
+            if x.list == NONE || f.choices[x.list].len > MOST_CHOICES { fail Unfit { reason: UNFIT } }
+            let sum = w.zero
+            for i in 0..f.choices[x.list].len {
+                let it = w.b.constant(f.marks[f.choices[x.list].at + i])
+                let (is, n) = (w.b.math(prog.SAME, x.reg, it), w.b.number(i.to_f32()))
+                let part = w.b.math(prog.MUL, is, n)
+                sum = w.b.math(prog.ADD, sum, part)
+            }
+            sum
+        }
+        _ => fail Unfit { reason: UNFIT }
+    }
+}
+
+/// A value after a converter. One that does not go with it gives 0, as in Rive.
+priv fn changed(mut w: Work, f: File, conv: u32, x: Way, deep: u32) -> Way fails { Unfit } {
+    w.spend(1)?
+    if conv.to_u64() >= f.convs.len() { return x }
+    let c = f.convs[conv]
+    if c.strange || deep > MOST_CONVS { fail Unfit { reason: UNFIT } }
+    if c.type == 499 {
+        let x = x
+        for i in c.parts.at..c.parts.at + c.parts.len { x = changed(mut w, f, f.members[i], x, deep + 1)? }
+        return x
+    }
+    if c.type == 535 { return Way { sort: .Flag, reg: if x.sort == .Flag { w.b.math(prog.SUB, w.one, x.reg) } else { w.zero }, list: NONE } }
+    if c.type == 617 { return as_number(number_from(mut w, f, x)?) }
+    if !(c.type is 489 | 500 | 514 | 515 | 519 | 536) { fail Unfit { reason: UNFIT } }
+    if x.sort != .Number { return as_number(w.zero) }
+    let v = x.reg
+    let reg = match c.type {
+        489 => {
+            let by = w.b.number((10.0f32).pow(c.v[0]))
+            let up = w.b.math(prog.MUL, v, by)
+            let whole = rounded(mut w, up)
+            w.b.math(prog.DIV, whole, by)
+        }
+        519 => ranged(mut w, f, c, v)?
+        536 => formula(mut w, f, c, v)?
+        _ => { let y = w.b.number(c.v[0]); applied(mut w, c.flags, v, y)? }
+    }
+    as_number(reg)
+}
+
+priv fn rounded(mut w: Work, x: u32) -> u32 {
+    let half = w.b.number(0.5)
+    let up = w.b.math(prog.ADD, x, half)
+    w.b.math1(prog.FLOOR, up)
+}
+priv fn ceiled(mut w: Work, x: u32) -> u32 {
+    let back = w.b.math(prog.SUB, w.zero, x)
+    let whole = w.b.math1(prog.FLOOR, back)
+    w.b.math(prog.SUB, w.zero, whole)
+}
+/// The rest of a division, never below 0.
+priv fn rest(mut w: Work, x: u32, y: u32) -> u32 {
+    let a = w.b.math(prog.REST, x, y)
+    let b = w.b.math(prog.ADD, a, y)
+    w.b.math(prog.REST, b, y)
+}
+/// One of the operations by their numbers in a file.
+priv fn applied(mut w: Work, op: u32, x: u32, y: u32) -> u32 fails { Unfit } {
+    let quarter = w.b.number(1.5707964)
+    match op {
+        0 => w.b.math(prog.ADD, x, y)
+        1 => w.b.math(prog.SUB, x, y)
+        2 => w.b.math(prog.MUL, x, y)
+        3 => w.b.math(prog.DIV, x, y)
+        4 => rest(mut w, x, y)
+        5 => w.b.math1(prog.SQRT, x)
+        9 => w.b.math1(prog.COS, x)
+        10 => w.b.math1(prog.SIN, x)
+        11 => { let (s, c) = (w.b.math1(prog.SIN, x), w.b.math1(prog.COS, x)); w.b.math(prog.DIV, s, c) }
+        12 => w.b.math1(prog.ACOS, x)
+        13 => { let a = w.b.math1(prog.ACOS, x); w.b.math(prog.SUB, quarter, a) }
+        14 => w.b.math(prog.ATAN2, x, w.one)
+        15 => w.b.math(prog.ATAN2, x, y)
+        16 => rounded(mut w, x)
+        17 => w.b.math1(prog.FLOOR, x)
+        18 => ceiled(mut w, x)
+        6 | 7 | 8 => {
+            if !w.b.is_fixed(x) || !w.b.is_fixed(y) { fail Unfit { reason: UNFIT } }
+            let (a, b) = (w.b.first(x), w.b.first(y))
+            let v = match op { 6 => a.pow(b), 7 => a.exp(), _ => a.ln() }
+            w.b.number(if v.is_finite() { v } else { 0.0 })
+        }
+        _ => w.zero
+    }
+}
+
+/// From one range to another one.
+priv fn ranged(mut w: Work, f: File, c: Conv, x: u32) -> u32 fails { Unfit } {
+    let (from, to, first, last) = (c.v[0], c.v[1], c.v[2], c.v[3])
+    if first == last { return w.b.number(first) }
+    let (a, b) = (w.b.number(from), w.b.number(to))
+    let v = x
+    if c.flags & 1 != 0 { v = w.b.math(prog.MAX, v, a) }
+    if c.flags & 2 != 0 { v = w.b.math(prog.MIN, v, b) }
+    if c.flags & 4 != 0 {
+        if from >= to { fail Unfit { reason: UNFIT } }
+        let long = w.b.number(to - from)
+        let (below, above) = (w.b.math(prog.LESS, v, a), w.b.math(prog.LESS, b, v))
+        let out = w.b.math(prog.ADD, below, above)
+        let part = rest(mut w, v, long)
+        let within = w.b.math(prog.ADD, part, a)
+        let less = w.b.math(prog.SUB, w.zero, within)
+        let size = w.b.math(prog.MAX, within, less)
+        v = w.b.pick(out, size, v)
+    }
+    let gone = w.b.math(prog.SUB, v, a)
+    let long = w.b.number(to - from)
+    let part = w.b.math(prog.DIV, gone, long)
+    if c.flags & 8 != 0 { part = w.b.math(prog.SUB, w.one, part) }
+    let curve = if c.curve.to_u64() < f.curves.len() { f.curves[c.curve] } else { Option<prog.Ease>.None }
+    if c.curve.to_u64() < f.curves.len() && curve is .None { fail Unfit { reason: UNFIT } }
+    if curve is .Some(e) {
+        if !w.b.is_fixed(part) { fail Unfit { reason: UNFIT } }
+        let p = w.b.first(part)
+        if p > 0.0 && p < 1.0 { part = w.b.number(prog.eased_by(e, p)) }
+    } else if c.flags & 256 != 0 { part = w.b.math(prog.LESS, w.zero, part) }
+    let (much, base) = (w.b.number(last - first), w.b.number(first))
+    let up = w.b.math(prog.MUL, part, much)
+    w.b.math(prog.ADD, up, base)
+}
+
+/// Works a formula out from the inside: what waits for its other side, and what is done.
+priv fn formula(mut w: Work, f: File, c: Conv, x: u32) -> u32 fails { Unfit } {
+    w.spend(c.parts.len.to_u64() * 2)?
+    // Each that waits: which token, and how many arguments it has got.
+    let (waits, done): (Vec<(u32, u32)>, Vec<u32>) = ([], [])
+    for i in c.parts.at..c.parts.at + c.parts.len {
+        let q = f.tokens[i]
+        match q.type {
+            545 => done.push(x)
+            543 => done.push(if q.ref == NONE { w.b.number(q.value) } else { match meant(mut w, f, q.ref, w.ctx)? { .Some(y) => if y.sort == .Number { y.reg } else { w.zero }, .None => w.b.number(q.value) } })
+            541 => {
+                while waits.len() > 0 && !opens(f, waits) && rank(f.tokens[waits[waits.len() - 1].0].what) >= rank(q.what) { finish(mut w, f, mut waits, mut done)? }
+                waits.push((i, 2))
+            }
+            542 | 544 => {
+                let empty = i + 1 < c.parts.at + c.parts.len && f.tokens[i + 1].type == 540
+                waits.push((i, if empty { 0 } else { 1 }))
+            }
+            540 => {
+                while waits.len() > 0 && !opens(f, waits) { finish(mut w, f, mut waits, mut done)? }
+                if waits.len() > 0 { finish(mut w, f, mut waits, mut done)? }
+            }
+            538 => {
+                while waits.len() > 0 && !opens(f, waits) { finish(mut w, f, mut waits, mut done)? }
+                if waits.len() > 0 { waits[waits.len() - 1].1 += 1 }
+            }
+            _ => {}
+        }
+    }
+    while waits.len() > 0 { finish(mut w, f, mut waits, mut done)? }
+    if done.len() == 1 { done[0] } else { x }
+}
+priv fn opens(f: File, waits: Vec<(u32, u32)>) -> bool { f.tokens[waits[waits.len() - 1].0].type is 542 | 544 }
+priv fn rank(op: u32) -> u32 { match op { 0 | 1 => 2, 2 | 3 => 3, _ => 0 } }
+/// The last thing that waits has all it needs.
+priv fn finish(mut w: Work, f: File, mut waits: Vec<(u32, u32)>, mut done: Vec<u32>) fails { Unfit } {
+    if waits.is_empty() { return }
+    let (i, count) = waits.pop() ?? (0, 0)
+    let q = f.tokens[i]
+    if q.type == 544 { return }
+    if q.type == 541 {
+        if done.len() < 2 { return }
+        let y = done.pop() ?? 0
+        let x = done.pop() ?? 0
+        done.push(if q.what > 4 { w.zero } else { applied(mut w, q.what, x, y)? })
+        return
+    }
+    let all: Vec<u32> = []
+    for _ in 0..count { if done.is_empty() { break }; all.push(done.pop() ?? 0) }
+    all.reverse()
+    let n = all.len()
+    done.push(match q.what {
+        0 | 1 if n > 0 => { let x = all[0]; for y in all { x = w.b.math(if q.what == 0 { prog.MIN } else { prog.MAX }, x, y) }; x }
+        2 if n > 0 => rounded(mut w, all[0])
+        3 if n > 0 => ceiled(mut w, all[0])
+        4 if n > 0 => w.b.math1(prog.FLOOR, all[0])
+        5 if n > 0 => w.b.math1(prog.SQRT, all[0])
+        6 | 15 if n > 1 => applied(mut w, q.what, all[0], all[1])?
+        7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 if n > 0 => applied(mut w, q.what, all[0], w.zero)?
+        // Chance would look different in every player.
+        16 => fail Unfit { reason: UNFIT }
+        _ => w.zero
+    })
+}
+
+/// Ties the numbers of a picture to their values. What an animation moves as well gets the value whenever that changes, and keeps it until the animation
+/// says something else.
+priv fn tie(mut w: Work, f: File, binds: Span) fails { Unfit } {
+    let all: Vec<(u32, u32, Bind)> = []
+    for i in binds.at..binds.at + binds.len {
+        w.spend(f.things.len() + 1)?
+        let b = f.binds[i]
+        let class = f.nodes[b.node].class
+        let fact = f.fact_of(b.ref)
+        if fact != NONE && f.nodes[b.node].type == 613 && b.flags & (BACKWARDS | BOTH_WAYS) != 0 && f.facts[fact].type == 501 { w.fired.push((b.node, fact)) }
+        if fact == NONE || class == .Other || class == .Inner && b.key == 197 || class == .Picture && b.key == 206 { continue }
+        let .Some(s) = slot_of(class, b.key) else { fail Unfit { reason: UNFIT } }
+        if class == .Run && b.key == 268 { said(mut w, f, f.nodes[b.node].vals + s.at, fact, b)?; continue }
+        if b.flags & 4 != 0 || b.flags & BOTH_WAYS != 0 && w.driven.contains(f.nodes[b.node].vals + s.at) { fail Unfit { reason: UNFIT } }
+        all.push((f.nodes[b.node].vals + s.at, fact, b))
+        if b.flags & BACKWARDS == 0 { continue }
+        // The value begins with what the node has.
+        let sort = sort_of(f.facts[fact].type)
+        if f.refs[b.ref].conv != NONE || !fits_in(sort, b.key) { fail Unfit { reason: UNFIT } }
+        let own = f.vals[f.nodes[b.node].vals + s.at]
+        w.starts.insert(fact, if sort == .Flag { f.told(sort, own, NONE) } else { own })
+        w.backwards.push((b.node, s.at, fact))
+    }
+    for (at, _, b) in all {
+        if b.flags & BACKWARDS != 0 { continue }
+        w.ctx = f.refs[b.ref].ctx
+        let .Some(x) = meant(mut w, f, b.ref, w.ctx)? else { continue }
+        if !fits_in(x.sort, b.key) { fail Unfit { reason: UNFIT } }
+        let r = x.reg
+        // Flags of nodes are whole numbers.
+        if x.sort == .Flag { let (yes, no) = (w.b.constant(1), w.b.constant(0)); r = w.b.pick(r, yes, no) }
+        if w.driven.contains(at) {
+            let own = w.b.variable(f.vals[at])
+            // No value is that, so the first one counts as a change.
+            let last = w.b.variable(0x7FC0_0001)
+            let same = w.b.math(prog.SAME, r, last)
+            w.b.draw(prog.PICK, [own, same, own, r])
+            w.b.draw(prog.PICK, [last, w.one, r, r])
+            r = own
+        }
+        w.regs.insert(at, r)
+    }
+}
+
+/// Ties what a text says. All that it can say has to be in the file, so only the file itself can change it: a page does not get its name.
+priv fn said(mut w: Work, f: File, at: u32, fact: u32, b: Bind) fails { Unfit } {
+    if b.flags != 0 || f.refs[b.ref].conv != NONE || sort_of(f.facts[fact].type) != .Text || w.driven.contains(at) { fail Unfit { reason: UNFIT } }
+    if !w.shown.contains(fact) { w.shown.push(fact) }
+    let first = f.facts[fact].value
+    let all: Vec<u32> = [first]
+    w.spend(f.acts.len())?
+    for x in f.acts {
+        if x.type != 487 || x.what < REF || f.fact_of(x.what - REF) != fact { continue }
+        if x.from != NONE { fail Unfit { reason: UNFIT } }
+        if !all.contains(x.value) { all.push(x.value) }
+    }
+    if all.len() == 1 || !w.alive { let r = w.b.constant(first); w.regs.insert(at, r); return }
+    let r = told(mut w, f, fact)?.reg
+    w.regs.insert(at, r)
+    w.ranges.insert(at, move all)
+}
+
+/// Whether a property is one for such a value.
+priv fn fits_in(sort: Sort, key: u32) -> bool {
+    let kind = (KINDS[key / 16] >> (key % 16 * 2)) & 3
+    match sort { .Number => kind == 2, .Color => kind == 3, .Flag => key is 41 | 94 | 245 | 895 | 770 | 32, .Choice => key == 872, _ => false }
+}
+/// The input that a condition, a blend or an action means: one of the machine, or a value. Nothing if there is none, or it says that it has to be `not`.
+pub fn Work.input(mut w: Work, f: File, x: u32, mut not: bool) -> u32 fails { Unfit } {
+    let ref = x - REF
+    let fact = f.fact_of(ref)
+    if fact == NONE { return NONE }
+    let conv = f.refs[ref].conv
+    not = false
+    if conv.to_u64() < f.convs.len() {
+        let c = f.convs[conv].type
+        let sort = sort_of(f.facts[fact].type)
+        if c == 535 && sort == .Flag { not = true } else if !(c == 504 && f.facts[fact].type == 501 || c == 617 && sort == .Number) { fail Unfit { reason: UNFIT } }
+    }
+    w.before + w.given(fact)
+}
+
+/// Puts the values among the inputs of a machine, after all others, and says what they are called.
+priv fn gifts(mut w: Work, f: File, mut t: states.Table) -> Vec<Vec<u8>> fails { Unfit } {
+    for (node, slot, fact) in w.backwards {
+        if fixed(w, f, node, slot) is .Some(_) { continue }
+        let r = reg(mut w, f, node, slot)
+        let i = w.given(fact)
+        w.b.draw(prog.FEED, [w.before + i, r])
+        w.written.push(fact)
+    }
+    // What is in the program for good cannot change.
+    for x in f.settled { if w.written.contains(x) { fail Unfit { reason: UNFIT } } }
+    for fact in w.gifts.clone() {
+        let type = f.facts[fact].type
+        let kind: states.Kind = match sort_of(type) { .Number => .Number, .Flag => .Flag, .Color => .Color, .Choice | .Text => .Word, .Other => .Cue }
+        t.add_input(states.Input { kind, value: f32.from_bits(f.told_first(w, fact)) })
+    }
+    w.spend(w.gifts.len() + f.facts.len())?
+    let names = f.names_of_facts(w.gifts)
+    for i in 0..w.gifts.len() { if w.shown.contains(w.gifts[i]) { names[i] = [] } }
+    names
+}

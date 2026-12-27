@@ -13,6 +13,8 @@ pub struct Face {
     /// Where characters are looked up, in `cmap`.
     priv chars: u64
     priv cff: Cff
+    /// Where it is on its axes, each from -1 to 1. Nothing if it is as usual.
+    priv place: Vec<f32>
 }
 
 priv enum Outlines { Glyf, Woven { all: Vec<Woven> }, Cff }
@@ -31,7 +33,7 @@ pub struct Card {
 /// Font `which` of a file, which is 0 for all but collections.
 pub fn open(move data: Vec<u8>, unpacked: [u8], which: u32) -> Face fails { Error } {
     let tables = directory(mut data, unpacked, which)?
-    let f = Face { data, tables, units: 0.0, glyphs: 0, wide: 0, outlines: .Glyf, chars: 0, cff: no_cff() }
+    let f = Face { data, tables, units: 0.0, glyphs: 0, wide: 0, outlines: .Glyf, chars: 0, cff: no_cff(), place: [] }
     f.units = word(table(f, T_HEAD), 18).to_f32()
     f.glyphs = word(table(f, T_MAXP), 4)
     f.wide = std.num.min(word(table(f, T_HHEA), 34), f.glyphs)
@@ -60,7 +62,7 @@ priv fn table(f: Face, tag: u32) -> [u8] {
 priv fn advance(f: Face, glyph: u32) -> f32 {
     let i = std.num.min(glyph, f.wide - 1).to_u64()
     for t in f.tables { if t.tag == T_HMTX && t.how == 1 { return word(table(f, T_HMTX), 1 + i * 2).to_f32() } }
-    word(table(f, T_HMTX), i * 4).to_f32()
+    word(table(f, T_HMTX), i * 4).to_f32() + wider(f, glyph)
 }
 
 /// How far left of its place the outline starts, if the file says so.

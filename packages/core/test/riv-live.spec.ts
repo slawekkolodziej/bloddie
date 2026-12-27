@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { build } from 'vite'
-import { bent, curtain, door, GREEN, gate, inside, photo, RED, slide, words } from '../../rive/test/make.ts'
+import { bent, curtain, door, GREEN, gate, inside, lamp, letter, photo, RED, slide, words } from '../../rive/test/make.ts'
 import { middle, watch } from './page.ts'
 import { serve } from './serve.ts'
 
@@ -14,10 +14,14 @@ const pages: Record<string, [script: string, body: string]> = {
   // In a bundle, both run before the page is looked at once more.
   before: [`import 'bloddie/riv'\nimport 'bloddie/element'`, tag('door', './files/door.riv') + tag('line', './files/line.json')],
   after: [`import 'bloddie/element'\nimport 'bloddie/riv'`, tag('door', './files/door.riv') + tag('line', './files/line.json')],
-  inside: [`import 'bloddie/riv'\nwindow.heard = []\nfor (const name of ['CustomEvent', 'Transition', 'StateEntered', 'Error']) document.addEventListener('stateMachine' + name, ({ detail }) => heard.push(name), true)`, tag('inside', './files/inside.riv')],
+  inside: [`import 'bloddie/riv'\nwindow.heard = []\nfor (const name of ['CustomEvent', 'Transition', 'StateEntered', 'Error']) document.querySelector('bloddie-player').addEventListener('stateMachine' + name, ({ detail }) => heard.push(name))`, tag('inside', './files/inside.riv')],
   late: [`import 'bloddie/element'\nsetTimeout(() => import('bloddie/riv'), 700)`, tag('door', './files/door.riv') + tag('line', './files/line.json')],
   lottie: [`import 'bloddie/riv'\nsetTimeout(() => import('bloddie/element'), 700)`, tag('door', './files/door.riv') + tag('line', './files/line.json')],
   images: [`import 'bloddie/riv'`, tag('photo', './files/photo.riv') + tag('bent', './files/bent.riv') + tag('curtain', './files/curtain.riv')],
+  data: [`import 'bloddie/riv'\nwindow.heard = []\ndocument.querySelector('bloddie-player').addEventListener('stateMachineError', ({ detail }) => heard.push(detail.error))`, tag('lamp', './files/lamp.riv')],
+  'data-built': [`window.heard = []\ndocument.querySelector('bloddie-player').addEventListener('stateMachineError', ({ detail }) => heard.push(detail.error))`, tag('lamp', './lamp.riv')],
+  text: [`import 'bloddie/riv'`, tag('letter', './files/letter.riv') + tag('again', './files/letter.riv') + tag('door', './files/door.riv')],
+  'text-built': ['', tag('letter', './letter.riv')],
   photo: ['', tag('photo', './photo.riv')],
   pictures: ['', tag('photo', './photo.riv', 'render="raster"') + tag('bent', './bent.riv') + tag('curtain', './curtain.riv')],
   // The page of a build, with a file that it could not know.
@@ -34,7 +38,7 @@ document.body.append(window.other.canvas)`,
   ],
 }
 
-const BUILT = ['compiled', 'photo', 'pictures']
+const BUILT = ['compiled', 'data-built', 'text-built', 'photo', 'pictures']
 
 let host: Awaited<ReturnType<typeof serve>>
 test.describe.configure({ mode: 'serial' })
@@ -42,9 +46,9 @@ test.beforeAll(async ({ browserName }) => {
   const at = `${root}${browserName}/`
   rmSync(at, { recursive: true, force: true })
   mkdirSync(`${at}public/files`, { recursive: true })
-  for (const [name, data] of Object.entries({ photo: photo(), bent: bent(), curtain: curtain(), door: door(), gate: gate(), inside: inside(), slide: slide(), words: words(), damaged: door().subarray(0, 90) })) writeFileSync(`${at}public/files/${name}.riv`, data)
+  for (const [name, data] of Object.entries({ photo: photo(), bent: bent(), curtain: curtain(), door: door(), gate: gate(), inside: inside(), lamp: lamp(), letter: letter(), slide: slide(), words: words(), damaged: door().subarray(0, 90) })) writeFileSync(`${at}public/files/${name}.riv`, data)
   writeFileSync(`${at}door.riv`, door())
-  for (const [name, data] of Object.entries({ inside: inside(), photo: photo(), bent: bent(), curtain: curtain() })) writeFileSync(`${at}${name}.riv`, data)
+  for (const [name, data] of Object.entries({ inside: inside(), lamp: lamp(), letter: letter(), photo: photo(), bent: bent(), curtain: curtain() })) writeFileSync(`${at}${name}.riv`, data)
   cpSync(new URL('../../vite/example/check.json', import.meta.url), `${at}public/files/line.json`)
   for (const [name, [script, body]] of Object.entries(pages)) {
     writeFileSync(`${at}${name}.js`, script)
@@ -76,13 +80,51 @@ for (const name of ['alone', 'before', 'after', 'late', 'lottie', 'built/compile
   })
 }
 
+for (const name of ['data', 'built/data-built']) {
+  test(`${name}: a page and a click set values of the file`, async ({ page }) => {
+    const { wrong } = watch(page)
+    await page.goto(`${host.url}${name}.html`)
+    const set = (input: string, value: string | number) => page.evaluate(([input, value]) => document.querySelector('bloddie-player')!.player!.stateMachineSetInput(input as string, value!), [input, value] as const)
+    await is(page, '#lamp', RED)
+    await page.waitForFunction(() => document.querySelector('bloddie-player')!.player)
+    await set('ink', '#1a1acc')
+    await is(page, '#lamp', [26, 26, 204])
+    await set('door', 'open')
+    await is(page, '#lamp', GREEN)
+    await set('door', 'closed')
+    await is(page, '#lamp', [26, 26, 204])
+    await page.locator('#lamp').click()
+    await is(page, '#lamp', GREEN)
+    // What does not fit is told, and changes nothing.
+    for (const [input, value] of [['ink', 'blue'], ['door', 3], ['nothing', 'open']] as const) await set(input, value)
+    await expect.poll(() => page.evaluate(() => (window as unknown as { heard: string[] }).heard)).toEqual(['"ink" is a color, such as "#ff8800" or "#ff880080", and not "blue"', 'There is no input "door" of that type', 'There is no input "nothing" of that type'])
+    await is(page, '#lamp', GREEN)
+    expect(wrong).toEqual([])
+  })
+}
+
+for (const name of ['text', 'built/text-built']) test(`${name}: a text is there in its own font, and a click changes what it says`, async ({ page }) => {
+  const { wrong, wasm } = watch(page)
+  await page.goto(`${host.url}${name}.html`)
+  for (const id of name === 'text' ? ['#letter', '#again', '#door'] : ['#letter']) {
+    await is(page, id, RED)
+    await page.locator(id).click()
+    await is(page, id, GREEN)
+  }
+  // What fonts take is a file of its own, and comes once. A build has made shapes of them.
+  expect(wasm().filter((url) => /riv-text/.test(url))).toHaveLength(name === 'text' ? 1 : 0)
+  expect(wrong).toEqual([])
+})
+
 test('a click reaches an artboard inside, of which nobody hears', async ({ page }) => {
   const { wrong } = watch(page)
   await page.goto(`${host.url}inside.html`)
   await is(page, '#inside', RED)
   await page.locator('#inside').click()
   await is(page, '#inside', GREEN)
-  expect(await page.evaluate(() => (window as any).heard)).toEqual([])
+  // Only of what the page itself does wrong, so it does listen.
+  await page.evaluate(() => document.querySelector('bloddie-player')!.player!.stateMachineSetInput('nothing', 1))
+  await expect.poll(() => page.evaluate(() => (window as any).heard)).toEqual(['Error'])
   expect(wrong).toEqual([])
 })
 
@@ -120,7 +162,7 @@ test('what cannot be played says why, in words', async ({ page }) => {
   await page.goto(`${host.url}odd.html`)
   const said = () => page.evaluate(() => [...document.querySelectorAll('bloddie-player')].map((it) => (it.past.get('error') as Error | undefined)?.message))
   await expect.poll(said).toEqual([
-    'This .riv file can\'t be played: it has text, which Bloddie can\'t play yet',
+    'This .riv file can\'t be played: it has special text features, which Bloddie can\'t play yet',
     'This .riv file can\'t be played: it is damaged',
     'This .riv file can\'t be played: it is not a .riv file',
   ])

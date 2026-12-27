@@ -51,6 +51,24 @@ pub struct Work {
     origin: u32
     one: u32
     zero: u32
+    // For what is tied to data: whether there is a machine that keeps the values, how many inputs it has itself, the registers of values, which
+    // values it needs and in which order, what they are at first if not what the file says, those that a node gives a value to, and those that change.
+    alive: bool
+    before: u32
+    told: Map<u32, u32>
+    givens: Map<u32, u32>
+    gifts: Vec<u32>
+    // Of these, what texts show.
+    shown: Vec<u32>
+    starts: Map<u32, u32>
+    ctx: u32
+    backwards: Vec<(u32, u32, u32)>
+    written: Vec<u32>
+    /// Nodes that fire a value when an animation says so.
+    fired: Vec<(u32, u32)>
+    // For texts: fonts, and by the place in `File.vals` what animations and data can make of a number.
+    type: Type
+    ranges: Map<u32, Vec<u32>>
 }
 
 /// Has to come before whatever goes through as many things as the file likes.
@@ -120,6 +138,7 @@ pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (pro
         left: MOST_WORK, deep: Vec.filled<u32>(n, 0), under: Vec.filled<u32>(n, 1), held: Vec.filled<bool>(n, false), rules: Vec.filled<u32>(n, NONE), clips: Map.new(), eases: Map.new()
         b: prog.Builder.new(keep), driven: Set.new(), regs: Map.new(), mats: Vec.filled<u32>(n, 0), fades: Vec.filled<u32>(n, 0), there: Vec.filled<u32>(n, 0)
         paths: Map.new(), reached: Set.new(), first: a.nodes.at, levels: if f.whole == board { f.levels.clone() } else { [Level { host: NONE, root: a.nodes.at, own: a.order }] }, level_of: Vec.filled<u32>(n, 0), seats: [], identity: 0, origin: 0, one: 0, zero: 0
+        alive: machine != NONE, before: if machine != NONE { f.machines[machine].inputs.len } else { 0 }, told: Map.new(), givens: Map.new(), gifts: [], shown: [], starts: Map.new(), ctx: 0, backwards: [], written: [], fired: [], type: no_type(), ranges: Map.new()
     }
     w.look(f, a)
     let all: Vec<u32> = []
@@ -128,12 +147,23 @@ pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (pro
     if f.whole == board { for (_, anim) in f.slides { w.plays(anim, mut all) } }
     for i in all {
         let s = f.anims[i].tracks
-        for t in s.at..s.at + s.len { if f.tracks[t].slot != NONE { let _ = w.driven.insert(f.nodes[f.tracks[t].node].vals + f.tracks[t].slot) } }
+        for t in s.at..s.at + s.len {
+            let x = f.tracks[t]
+            if x.slot == NONE { continue }
+            let at = f.nodes[x.node].vals + x.slot
+            let _ = w.driven.insert(at)
+            if !(f.nodes[x.node].class is .Text | .Letters | .Run) { continue }
+            w.spend(x.keys.len.to_u64())?
+            let all = w.ranges.remove(at) ?? [f.vals[at]]
+            for k in x.keys.at..x.keys.at + x.keys.len { if !all.contains(f.keys[k].value) { all.push(f.keys[k].value) } }
+            w.ranges.insert(at, move all)
+        }
     }
     w.identity = w.b.matrix(geom.IDENTITY)
     w.one = w.b.number(1.0)
     w.zero = w.b.number(0.0)
     for k in 0..w.levels.len() { let l = w.levels[k]; w.seats.push(w.identity); for i in l.own.at..l.own.at + l.own.len { w.level_of[f.orders[i] - w.first] = k.to_u32() } }
+    if a.binds.len > 0 { if f.whole != board { fail Unfit { reason: UNFIT } }; tie(mut w, f, a.binds)? }
     if f.whole == board { slides(mut w, f, all)? }
     let root = a.nodes.at
     let (wide, high) = (reg(mut w, f, root, BOARD_W), reg(mut w, f, root, BOARD_H))
@@ -157,13 +187,17 @@ pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (pro
 }
 
 /// What the file says about a number of a node before anything moves.
-priv fn set_in(_w: Work, f: File, node: u32, slot: u32) -> u32 { f.vals[f.nodes[node].vals + slot] }
+priv fn set_in(w: Work, f: File, node: u32, slot: u32) -> u32 {
+    let at = f.nodes[node].vals + slot
+    if w.ctx == 0 && w.told.len() == 0 { return f.vals[at] }
+    if w.regs.lookup(at) is .Some(r) { w.b.p.regs[r] } else { f.vals[at] }
+}
 
 /// The register with a number of a node.
 priv fn reg(mut w: Work, f: File, node: u32, slot: u32) -> u32 {
     let at = f.nodes[node].vals + slot
-    if !w.driven.contains(at) { return w.b.constant(f.vals[at]) }
     if w.regs.lookup(at) is .Some(r) { return r }
+    if !w.driven.contains(at) { return w.b.constant(f.vals[at]) }
     let r = w.b.variable(f.vals[at])
     w.regs.insert(at, r)
     r
@@ -172,7 +206,8 @@ priv fn reg(mut w: Work, f: File, node: u32, slot: u32) -> u32 {
 /// Its value, if nothing ever changes it.
 priv fn fixed(w: Work, f: File, node: u32, slot: u32) -> Option<u32> {
     let at = f.nodes[node].vals + slot
-    if w.driven.contains(at) { .None } else { .Some(f.vals[at]) }
+    if w.driven.contains(at) { return .None }
+    if w.regs.lookup(at) is .Some(r) { if w.b.is_fixed(r) { .Some(w.b.p.regs[r]) } else { .None } } else { .Some(f.vals[at]) }
 }
 
 priv fn child(f: File, node: u32, class: Class) -> u32 {
@@ -304,7 +339,7 @@ priv fn pictures(mut w: Work, f: File, a: Board, level: u64) fails { Unfit } {
             clip_to(mut w, f, a, l, c)?
             open.push(c)
         }
-        match f.nodes[s].class { .Inner => inner(mut w, f, a, s)?, .Picture => picture(mut w, f, s)?, _ => shape(mut w, f, s)? }
+        match f.nodes[s].class { .Inner => inner(mut w, f, a, s)?, .Picture => picture(mut w, f, s)?, .Text => text(mut w, f, a, s)?, _ => shape(mut w, f, s)? }
     }
     for _ in 0..open.len() { w.b.draw(prog.UNCLIP, []) }
 }
@@ -403,7 +438,7 @@ priv fn paints(mut w: Work, f: File, s: u32, paths: [u32]) {
         let line = n.class == .Stroke
         let free = line && set_in(w, f, me, SCALES) == 0
         let mode = set_in(w, f, me, PAINT_BLEND)
-        if mode == 127 { mode = set_in(w, f, s, BLEND) }
+        if mode == 127 { mode = set_in(w, f, if f.nodes[s].class == .Letters { f.nodes[s].up } else { s }, BLEND) }
         let rule = if line { 0 } else { set_in(w, f, me, RULE) }
         let path = paths[if free { 2u64 } else if rule == 2 { 1 } else { 0 }]
         let e = n.first

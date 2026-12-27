@@ -8,13 +8,15 @@ priv const VERSION: u32 = 7
 /// Objects of all kinds. The largest file of the corpus has a tenth of it.
 priv const MOST_OBJECTS: u64 = 1 << 20
 priv const MOST_NODES: u64 = 1 << 18
+/// Of what a text says.
+priv const MOST_WORDS_AT_ONCE: u64 = 1 << 16
 /// Of a name.
 priv const MOST_LETTERS: u32 = 1000
 /// Numbers of properties.
 priv const MOST_KEYS: u64 = 1 << 13
 
 /// A file on its way.
-priv struct Reader {
+pub struct Reader {
     at: u64
     /// It ended in the middle of something.
     short: bool
@@ -29,9 +31,16 @@ priv struct Reader {
     fresh: Vec<Vec<u32>>
     object: u32
     owner: Owner
+    // For what is about data: what comes before it, and how many sides of a condition there are already.
+    last: Last
+    held: Held
+    way: u32
+    sides: u32
     /// Where the bytes of the contents of an asset begin, and whether it is the manifest.
     bytes: u64
     manifest: bool
+    /// The last asset is a font.
+    fonts: bool
 }
 
 @inline(never)
@@ -59,17 +68,30 @@ priv fn Reader.word(mut r: Reader, data: [u8]) -> u32 {
 }
 
 /// What the last object says about a property, or `other`.
-priv fn Reader.of(r: Reader, key: u32, other: u32) -> u32 {
+pub fn Reader.of(r: Reader, key: u32, other: u32) -> u32 {
     for i in 0..r.keys.len() { if r.keys[i] == key { return r.values[i] } }
     other
 }
-priv fn Reader.num(r: Reader, key: u32, other: f32) -> f32 {
+pub fn Reader.num(r: Reader, key: u32, other: f32) -> f32 {
     let x = f32.from_bits(r.of(key, other.to_bits()))
     if x.is_finite() { x } else { other }
 }
 
+/// Keeps what a text can say, and answers [[mark_of]] it.
+pub fn Reader.say(mut r: Reader, data: [u8], key: u32) -> u32 {
+    let (from, len) = (0u64, 0u64)
+    for i in 0..r.keys.len() { if r.keys[i] == key && r.kinds[key] == 1 { from = r.spots[i].to_u64(); len = r.values[i].to_u64() } }
+    if len == 0 && !r.file.words.contains(NO_WORDS) { r.file.words.insert(NO_WORDS, Span { at: 0, len: 0 }) }
+    let text = data[from..from + std.num.min(len, MOST_WORDS_AT_ONCE)]
+    let mark = mark_of(text).to_bits()
+    if r.file.words.contains(mark) { return mark }
+    r.file.words.insert(mark, Span { at: r.file.letters.len().to_u32(), len: text.len.to_u32() })
+    for c in text { r.file.letters.push(c) }
+    mark
+}
+
 /// Keeps a text of the last object.
-priv fn Reader.text(mut r: Reader, data: [u8], key: u32) -> Span {
+pub fn Reader.text(mut r: Reader, data: [u8], key: u32) -> Span {
     for i in 0..r.keys.len() {
         if r.keys[i] != key || r.kinds[key] != 1 { continue }
         let (from, len) = (r.spots[i].to_u64(), std.num.min(r.values[i], MOST_LETTERS))
@@ -113,7 +135,7 @@ pub fn read(data: [u8]) -> File fails { Error } {
     let r = Reader {
         at: 4, short: false, kinds: Vec.filled<u8>(MOST_KEYS, 0), keys: [], values: [], spots: []
         file: File.empty()
-        fresh: [], object: NONE, owner: .None, bytes: 0, manifest: false
+        fresh: [], object: NONE, owner: .None, last: .Nothing, held: nothing_held(), way: NONE, sides: 0, bytes: 0, manifest: false, fonts: false
     }
     if r.next(data) != VERSION { fail .Newer }
     r.file.feels = r.next(data) >= 5
@@ -144,10 +166,12 @@ pub fn read(data: [u8]) -> File fails { Error } {
             r.manifest = false
             if len > 0 { r.file.marked = is_marked(data[r.bytes..r.bytes + len]) }
         }
+        if is_asset(type) { r.fonts = type == 141 }
         if is_asset(type) { r.file.assets.push(Asset { at: 0, len: 0, width: 0, height: 0 }) }
         if len > 0 && !r.file.assets.is_empty() {
             let last = r.file.assets.len() - 1
             let (width, height) = size_of(data[r.bytes..r.bytes + len]) ?? (0, 0)
+            if r.fonts { r.file.fonts.insert(last.to_u32(), data[r.bytes..r.bytes + len].to_vec()) }
             r.file.assets[last] = Asset { at: r.bytes.to_u32(), len: len.to_u32(), width, height }
         }
         r.take(data, type)
@@ -155,6 +179,7 @@ pub fn read(data: [u8]) -> File fails { Error } {
     if r.short { fail .Damaged }
     let Reader { file, .. } = move r
     connect(mut file)
+    settle_data(mut file)
     file
 }
 
@@ -195,15 +220,20 @@ priv fn is_asset(type: u32) -> bool { type is 105 | 141 | 406 | 529 | 649 | 970 
 priv fn is_numbered(type: u32) -> bool { type >= 1152 || (NUMBERED[type / 32] >> (type % 32)) & 1 != 0 }
 
 priv fn Reader.take(mut r: Reader, data: [u8], type: u32) {
+    if r.learn(data, type) { return }
+    r.last = .Nothing
     if type == 1 {
         let (n, a, m) = (r.file.nodes.len().to_u32(), r.file.anims.len().to_u32(), r.file.machines.len().to_u32())
-        r.file.boards.push(Board { nodes: Span { at: n, len: 0 }, order: Span { at: 0, len: 0 }, anims: Span { at: a, len: 0 }, machines: Span { at: m, len: 0 }, start: r.of(236, NONE), own: 0, plain: NONE })
+        r.file.boards.push(Board { nodes: Span { at: n, len: 0 }, order: Span { at: 0, len: 0 }, anims: Span { at: a, len: 0 }, machines: Span { at: m, len: 0 }, start: r.of(236, NONE), own: 0, plain: NONE
+            model: r.of(583, NONE), refs: Span { at: r.file.refs.len().to_u32(), len: 0 }, binds: Span { at: r.file.binds.len().to_u32(), len: 0 }
+        })
     }
     let count = r.file.boards.len()
     if count == 0 { return }
     let b = count - 1
     if is_numbered(type) {
         if is_tag(type) { let (name, text) = (r.text(data, 4), r.text(data, if type == 131 { 248 } else { 246 })); let node = r.file.nodes.len().to_u32(); r.file.tags.push(Tag { node, name, value: r.of(match type { 127 => 243, 129 => 245, _ => 249 }, 0), text }) }
+        r.last = .Node(r.file.nodes.len().to_u32())
         r.node(data, type, b)
         r.file.boards[b].nodes.len += 1
         return
@@ -238,6 +268,7 @@ priv fn Reader.take(mut r: Reader, data: [u8], type: u32) {
             let (value, blend): (u32, Mix) = match type {
                 30 => (r.num(70, 0.0).to_bits(), .Number)
                 37 => (r.of(88, 0), .Color)
+                142 => (r.say(data, 280), .Swap)
                 50 => (r.of(122, NONE), .Swap)
                 84 => (r.of(181, 0), .Swap)
                 450 => (r.of(631, 0), .Swap)
@@ -271,8 +302,6 @@ priv fn Reader.machine(mut r: Reader, data: [u8], type: u32, b: u64) {
         r.owner = .None
         return
     }
-    // What is bound to data can look different from what the file says, before anything happens.
-    if type == 446 || type == 447 { r.lack(b, type) }
     if r.file.boards[b].machines.len == 0 { return }
     if !r.part(data, type) { let m = r.file.machines.len() - 1; if r.file.machines[m].strange == 0 { r.file.machines[m].strange = type } }
 }
@@ -310,19 +339,19 @@ priv fn Reader.part(mut r: Reader, data: [u8], type: u32) -> bool {
             r.file.machines[m].layers.len += 1
             r.owner = .None
         }
-        61 | 62 | 63 | 64 | 73 | 76 => {
+        61 | 62 | 63 | 64 | 73 | 76 | 528 => {
             if r.file.machines[m].layers.len == 0 { return false }
-            let kind: StateKind = match type { 63 => .Entry, 62 => .Any, 64 => .Exit, 61 => .Anim, 76 => .Line, _ => .Each }
-            r.file.states.push(State { kind, flags: r.of(536, 0), anim: r.of(149, NONE), speed: r.num(292, 1.0), input: r.of(167, NONE), parts: none, links: none, acts: none })
+            let kind: StateKind = match type { 63 => .Entry, 62 => .Any, 64 => .Exit, 61 => .Anim, 76 | 528 => .Line, _ => .Each }
+            r.file.states.push(State { kind, flags: r.of(536, 0), anim: r.of(149, NONE), speed: r.num(292, 1.0), input: if type != 528 { r.of(167, NONE) } else if r.held.type == 473 && r.held.to != NONE { REF | r.held.to } else { NONE }, parts: none, links: none, acts: none })
             r.file.layers[layers - 1].len += 1
             r.owner = .State
         }
         75 | 77 => {
             if r.owner == .None { return false }
             // 2 is something in the data of the application.
-            if type == 77 && r.of(298, 0) > 1 { return false }
-            let by = type == 77 && r.of(298, 0) == 0
-            r.file.parts.push(Part { anim: r.of(165, NONE), value: if type == 75 { r.num(166, 0.0) } else { r.num(297, 100.0) }, input: if by { r.of(168, NONE) } else { NONE } })
+            let how = if type == 77 { r.of(298, 0) } else { 1 }
+            if how > 2 || how == 2 && (r.held.type != 473 || r.held.to == NONE) { return false }
+            r.file.parts.push(Part { anim: r.of(165, NONE), value: if type == 75 { r.num(166, 0.0) } else { r.num(297, 100.0) }, input: if how == 0 { r.of(168, NONE) } else if how == 2 { REF | r.held.to } else { NONE } })
             let .Some(s) = grow(r.file.states[states - 1].parts, r.file.parts.len()) else { return false }
             r.file.states[states - 1].parts = s
         }
@@ -333,19 +362,30 @@ priv fn Reader.part(mut r: Reader, data: [u8], type: u32) -> bool {
             r.file.states[states - 1].links = s
             r.owner = .Link
         }
-        68 | 70 | 71 => {
+        482 => {
             if r.owner != .Link { return false }
-            r.file.asks.push(Ask { input: r.of(155, NONE), op: if type == 68 { FIRED } else { r.of(156, 0) }, value: if type == 70 { r.num(157, 0.0) } else { 1.0 } })
+            r.sides = 0
+            r.file.asks.push(Ask { input: NONE, op: r.of(650, 0), value: 0.0, kind: 1, other: 0.0 })
             let .Some(s) = grow(r.file.links[links - 1].asks, r.file.asks.len()) else { return false }
             r.file.links[links - 1].asks = s
         }
-        169 | 115 | 117 | 118 | 126 | 168 => {
-            let own = type != 169 && (r.of(980, 0) >> 1) & 3 == 0
+        479 | 481 | 484 | 485 | 486 | 505 => return r.side(data, type)
+        68 | 70 | 71 => {
+            if r.owner != .Link { return false }
+            r.file.asks.push(Ask { input: r.of(155, NONE), op: if type == 68 { FIRED } else { r.of(156, 0) }, value: if type == 70 { r.num(157, 0.0) } else { 1.0 }, kind: 0, other: 0.0 })
+            let .Some(s) = grow(r.file.links[links - 1].asks, r.file.asks.len()) else { return false }
+            r.file.links[links - 1].asks = s
+        }
+        169 | 115 | 117 | 118 | 126 | 168 | 487 | 614 => {
+            // What it is about, and it is for something that the pointer or a key says.
+            if type == 487 && (r.of(453, 0) != 0 || r.held.from == NONE) { return false }
+            let fires = type is 169 | 614
+            let own = !fires && (r.of(980, 0) >> 1) & 3 == 0
             let act = Act {
-                type, late: if type == 169 { r.of(393, 0) == 1 } else { !own && r.of(980, 0) & 1 != 0 }
-                what: match type { 169 => r.of(392, NONE), 168 => r.of(389, NONE), 126 => r.of(240, NONE), _ => r.of(227, NONE) }
-                value: match type { 117 => r.of(228, 1), 118 => r.num(229, 0.0).to_bits(), 126 => r.of(541, 0), _ => 0 }
-                nested: r.of(400, NONE)
+                type, late: if fires { r.of(393, 0) == 1 } else { !own && r.of(980, 0) & 1 != 0 }
+                what: match type { 169 => r.of(392, NONE), 168 => r.of(389, NONE), 126 => r.of(240, NONE), 487 => REF | r.held.from, 614 => REF | r.way_to(data, 871), _ => r.of(227, NONE) }
+                value: match type { 117 => r.of(228, 1), 118 => r.num(229, 0.0).to_bits(), 126 => r.of(541, 0), 487 => r.held.value, _ => 0 }
+                nested: r.of(400, NONE), from: if type == 487 { r.held.to } else { NONE }
             }
             r.file.acts.push(act)
             let n = r.file.acts.len()
@@ -373,7 +413,7 @@ priv fn is_heard(kind: u32) -> bool { kind is 0 | 1 | 2 | 3 | 4 | 5 | 6 | 12 }
 @derive(Copy, Eq)
 priv enum Owner { None, State, Link }
 
-priv fn Reader.lack(mut r: Reader, b: u64, what: u32) {
+pub fn Reader.lack(mut r: Reader, b: u64, what: u32) {
     let n = r.file.lacks.len()
     if n == 0 || r.file.lacks[n - 1] != (b.to_u32(), what) { r.file.lacks.push((b.to_u32(), what)) }
 }
@@ -394,6 +434,12 @@ priv fn Reader.node(mut r: Reader, data: [u8], type: u32, b: u64) {
     for x in r.fresh[k] { r.file.vals.push(x) }
     for i in 0..r.keys.len() {
         if slot_of(class, r.keys[i]) is .Some(s) { r.file.vals[at + s.at] = r.values[i] } else if !is_harmless(r.keys[i]) { r.lack(b, PROPERTY + r.keys[i]) }
+    }
+    if class == .Run { r.file.vals[at + SAYS] = r.say(data, 268) }
+    if class == .Inner {
+        let s = r.path(data, 582)
+        r.file.vals[at + PATH_AT] = s.at
+        r.file.vals[at + PATH_LEN] = s.len
     }
     if class != .Net { return }
     let from = r.file.nets.len()
@@ -431,7 +477,7 @@ priv fn is_silent(type: u32) -> bool {
 }
 
 /// Names, parents and what only editors and applications want to know.
-priv fn is_harmless(key: u32) -> bool { key is 3 | 4 | 5 | 236 | 494 | 582 | 583 | 706 | 707 | 1014 | 1148 }
+priv fn is_harmless(key: u32) -> bool { key is 3 | 4 | 5 | 315 | 1126 | 1128 | 236 | 449 | 494 | 583 | 706 | 707 | 1014 | 1148 }
 
 /// Those that are not known yet are among what is missing already.
 priv fn is_curve(n: Node) -> bool { n.class is .Ease | .ValueEase | .Elastic || n.type == 972 }

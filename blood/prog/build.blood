@@ -9,13 +9,16 @@ pub struct Builder {
     priv bends: Vec<bool>
     priv known: Map<u32, u32>
     priv made: Map<u64, u32>
+    /// What was put in there within the operations that may be skipped, and how much of it there was when each of these parts began.
+    priv within: Vec<u64>
+    priv open: Vec<u64>
     priv solid: Map<u64, u32>
     /// Leaves places in the program that never move: whoever compiles it further wants to know what they are made of.
     priv keep: bool
 }
 
 pub fn Builder.new(keep: bool) -> Builder {
-    Builder { p: Program.new(), moves: [], bends: [], known: Map.new(), made: Map.new(), solid: Map.new(), keep }
+    Builder { p: Program.new(), moves: [], bends: [], known: Map.new(), made: Map.new(), within: [], open: [], solid: Map.new(), keep }
 }
 
 pub fn Builder.finish(move b: Builder) -> Program { b.p }
@@ -71,6 +74,7 @@ priv fn Builder.result(mut b: Builder, op: u32, words: [u32], n: u32) -> (u32, b
     let r = b.p.regs.len().to_u32()
     for _ in 0..n { let _ = b.fresh(0, true) }
     b.made.insert(h, r)
+    if !b.open.is_empty() { b.within.push(h) }
     (r, true)
 }
 
@@ -105,6 +109,15 @@ pub fn Builder.math(mut b: Builder, op: u32, x: u32, y: u32) -> u32 {
     r
 }
 pub fn Builder.math1(mut b: Builder, op: u32, x: u32) -> u32 { let zero = b.constant(0); b.math(op, x, zero) }
+
+/// A number from 0 to 1 after an ease, as keys tell which.
+pub fn Builder.ease(mut b: Builder, k: u32, x: u32) -> u32 {
+    if k == 1 { return x }
+    if b.is_fixed(x) { let y = eased(b.p, k, b.first(x)); return b.number(y) }
+    let (r, new) = b.result(EASE, [k, x], 1)
+    if new { b.emit(EASE, [r, k, x]) }
+    r
+}
 
 pub fn Builder.pick(mut b: Builder, if_so: u32, x: u32, y: u32) -> u32 {
     if b.is_fixed(if_so) { return if b.p.regs[if_so] != 0 { x } else { y } }
@@ -305,6 +318,14 @@ pub fn Builder.draw(mut b: Builder, op: u32, words: [u32]) { b.emit(op, words) }
 pub fn Builder.only_if(mut b: Builder, on: u32) -> u64 {
     if b.is_fixed(on) { return 0 }
     b.emit(SKIP, [on, 0])
+    b.open.push(b.within.len())
     b.p.code.len()
 }
-pub fn Builder.until(mut b: Builder, from: u64) { if from > 0 { b.p.code[from - 1] = (b.p.code.len() - from).to_u32() } }
+pub fn Builder.until(mut b: Builder, from: u64) {
+    if from == 0 { return }
+    b.p.code[from - 1] = (b.p.code.len() - from).to_u32()
+    // Who comes later cannot rely on what was perhaps left out.
+    let keep = b.open.pop() ?? 0
+    for i in keep..b.within.len() { b.made.remove(b.within[i]) }
+    b.within.truncate(keep)
+}

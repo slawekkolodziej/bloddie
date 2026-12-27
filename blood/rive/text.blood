@@ -1,0 +1,704 @@
+/// Text as shapes. The build knows the font, so it puts every letter where it goes, and a player only gets paths. Where an animation changes what a
+/// text says, all that it can say is there and one of them shows. Where it changes a size, the letters are a sum of numbers, as long as none of them
+/// goes to another line; where some do, that is one more text of those that take turns.
+namespace rive
+
+priv const UNKNOWN_FONT: str = "it has a font that is not in the file, which Bloddie can't play yet"
+priv const TOO_FREE: str = "it has a text that changes in a way that Bloddie can't play yet"
+priv const TOO_FOREIGN: str = "it has a text in a script that Bloddie can't write yet"
+/// Of one text: what it can say in all, and how often its lines may break anew.
+priv const MOST_SAYS: u64 = 64
+priv const MOST_BREAKS: u32 = 128
+priv const MOST_LETTERS_OF_ALL: u64 = 20_000
+/// Points of all letters of a file.
+priv const MOST_DOTS: u32 = 2_000_000
+/// What may be done to find out which letters go together.
+priv const MOST_JOINS: u32 = 20_000_000
+
+/// Letters of one style. `head`: how high its lines are, or less than 0.
+@derive(Copy)
+priv struct Piece { style: u32, font: u32, size: f32, head: f32, gap: f32, run: u32, from: u32, to: u32 }
+
+/// A letter in its place: `x` its left, `y` the line it stands on, `at` the first of `count` characters, and which line, counted from the first.
+@derive(Copy)
+priv struct Spot { id: u32, piece: u32, size: f32, x: f32, y: f32, wide: f32, at: u32, count: u32, line: u32 }
+
+/// `scale`, `dx` and `dy`: from its letters to the space of the text. `sign`: what is different when letters are in other lines or not there.
+/// `width` and `height`: of its box; its origin, a share of that, is not in the rest. `lines`: which characters are in each. `cut`: what is shown of it.
+priv struct Laid { spots: Vec<Spot>, pieces: Vec<Piece>, scale: f32, dx: f32, dy: f32, width: f32, height: f32, sign: Vec<u32>, lines: Vec<(u32, u32)>, cut: Option<geom.Rect>, chars: Vec<u32> }
+
+/// What of the numbers of the file is something else for now, by its place in `File.vals`.
+priv struct Say { bits: Map<u32, u32> }
+
+priv fn Say.of(q: Say, w: Work, f: File, node: u32, slot: u32) -> u32 { q.bits.lookup(f.nodes[node].vals + slot) ?? fixed(w, f, node, slot) ?? set_in(w, f, node, slot) }
+priv fn Say.num(q: Say, w: Work, f: File, node: u32, slot: u32) -> f32 { let x = f32.from_bits(q.of(w, f, node, slot)); if x.is_finite() { x } else { 0.0 } }
+
+/// Whether a line can break here, and words end.
+pub fn is_space(c: u32) -> bool { c <= 32 || c is 0x85 | 0x1680 | 0x2028 | 0x2029 | 0x205F | 0x3000 || c >= 0x2000 && c <= 0x200B && c != 0x2007 }
+/// What ends a paragraph, and what ends at least a line.
+priv fn closes(chars: [u32], i: u32) -> bool { let c = chars[i]; c is 10 | 0x85 | 0x2029 || c == 13 && !(i.to_u64() + 1 < chars.len && chars[i + 1] == 10) }
+priv fn is_end(c: u32) -> bool { c is 10 | 11 | 12 | 13 | 0x85 | 0x2028 | 0x2029 }
+
+/// Which script a character is of, as far as fonts tell them apart: 0 for those that go with all.
+priv fn hand_of(c: u32) -> u32 {
+    if c >= 65 && c <= 90 || c >= 97 && c <= 122 || c is 0xAA | 0xBA || c >= 0xC0 && c < 0x2B9 && c != 0xD7 && c != 0xF7 || c >= 0x1E00 && c < 0x1F00 { return 1 }
+    if c >= 0x370 && c < 0x400 && c != 0x37E && c != 0x387 || c >= 0x1F00 && c < 0x2000 { return 2 }
+    if c >= 0x400 && c < 0x530 { return 3 }
+    if c >= 0x3041 && c < 0x3097 { return 4 }
+    if c >= 0x30A1 && c < 0x30FB { return 5 }
+    if c >= 0xAC00 && c < 0xD7A4 || c >= 0x1100 && c < 0x1200 { return 6 }
+    if c >= 0x3400 && c < 0xA000 || c >= 0xF900 && c < 0xFB00 || c >= 0x20000 { return 7 }
+    if c >= 0x10A0 && c < 0x1100 { return 8 }
+    0
+}
+
+/// The styles of a text and its runs, with what they say. Nothing for runs without letters or without a font, as in Rive.
+priv fn is_style(f: File, text: u32, node: u32) -> bool { f.nodes[node].class == .Letters && f.nodes[node].up == text }
+
+priv fn pieces_of(mut w: Work, f: File, a: Board, text: u32, q: Say, mut chars: Vec<u32>, scale: f32) -> Vec<Piece> fails { Unfit } {
+    let out: Vec<Piece> = []
+    let (i, run) = (f.nodes[text].first, 0u32)
+    while i != NONE {
+        let n = f.nodes[i]
+        if n.class == .Run {
+            run += 1
+            let of = q.of(w, f, i, STYLE)
+            let style = if of < a.nodes.len { a.nodes.at + of } else { NONE }
+            let from = chars.len().to_u32()
+            if style != NONE && is_style(f, text, style) && f.words.lookup(q.of(w, f, i, SAYS)) is .Some(s) {
+                let which = q.of(w, f, style, FONT)
+                let bytes = f.letters.view_of()[s.at.to_u64()..s.at.to_u64() + s.len.to_u64()]
+                w.spend(s.len.to_u64() + 1)?
+                if s.len > 0 && which < f.assets.len().to_u32() {
+                    if f.fonts.lookup(which) is .None { fail Unfit { reason: UNKNOWN_FONT } }
+                    let at: u64 = 0
+                    while at < bytes.len() {
+                        if (try std.bytes.decode_utf8_at(bytes, at)).ok() is .Some(d) { let c: u32 = d.c; chars.push(c); at += d.len } else { chars.push(0xFFFD); at += 1 }
+                    }
+                    let head = q.num(w, f, style, HEAD)
+                    let size = q.num(w, f, style, SIZE) * scale
+                    out.push(Piece { style, font: which, size, head: if head >= 0.0 { head * scale } else { head }, gap: q.num(w, f, style, GAP) * scale, run: run - 1, from, to: chars.len().to_u32() })
+                }
+            }
+        }
+        i = n.next
+    }
+    if chars.len() > MOST_LETTERS_OF_ALL { fail Unfit { reason: TOO_LARGE } }
+    for c in chars { if !font.is_plain(c) { fail Unfit { reason: TOO_FOREIGN } } }
+    out
+}
+
+/// One paragraph before it has lines: its letters, where each begins, and one more place for where the last ends. `words`: from which letter to which, and in which
+/// piece the end is.
+priv struct Para { spots: Vec<Spot>, xs: Vec<f32>, words: Vec<(u32, u32, u32)> }
+/// `piece`: the last one that has a part in how high it is.
+@derive(Copy)
+priv struct Line { from: u32, to: u32, piece: u32, top: f32, base: f32, bottom: f32, x: f32 }
+
+/// The axes that a style chooses.
+priv fn axes_of(w: Work, f: File, style: u32) -> Vec<(u32, f32)> {
+    let out: Vec<(u32, f32)> = []
+    let i = f.nodes[style].first
+    while i != NONE { if f.nodes[i].class == .Axis { out.push((set_in(w, f, i, TAG), f32.from_bits(set_in(w, f, i, AXIS)))) }; i = f.nodes[i].next }
+    out
+}
+
+/// All letters one after the other, as if every paragraph were a line.
+priv fn paragraphs(mut w: Work, f: File, pieces: Vec<Piece>, chars: Vec<u32>) -> Vec<Para> fails { Unfit } {
+    let out: Vec<Para> = []
+    if chars.is_empty() { return out }
+    w.spend(chars.len() * 8)?
+    let now = Para { spots: [], xs: [], words: [] }
+    let start: u32 = 0
+    for k in 0..pieces.len() {
+        let p = pieces[k]
+        if k == 0 { start = p.from }
+        let from = p.from
+        while from < p.to {
+            // As far as the script stays the same, and no further than the paragraph.
+            let hand = hand_of(chars[from])
+            let to = from + 1
+            let ends = closes(chars, from)
+            while to < p.to && !ends {
+                let h = hand_of(chars[to])
+                if h != 0 && h != hand { break }
+                ends = closes(chars, to)
+                to += 1
+            }
+            let glyphs = shaped(mut w, f, p, chars.view_of()[from.to_u64()..to.to_u64()])?
+            for i in 0..glyphs.len() {
+                let g = glyphs[i]
+                let end = if i + 1 < glyphs.len() { glyphs[i + 1].from } else { to - from }
+                now.spots.push(Spot { id: g.id, piece: k.to_u32(), size: p.size, x: 0.0, y: 0.0, wide: g.wide * p.size + p.gap, at: from + g.from, count: end - g.from, line: 0 })
+            }
+            from = to
+            if ends { out.push(move now); now = Para { spots: [], xs: [], words: [] } }
+        }
+    }
+    if !now.spots.is_empty() { out.push(move now) }
+    // Words go on from one paragraph to the next, for whoever counts them.
+    let inside = false
+    for n in 0..out.len() {
+        let x: f32 = 0.0
+        let marks: Vec<(u32, u32)> = []
+        for i in 0..out[n].spots.len() {
+            let s = out[n].spots[i]
+            out[n].xs.push(x)
+            x += s.wide
+            let c = chars[s.at]
+            let ended = false
+            for j in s.at..s.at + s.count { ended = ended || is_end(chars[j]) && !(chars[j] == 13 && j.to_u64() + 1 < chars.len() && chars[j + 1] == 10) }
+            if ended { marks.push((i.to_u32(), s.piece)); marks.push((i.to_u32(), s.piece)) }
+            if inside && is_space(c) { marks.push((i.to_u32(), s.piece)); inside = false }
+            else if inside && may_break(chars, s.at) { marks.push((i.to_u32(), s.piece)); marks.push((i.to_u32(), s.piece)) }
+            else if !inside && !is_space(c) { marks.push((i.to_u32(), s.piece)); inside = true }
+        }
+        out[n].xs.push(x)
+        if n + 1 == out.len() {
+            let all = out[n].spots.len()
+            let piece = out[n].spots[all - 1].piece
+            if !inside {
+                // What is left is spaces, which count as a word of their own.
+                let from: u32 = 0
+                for i in 0..all { if out[n].spots[all - 1 - i].piece == piece { from = (all - 1 - i).to_u32() } }
+                for m in marks { if m.1 == piece { from = std.num.max(from, m.0) } }
+                marks.push((from, piece))
+            }
+            marks.push((all.to_u32(), piece))
+        } else if inside { marks.push((out[n].spots.len().to_u32(), out[n].spots[out[n].spots.len() - 1].piece)); inside = false }
+        let i: u64 = 0
+        while i + 1 < marks.len() { out[n].words.push((marks[i].0, marks[i + 1].0, marks[i + 1].1)); i += 2 }
+    }
+    out
+}
+
+/// Whether a line can break before a character in the middle of a word: after a dash, and around the characters of East Asia.
+priv fn may_break(chars: Vec<u32>, at: u32) -> bool {
+    if at == 0 { return false }
+    let (a, c) = (chars[at - 1], chars[at])
+    if a is 0x2D | 0x2010 | 0x2013 { return !(c >= 48 && c <= 57) && !is_mark(c) && at > 1 && !is_space(chars[at - 2]) }
+    if a == 0x2014 || c == 0x2014 { return a != c && !is_mark(c) }
+    (is_square(a) || is_square(c)) && !is_mark(c) && !(c is 0x3001 | 0x3002 | 0xFF0C | 0xFF0E | 0xFF01 | 0xFF1F | 0x300D | 0x300F | 0xFF09 | 0x30FC | 0x3005) && !(a is 0x300C | 0x300E | 0xFF08 | 40)
+}
+priv fn is_square(c: u32) -> bool { c >= 0x3041 && c < 0x30FF || c >= 0x3400 && c < 0xA000 || c >= 0xF900 && c < 0xFB00 || c >= 0x20000 }
+priv fn is_mark(c: u32) -> bool { c is 33 | 34 | 39 | 41 | 44 | 46 | 47 | 58 | 59 | 63 | 93 | 125 | 0x2019 | 0x201D | 0x2026 | 0x2D | 0x2010 | 0x2013 }
+
+priv fn line_of(from: u32, to: u32, piece: u32) -> Line { Line { from, to, piece, top: 0.0, base: 0.0, bottom: 0.0, x: 0.0 } }
+
+/// Cuts a paragraph into lines that are not wider than `most`. `cuts`: 0 cuts a word only if it is too long for a line, 1 never, and 2 wherever the line ends.
+priv fn lines_of(mut w: Work, p: Para, most: f32, cuts: u32) -> Vec<Line> fails { Unfit } {
+    let out: Vec<Line> = []
+    let limit = most
+    let from: u32 = 0
+    let (to, piece) = (0u32, if p.spots.is_empty() { 0 } else { p.spots[0].piece })
+    let k: u64 = 0
+    while k < p.words.len() {
+        w.spend(1)?
+        let (first, end, its) = p.words[k]
+        let forced = first == end
+        let alone = from == first
+        let x = p.xs[end]
+        if !forced && x > limit && !(cuts == 1 && alone) {
+            let inside = alone || cuts == 2 && first.to_u64() + 1 < p.xs.len() && p.xs[first + 1] <= limit
+            if inside {
+                // As many letters as there is room for, but at least one.
+                let (at, more) = (end, true)
+                while more && x > limit {
+                    let stop = end
+                    while stop > from && p.xs[stop] > limit { stop -= 1; w.spend(1)? }
+                    if stop == from { stop += 1 }
+                    if stop >= end { more = false; break }
+                    at = stop
+                    out.push(line_of(from, at, p.spots[at - 1].piece))
+                    limit = p.xs[at] + most
+                    from = at
+                }
+                to = end
+                piece = its
+                k += 1
+            } else {
+                if to > from || k == 0 { out.push(line_of(from, std.num.max(to, from), piece)) }
+                from = first
+                to = first
+                piece = p.spots[first].piece
+                limit = p.xs[first] + most
+            }
+            continue
+        }
+        to = std.num.max(end, from)
+        piece = its
+        k += 1
+        if forced {
+            out.push(line_of(from, to, piece))
+            from = first + 1
+            to = from
+            limit = p.xs[from] + most
+        }
+    }
+    if to > from { out.push(line_of(from, to, piece)) }
+    out
+}
+
+/// Where a text puts its letters if its numbers are those of `q`.
+priv fn laid(mut w: Work, f: File, a: Board, text: u32, q: Say) -> Laid fails { Unfit } {
+    if q.of(w, f, text, OVER) != 5 { return laid_at(mut w, f, a, text, q, 1.0)?.0 }
+    // The largest whole size of the font that fits.
+    let largest: f32 = 0.0
+    let i = f.nodes[text].first
+    while i != NONE { if f.nodes[i].class == .Run { let of = q.of(w, f, i, STYLE); if of < a.nodes.len && is_style(f, text, a.nodes.at + of) { largest = geom.max(largest, q.num(w, f, a.nodes.at + of, SIZE)) } }; i = f.nodes[i].next }
+    if q.of(w, f, text, SIZING) == 0 || largest <= 1.0 { return laid_at(mut w, f, a, text, q, 1.0)?.0 }
+    let (lo, hi) = (1u32, geom.min(largest, 4096.0).to_u32())
+    let (all, fits) = laid_at(mut w, f, a, text, q, hi.to_f32() / largest)?
+    if fits { all.sign.push(hi); return all }
+    let best = 1u32
+    hi -= 1
+    while lo <= hi {
+        let mid = (lo + hi) / 2
+        let (_, fits) = laid_at(mut w, f, a, text, q, mid.to_f32() / largest)?
+        if fits { best = mid; lo = mid + 1 } else { hi = mid - 1 }
+    }
+    let (all, _) = laid_at(mut w, f, a, text, q, best.to_f32() / largest)?
+    all.sign.push(best)
+    all
+}
+
+/// The same with all sizes times `grow`, and whether it fits into its box.
+priv fn laid_at(mut w: Work, f: File, a: Board, text: u32, q: Say, grow: f32) -> (Laid, bool) fails { Unfit } {
+    let chars: Vec<u32> = []
+    let pieces = pieces_of(mut w, f, a, text, q, mut chars, grow)?
+    let paras = paragraphs(mut w, f, pieces, chars)?
+    let (align, sizing, over, up) = (q.of(w, f, text, ALIGN), q.of(w, f, text, SIZING), q.of(w, f, text, OVER), q.of(w, f, text, UPRIGHT))
+    let (wide, high) = (q.num(w, f, text, TEXT_W), q.num(w, f, text, TEXT_H))
+    let (apart, hold) = (q.num(w, f, text, APART) * grow, sizing == 2)
+    if align > 2 || over == 3 && hold { fail Unfit { reason: "it has a text that ends with dots or fills its lines, which Bloddie can't play yet" } }
+    let far: f32 = 1.0e30
+    let sign: Vec<u32> = []
+    let all: Vec<Vec<Line>> = []
+    let widest: f32 = 0.0
+    for p in paras {
+        let lines = lines_of(mut w, p, if sizing == 0 || q.of(w, f, text, WRAP) == 1 { far } else { wide }, q.of(w, f, text, CUTS))?
+        for l in lines { widest = geom.max(widest, p.xs[l.to] - p.xs[l.from]); sign.push(l.from); sign.push(l.to) }
+        all.push(move lines)
+    }
+    let room = if sizing == 0 { widest } else { wide }
+    let heights: Vec<(f32, f32)> = [w.type.heights(p.font) for p in pieces]
+    let (y, first, base) = (0.0f32, true, 0.0f32)
+    for n in 0..all.len() {
+        let here: f32 = 0.0
+        for i in 0..all[n].len() {
+            let l = all[n][i]
+            let (real, asc, des) = (0.0f32, 0.0f32, 0.0f32)
+            for k in (if l.from.to_u64() < paras[n].spots.len() { paras[n].spots[l.from].piece } else { l.piece })..=l.piece {
+                let (above, below) = heights[k]
+                let p = pieces[k]
+                real = geom.max(real, above * p.size)
+                let whole = above + below
+                let (x, z) = if p.head < 0.0 { (above * p.size, below * p.size) } else { let part = if whole != 0.0 { above / whole } else { 0.0 }; (part * p.head, p.head - part * p.head) }
+                asc = geom.max(asc, x)
+                des = geom.max(des, z)
+            }
+            l.top = here
+            here += if first && n == 0 && i == 0 { real } else { asc }
+            if n == 0 && i == 0 { base = here }
+            l.base = here
+            here += des
+            l.bottom = here
+            let width = paras[n].xs[l.to] - paras[n].xs[l.from]
+            l.x = match align { 1 => room - width, 2 => room / 2.0 - width / 2.0, _ => 0.0 }
+            all[n][i] = l
+        }
+        first = false
+        if !all[n].is_empty() { y += here }
+        y += apart
+    }
+    let least = if q.of(w, f, text, ORIGIN) == 1 { -base } else { 0.0 }
+    let total = y + least
+    let box = geom.Rect { x0: 0.0, y0: least, x1: if sizing == 0 { widest } else { wide }, y1: if hold { least + high } else { geom.max(least, total - apart) } }
+    let (width, height) = (box.x1 - box.x0, box.y1 - box.y0)
+    let out = Laid { spots: [], pieces: [], scale: 1.0, dx: 0.0, dy: 0.0, width, height, sign, lines: [], cut: .None, chars: [] }
+    if over == 2 {
+        let skew = match up { 2 => (total - height) / 2.0, 1 => total - height, _ => 0.0 }
+        out.cut = .Some(geom.Rect { x0: 0.0, y0: least + skew, x1: width, y1: least + height + skew })
+    }
+    let (top, line, left) = (least, 0u32, far)
+    for n in 0..all.len() {
+        for i in 0..all[n].len() {
+            let l = all[n][i]
+            let shown = true
+            if hold && over is 1 | 2 {
+                let (from, to) = match up { 2 => (total / 2.0 - high / 2.0, total / 2.0 + high / 2.0), 1 => (total - high, far), _ => (-far, high) }
+                shown = if over == 1 { top + l.bottom <= to && (up == 0 || top + l.top >= from) } else { top + l.top <= to && (up == 0 || top + l.bottom >= from) }
+            }
+            let end = if l.to > l.from { let s = paras[n].spots[l.to - 1]; s.at + s.count } else { 0 }
+            out.lines.push((if l.to > l.from { paras[n].spots[l.from].at } else { end }, end))
+            out.sign.push(if shown { 1 } else { 0 })
+            if shown {
+                left = geom.min(left, l.x)
+                for s in l.from..l.to {
+                    let spot = paras[n].spots[s]
+                    spot.x = l.x + paras[n].xs[s] - paras[n].xs[l.from]
+                    spot.y = top + l.base
+                    spot.line = line
+                    out.spots.push(spot)
+                }
+            }
+            line += 1
+        }
+        if !all[n].is_empty() { top += all[n][all[n].len() - 1].bottom }
+        top += apart
+    }
+    if over == 4 && !out.spots.is_empty() {
+        let across = if sizing != 0 && widest > width { width / widest } else { 1.0 }
+        let own = if q.of(w, f, text, FROM_BASE) != 0 { base } else { 0.0 }
+        let down = if hold && total > height { (height - own) / (total - own) } else { 1.0 }
+        if across != 1.0 || down != 1.0 {
+            out.scale = geom.max(0.0, geom.min(across, down))
+            out.dy += own * (1.0 - out.scale)
+            out.dx += match align { 2 => (width - widest * out.scale) / 2.0 - left * out.scale, 1 => width - widest * out.scale - left * out.scale, _ => 0.0 }
+        }
+    }
+    if up != 0 && hold { out.dy = match up { 2 => (height - total * out.scale) / 2.0, _ => height - total * out.scale } }
+    out.pieces = move pieces
+    out.chars = move chars
+    (out, widest <= wide && (!hold || y <= high))
+}
+
+/// The fonts of a file as this needs them.
+priv struct Type { faces: Map<u32, font.Face>, chosen: Map<u32, u32>, made: Map<u64, Vec<font.Glyph>>, left: u32, dots: u32 }
+priv fn no_type() -> Type { Type { faces: Map.new(), chosen: Map.new(), made: Map.new(), left: MOST_JOINS, dots: MOST_DOTS } }
+priv fn Type.heights(q: Type, which: u32) -> (f32, f32) { if q.faces.lookup(which) is .Some(x) { x.heights() } else { (0.0, 0.0) } }
+
+/// Has the font of a style as the style wants it.
+priv fn ready(mut w: Work, f: File, style: u32, which: u32) fails { Unfit } {
+    if !w.type.faces.contains(which) {
+        let .Some(data) = f.fonts.lookup(which) else { fail Unfit { reason: UNKNOWN_FONT } }
+        w.spend(data.len())?
+        let x = match move try font.open(data.clone(), [], 0) { .Ok(x) => move x, .Err(_) => fail Unfit { reason: "it has a font that Bloddie can't read yet" } }
+        w.type.faces.insert(which, move x)
+    }
+    if w.type.chosen.lookup(which) == .Some(style) { return }
+    let axes = axes_of(w, f, style)
+    w.spend(axes.len() * 64 + 1)?
+    let .Some(x) = w.type.faces.remove(which) else { return }
+    x.choose(axes)
+    w.type.faces.insert(which, move x)
+    w.type.chosen.insert(which, style)
+}
+
+@overflow(wrap)
+priv fn hash(style: u32, text: [u32]) -> u64 { let h = (0xCBF2_9CE4_8422_2325 ^ style.to_u64()) * 0x100_0000_01B3; for c in text { h = (h ^ c.to_u64()) * 0x100_0000_01B3 }; h }
+
+priv fn shaped(mut w: Work, f: File, p: Piece, text: [u32]) -> Vec<font.Glyph> fails { Unfit } {
+    let key = hash(p.style, text)
+    w.spend(text.len * 4)?
+    if w.type.made.lookup(key) is .Some(x) { return x.clone() }
+    ready(mut w, f, p.style, p.font)?
+    let .Some(x) = w.type.faces.lookup(p.font) else { return [] }
+    let left = w.type.left
+    let out = x.shape(text, mut left)
+    w.type.left = left
+    if left == 0 { fail Unfit { reason: TOO_LARGE } }
+    w.type.made.insert(key, out.clone())
+    out
+}
+
+/// Something of a text that can change: where it is in `File.vals`, its register, and what it can be, as bits or from the least to the most.
+priv struct Free { at: u32, reg: u32, bits: Vec<u32> }
+
+/// The numbers of where letters go and of the edge that cuts them: a size and a place for each, and then four; last the size of the box.
+priv fn numbers_in(l: Laid) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for s in l.spots { out.push(s.size * l.scale); out.push(l.dx + s.x * l.scale); out.push(l.dy + s.y * l.scale) }
+    if l.cut is .Some(c) { for x in [l.dx + c.x0 * l.scale, l.dy + c.y0 * l.scale, l.dx + c.x1 * l.scale, l.dy + c.y1 * l.scale] { out.push(x) } }
+    out.push(l.width)
+    out.push(l.height)
+    out
+}
+
+/// One way that a text can look: when, and how its numbers follow what changes. `slopes`: for each of [[Free]] as many as there are numbers.
+priv struct Look { laid: Laid, on: u32, nums: Vec<f32>, slopes: Vec<Vec<f32>>, base: Vec<f32> }
+
+/// Number `i` as a register.
+priv fn Look.reg(k: Look, mut w: Work, free: Vec<Free>, i: u64) -> u32 {
+    let (rest, sum) = (k.nums[i], w.zero)
+    for n in 0..free.len() {
+        let much = k.slopes[n][i]
+        if much == 0.0 { continue }
+        rest -= much * k.base[n]
+        let by = w.b.number(much)
+        let part = w.b.math(prog.MUL, free[n].reg, by)
+        sum = w.b.math(prog.ADD, sum, part)
+    }
+    let it = w.b.number(rest)
+    w.b.math(prog.ADD, sum, it)
+}
+
+/// The space of the letters in that of the text: it is moved by a share of the box.
+priv fn Look.root(k: Look, mut w: Work, f: File, text: u32, free: Vec<Free>) -> u32 {
+    let (x, y) = (reg(mut w, f, text, TEXT_X), reg(mut w, f, text, TEXT_Y))
+    let (wide, high) = (k.reg(mut w, free, k.nums.len() - 2), k.reg(mut w, free, k.nums.len() - 1))
+    let (dx, dy) = (w.b.math(prog.MUL, x, wide), w.b.math(prog.MUL, y, high))
+    let (left, up) = (w.b.math(prog.SUB, w.zero, dx), w.b.math(prog.SUB, w.zero, dy))
+    let (none, one) = (w.zero, w.one)
+    w.b.place(w.identity, left, up, none, one, one)
+}
+
+/// What can change of a number of a node, unless it cannot.
+priv fn free_of(mut w: Work, f: File, node: u32, slot: u32) -> Option<Free> fails { Unfit } {
+    if fixed(w, f, node, slot) is .Some(_) { return .None }
+    let at = f.nodes[node].vals + slot
+    let .Some(bits) = w.ranges.lookup(at) else { fail Unfit { reason: TOO_FREE } }
+    let bits = bits.clone()
+    bits.sort()
+    bits.dedup()
+    .Some(Free { at, reg: reg(mut w, f, node, slot), bits })
+}
+
+/// Where the lines of a text break anew while one number goes from its least to its most: the first number of each part, and one in it.
+priv fn breaks(mut w: Work, f: File, a: Board, text: u32, mut q: Say, x: Free, least: f32, most: f32) -> Vec<(f32, f32)> fails { Unfit } {
+    let out: Vec<(f32, f32)> = [(least, least)]
+    let (from, sign) = (least, sign_at(mut w, f, a, text, mut q, x.at, least)?)
+    for i in 1..17u32 {
+        let to = least + (most - least) * i.to_f32() / 16.0
+        let next = sign_at(mut w, f, a, text, mut q, x.at, to)?
+        while next != sign {
+            let (lo, hi) = (from, to)
+            for _ in 0..24 {
+                let mid = (lo + hi) * 0.5
+                if mid <= lo || mid >= hi { break }
+                if sign_at(mut w, f, a, text, mut q, x.at, mid)? == sign { lo = mid } else { hi = mid }
+            }
+            out.push((hi, hi))
+            if out.len() > MOST_BREAKS.to_u64() { fail Unfit { reason: TOO_FREE } }
+            from = hi
+            sign = sign_at(mut w, f, a, text, mut q, x.at, hi)?
+        }
+        from = to
+    }
+    for i in 0..out.len() { let end = if i + 1 < out.len() { out[i + 1].0 } else { most }; out[i].1 = (out[i].0 + end) * 0.5 }
+    q.bits.insert(x.at, most.to_bits())
+    out
+}
+priv fn sign_at(mut w: Work, f: File, a: Board, text: u32, mut q: Say, at: u32, x: f32) -> Vec<u32> fails { Unfit } {
+    q.bits.insert(at, x.to_bits())
+    let l = laid(mut w, f, a, text, q)?
+    let sign = l.sign.clone()
+    sign.push(l.spots.len().to_u32())
+    sign
+}
+
+/// All that a text can look like.
+priv fn looks(mut w: Work, f: File, a: Board, text: u32, says: Vec<Free>, free: Vec<Free>) -> Vec<Look> fails { Unfit } {
+    let count: u64 = 1
+    for s in says { count = std.num.min(count * s.bits.len(), 1 << 20) }
+    if count > MOST_SAYS { fail Unfit { reason: TOO_FREE } }
+    let out: Vec<Look> = []
+    for n in 0..count {
+        let q = Say { bits: Map.new() }
+        let (left, on) = (n, w.one)
+        for s in says {
+            let bits = s.bits[left % s.bits.len()]
+            left /= s.bits.len()
+            q.bits.insert(s.at, bits)
+            let it = w.b.constant(bits)
+            let is = w.b.math(prog.SAME, s.reg, it)
+            on = w.b.math(prog.MUL, on, is)
+        }
+        let ends: Vec<(f32, f32)> = []
+        for x in free {
+            let (lo, hi) = (f32.INFINITY, -f32.INFINITY)
+            for b in x.bits { let v = f32.from_bits(b); if v.is_finite() { lo = geom.min(lo, v); hi = geom.max(hi, v) } }
+            if lo > hi { fail Unfit { reason: TOO_FREE } }
+            ends.push((lo, hi))
+            q.bits.insert(x.at, hi.to_bits())
+        }
+        // Lines may break anew for one of them only.
+        let (which, parts): (u64, Vec<(f32, f32)>) = (free.len(), [(0.0, 0.0)])
+        for i in 0..free.len() {
+            let all = breaks(mut w, f, a, text, mut q, free[i], ends[i].0, ends[i].1)?
+            if all.len() == 1 { continue }
+            if which < free.len() { fail Unfit { reason: TOO_FREE } }
+            which = i
+            parts = move all
+        }
+        for k in 0..parts.len() {
+            let here = on
+            if which < free.len() {
+                q.bits.insert(free[which].at, parts[k].1.to_bits())
+                let r = free[which].reg
+                if k > 0 { let from = w.b.number(parts[k].0); let less = w.b.math(prog.LESS, r, from); let is = w.b.math(prog.SUB, w.one, less); here = w.b.math(prog.MUL, here, is) }
+                if k + 1 < parts.len() { let to = w.b.number(parts[k + 1].0); let is = w.b.math(prog.LESS, r, to); here = w.b.math(prog.MUL, here, is) }
+            }
+            let it = laid(mut w, f, a, text, q)?
+            let nums = numbers_in(it)
+            let look = Look { laid: move it, on: here, nums, slopes: [], base: [] }
+            let far = Say { bits: q.bits.clone() }
+            for i in 0..free.len() {
+                let base = f32.from_bits(q.bits.lookup(free[i].at) ?? 0)
+                let other = if i == which { parts[k].0 } else { ends[i].0 }
+                look.base.push(base)
+                if other == base { look.slopes.push(Vec.filled<f32>(look.nums.len(), 0.0)); continue }
+                far.bits.insert(free[i].at, other.to_bits())
+                let one = Say { bits: q.bits.clone() }
+                one.bits.insert(free[i].at, other.to_bits())
+                let n = numbers_in(laid(mut w, f, a, text, one)?)
+                if n.len() != look.nums.len() { fail Unfit { reason: TOO_FREE } }
+                look.slopes.push([(look.nums[j] - n[j]) / (base - other) for j in 0..n.len()])
+            }
+            // Where all of them are somewhere else, the sum still has to be right, or it is no sum.
+            if free.len() > 0 {
+                let middle = Say { bits: far.bits.clone() }
+                for i in 0..free.len() { middle.bits.insert(free[i].at, ((f32.from_bits(far.bits.lookup(free[i].at) ?? 0) + look.base[i]) * 0.5).to_bits()) }
+                for s in [far.bits.clone(), middle.bits.clone()] {
+                    let n = numbers_in(laid(mut w, f, a, text, Say { bits: s.clone() })?)
+                    if n.len() != look.nums.len() { fail Unfit { reason: TOO_FREE } }
+                    for j in 0..n.len() {
+                        let x = look.nums[j]
+                        for i in 0..free.len() { x += look.slopes[i][j] * (f32.from_bits(s.lookup(free[i].at) ?? 0) - look.base[i]) }
+                        if (x - n[j]).abs() > 0.05 + n[j].abs() * 0.001 { fail Unfit { reason: TOO_FREE } }
+                    }
+                }
+            }
+            out.push(move look)
+        }
+    }
+    out
+}
+
+/// Letters that keep their places to each other: the numbers of the first of them, and all.
+priv struct Flock { first: u64, all: Vec<u64> }
+
+priv fn flocks(mut w: Work, k: Look, of: Vec<u64>) -> Vec<Flock> fails { Unfit } {
+    let out: Vec<Flock> = []
+    for i in of {
+        let found = false
+        for g in 0..out.len() {
+            w.spend(1)?
+            let r = out[g].first
+            let same = true
+            for s in k.slopes {
+                let grow = if k.nums[r * 3] != 0.0 { s[r * 3] / k.nums[r * 3] } else { 0.0 }
+                same = same && (s[i * 3] - grow * k.nums[i * 3]).abs() < 1.0e-4
+                for d in 1u64..3 { same = same && (s[i * 3 + d] - s[r * 3 + d] - grow * (k.nums[i * 3 + d] - k.nums[r * 3 + d])).abs() < 1.0e-3 }
+            }
+            if same { out[g].all.push(i); found = true; break }
+        }
+        if !found { out.push(Flock { first: i, all: [i] }) }
+    }
+    out
+}
+
+/// The outline of a letter through `m`.
+priv fn letter(mut w: Work, f: File, k: Look, i: u64, m: geom.Mat, mut out: geom.Path) fails { Unfit } {
+    let p = k.laid.pieces[k.laid.spots[i].piece]
+    ready(mut w, f, p.style, p.font)?
+    w.spend(16)?
+    let left = w.type.dots
+    let .Some(x) = w.type.faces.lookup(p.font) else { return }
+    match try x.draw(k.laid.spots[i].id, m, mut left, mut out) { .Ok(_) => {}, .Err(_) => fail Unfit { reason: if left < 1000 { TOO_LARGE } else { "it has a font that Bloddie can't read yet" } } }
+    w.spend((w.type.dots - left).to_u64())?
+    w.type.dots = left
+}
+
+/// Half of what the path goes around, with a sign for its direction.
+priv fn way_around(p: geom.Path) -> f32 {
+    let (sum, last) = (0.0f32, geom.ORIGIN)
+    for q in p.pts { sum += last.x * q.y - last.y * q.x; last = q }
+    sum
+}
+
+/// Writes a text. In `bloddie/riv` this and all that only this needs is a file of its own, which may not be there: see [[has_text]].
+@inline(never)
+priv fn text(mut w: Work, f: File, a: Board, t: u32) fails { Unfit } {
+    if w.b.is_never(w.there[t - w.first]) { return }
+    let (says, free, styles): (Vec<Free>, Vec<Free>, Vec<u32>) = ([], [], [])
+    let groups: Vec<u32> = []
+    let i = f.nodes[t].first
+    while i != NONE {
+        let n = f.nodes[i]
+        if n.class == .Run {
+            let .Some(of) = fixed(w, f, i, STYLE) else { fail Unfit { reason: TOO_FREE } }
+            if of < a.nodes.len && is_style(f, t, a.nodes.at + of) && !styles.contains(a.nodes.at + of) { styles.push(a.nodes.at + of) }
+            if free_of(mut w, f, i, SAYS)? is .Some(x) { says.push(move x) }
+        }
+        if n.class == .Group { groups.push(i) }
+        i = n.next
+    }
+    for s in [ALIGN, SIZING, OVER, ORIGIN, CUTS, WRAP, UPRIGHT, FROM_BASE] { if fixed(w, f, t, s) is .None { fail Unfit { reason: TOO_FREE } } }
+    let sizing = set_in(w, f, t, SIZING)
+    for s in [TEXT_W, TEXT_H, APART] {
+        // What nobody looks at may change as it likes.
+        if s == TEXT_W && sizing == 0 || s == TEXT_H && sizing != 2 { continue }
+        if free_of(mut w, f, t, s)? is .Some(x) { free.push(move x) }
+    }
+    for s in styles {
+        if fixed(w, f, s, FONT) is .None { fail Unfit { reason: TOO_FREE } }
+        for q in [SIZE, HEAD, GAP] { if free_of(mut w, f, s, q)? is .Some(x) { free.push(move x) } }
+        let i = f.nodes[s].first
+        while i != NONE { if f.nodes[i].class == .Axis && fixed(w, f, i, AXIS) is .None { fail Unfit { reason: TOO_FREE } }; i = f.nodes[i].next }
+    }
+    let all = looks(mut w, f, a, t, says, free)?
+    // Styles paint in the order in which they first come up.
+    let order: Vec<u32> = []
+    let cuts = false
+    for k in all { cuts = cuts || k.laid.cut is .Some(_); for s in k.laid.spots { let q = k.laid.pieces[s.piece].style; if !order.contains(q) { order.push(q) } } }
+    if cuts {
+        let parts: Vec<prog.Part> = []
+        for k in all {
+            let n = k.laid.spots.len() * 3
+            let (x0, y0, x1, y1) = (k.reg(mut w, free, n), k.reg(mut w, free, n + 1), k.reg(mut w, free, n + 2), k.reg(mut w, free, n + 3))
+            parts.push(prog.Part { path: box(mut w, x0, y0, x1, y1, [w.zero, w.zero, w.zero, w.zero]), mat: k.root(mut w, f, t, free), turned: false, on: k.on })
+        }
+        let path = w.b.gather(parts)
+        w.b.draw(prog.CLIP, [path, whole(mut w, t), 0])
+    }
+    let own = w.fades[t - w.first]
+    for s in order {
+        let (parts, alone): (Vec<prog.Part>, Vec<(prog.Part, u32)>) = ([], [])
+        for k in all {
+            let mine: Vec<u64> = []
+            for i in 0..k.laid.spots.len() { if k.laid.pieces[k.laid.spots[i].piece].style == s && k.laid.spots[i].id != font.NOTHING { mine.push(i) } }
+            let root = k.root(mut w, f, t, free)
+            if !groups.is_empty() {
+                changed_letters(mut w, f, a, t, k, root, free, groups, mine, mut parts, mut alone)?
+                continue
+            }
+            for g in flocks(mut w, k, mine)? {
+                let path = geom.Path.new()
+                let r = g.first
+                for i in g.all { let size = k.nums[i * 3]; letter(mut w, f, k, i, geom.Mat { a: size, b: 0.0, c: 0.0, d: size, tx: k.nums[i * 3 + 1] - k.nums[r * 3 + 1], ty: k.nums[i * 3 + 2] - k.nums[r * 3 + 2] }, mut path)? }
+                if path.pts.is_empty() { continue }
+                let (x, y) = (k.reg(mut w, free, r * 3 + 1), k.reg(mut w, free, r * 3 + 2))
+                let grow = w.one
+                if k.nums[r * 3] != 0.0 { let size = k.reg(mut w, free, r * 3); let by = w.b.number(1.0 / k.nums[r * 3]); if !w.b.is_fixed(size) { grow = w.b.math(prog.MUL, size, by) } }
+                let mat = w.b.place(root, x, y, w.zero, grow, grow)
+                let turned = way_around(path) < 0.0
+                parts.push(prog.Part { path: w.b.shape(path), mat, turned, on: k.on })
+            }
+        }
+        if !parts.is_empty() { styled(mut w, f, t, s, parts) }
+        for (part, fade) in alone {
+            w.fades[s - w.first] = w.b.math(prog.MUL, own, fade)
+            styled(mut w, f, t, s, [part])
+        }
+        w.fades[s - w.first] = own
+    }
+    if cuts { w.b.draw(prog.UNCLIP, []) }
+}
+
+/// Paints letters as their style says. `parts` are in the space of the text.
+priv fn styled(mut w: Work, f: File, t: u32, s: u32, parts: Vec<prog.Part>) {
+    let paths = [NONE, NONE, NONE]
+    let i = f.nodes[s].first
+    while i != NONE {
+        let n = f.nodes[i]
+        let k: u64 = if n.class == .Fill && set_in(w, f, i, RULE) == 2 { 1 } else if n.class == .Stroke && set_in(w, f, i, SCALES) == 0 { 2 } else { 0 }
+        if is_paint(n.class) && paths[k] == NONE {
+            let all: Vec<prog.Part> = []
+            for p in parts { let mat = if k == 2 { w.b.times(w.mats[t - w.first], p.mat) } else { p.mat }; all.push(prog.Part { path: p.path, mat, turned: k == 1 && p.turned, on: p.on }) }
+            paths[k] = w.b.gather(all)
+        }
+        i = n.next
+    }
+    paints(mut w, f, s, paths)
+}

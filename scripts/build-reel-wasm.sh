@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds blood/reel into FILE with some parts of the rasterizer, as build-tiny-wasm.sh does blood/tiny:
 # build-reel-wasm.sh FILE [sheet] [live] [acts] [PART...]. With `sheet` the browser draws, and nothing here does. With `live` it takes .riv
-# files and translates them itself, and with `acts` it has state machines.
+# files and translates them itself, and with `acts` it has state machines. Then there is a second file next to it, FILE-text.wasm, for those that have texts.
 set -eu
 out=$(realpath -m "$1"); shift
 cd "$(dirname "$0")/.."
@@ -34,6 +34,10 @@ pub fn tn_why(data: [u8], mut out: [u8]) -> i32 {
     n.to_i32()
 }
 
+/// As `tn_load`, but answers 1 for a file with texts if the module for them is not there yet.
+@export("tn_open")
+pub fn tn_open(data: [u8], texts: u32) -> u64 { if texts == 0 && rive.has_text(data) { 1 } else { tn_load(data) } }
+
 /// Which images its program shows, and where in the file they are: a number, a place and a length for each. Answers how many there are.
 @export("tn_album")
 pub fn tn_album(h: u64, data: [u8], mut out: [u32]) -> i32 {
@@ -57,6 +61,14 @@ sed -i.old "s/^pub const BUILT: bool = .*/pub const BUILT: bool = $acts/" "$tmp/
 sed -i.old "s/^pub const SHEET: bool = .*/pub const SHEET: bool = $sheet/" "$tmp/blood/prog/sheet.blood"
 (cd "$tmp" && BLOOD_CC="$here/scripts/cc-wasm.sh" blood build reel --release --opt z --symbols \
   --target wasm32-unknown-unknown --emit cdylib -o "$tmp/raw.wasm") > "$tmp/log" || { cat "$tmp/log"; exit 1; }
-wasm-opt --mvp-features --enable-simd --enable-bulk-memory --enable-bulk-memory-opt --enable-nontrapping-float-to-int \
-  --enable-sign-ext --enable-mutable-globals -O3 --converge --low-memory-unused --reorder-functions-by-name --reorder-locals \
-  --strip-debug --strip-producers --strip-target-features "$tmp/raw.wasm" -o "$out"
+features="--mvp-features --enable-simd --enable-bulk-memory --enable-bulk-memory-opt --enable-nontrapping-float-to-int \
+  --enable-sign-ext --enable-mutable-globals"
+strip="--strip-debug --strip-producers --strip-target-features"
+if [ $live ]; then
+  scripts/split-wasm.sh scripts/riv-modules.txt "$tmp/raw.wasm" "$tmp" core
+  wasm-opt $features --enable-reference-types $strip "$tmp/core.wasm" -o "$out"
+  wasm-opt $features --enable-reference-types $strip "$tmp/riv-text.wasm" -o "${out%.wasm}-text.wasm"
+  printf '\000\016\005build%s' "$(sha256sum "$tmp/whole.wasm" | cut -c1-8)" >> "$out"
+else
+  wasm-opt $features -O3 --converge --low-memory-unused --reorder-functions-by-name --reorder-locals $strip "$tmp/raw.wasm" -o "$out"
+fi

@@ -1,0 +1,178 @@
+/// Texts: where their letters go, and what comes of what changes in them. The font has A, V, f and i as squares of 100 to 400 of 1000, 500 wide, and A and V are 50 closer.
+namespace rive
+
+/// A board with a text at (10, 20) that says `says` in letters of 50.
+priv fn written(says: [u8], text: [(u32, u32)], sizes: [(u32, f32)], style: [(u32, f32)]) -> Maker {
+    let m = Maker.new()
+    m.add(23, [], [], [])
+    m.add(141, [], [], [])
+    m.thing(106, [], 212, font.sample())
+    m.board()
+    let all: Vec<(u32, u32)> = [(5, 0)]
+    for x in text { all.push(x) }
+    let places: Vec<(u32, f32)> = [(13, 10.0), (14, 20.0)]
+    for x in sizes { places.push(x) }
+    m.add(134, all, places, [])
+    let numbers: Vec<(u32, f32)> = [(274, 50.0)]
+    for x in style { numbers.push(x) }
+    m.add(137, [(5, 1), (279, 0)], numbers, [])
+    m.add(20, [(5, 2)], [], [])
+    m.add(18, [(5, 3)], [], [(37, RED)])
+    m.thing(135, [(5, 1), (272, 2)], 268, says)
+    m
+}
+/// The node of what the text says.
+priv const SAID: u32 = 5
+priv fn Maker.still(mut m: Maker) { m.add(31, [], [], []) }
+priv fn round_box(b: geom.Rect) -> [i32; 4] { [b.x0.round().to_i32(), b.y0.round().to_i32(), b.x1.round().to_i32(), b.y1.round().to_i32()] }
+priv fn at_of(m: Maker, frame: f32) -> [i32; 4] { let all = boxes(m.out, frame); if all.is_empty() { [0, 0, 0, 0] } else { round_box(all[0]) } }
+
+test "letters stand next to each other, and pairs closer" {
+    let m = written(['A', 'V'], [], [], [])
+    m.still()
+    assert boxes(m.out, 0.0).len() == 1 && at_of(m, 0.0) == [10, 10, 43, 20]
+}
+
+test "a text in a box is in its middle or at its end" {
+    for (align, x) in [(0u32, 10i32), (1, 42), (2, 26)] {
+        let m = written(['A', 'V'], [(281, align), (284, 1)], [(285, 80.0)], [])
+        m.still()
+        assert at_of(m, 0.0)[0] == x
+    }
+}
+
+test "lines break between words, and a line has the height that the style says" {
+    let m = written(['A', ' ', 'V'], [(284, 1)], [(285, 30.0)], [(370, 15.0)])
+    m.still()
+    assert at_of(m, 0.0) == [10, 15, 20, 35]
+    let wide = written(['A', ' ', 'V'], [(284, 1)], [(285, 80.0)], [(370, 15.0)])
+    wide.still()
+    assert at_of(wide, 0.0) == [10, 10, 70, 20]
+}
+
+/// Keys for one property of a node.
+priv fn Maker.keyed(mut m: Maker, node: u32, property: u32, keys: [(u32, f32)]) {
+    m.add(31, [(56, 10), (57, 20)], [], [])
+    m.add(25, [(51, node)], [], [])
+    m.add(26, [(53, property)], [], [])
+    for (at, x) in keys { m.add(30, [(67, at), (68, 1)], [(70, x)], []) }
+}
+
+test "an animation changes what a text says" {
+    let m = written(['A'], [], [], [])
+    m.add(31, [(56, 10), (57, 20)], [], [])
+    m.add(25, [(51, SAID)], [], [])
+    m.add(26, [(53, 268)], [], [])
+    m.thing(142, [(67, 0)], 280, ['V'])
+    m.thing(142, [(67, 10)], 280, ['f'])
+    m.thing(142, [(67, 15)], 280, [])
+    assert at_of(m, 2.0) == [10, 10, 20, 20]
+    assert at_of(m, 12.0) == [10, 5, 25, 20]
+    assert at_of(m, 16.0) == [0, 0, 0, 0]
+}
+
+test "a size that changes moves all letters, and the origin with them" {
+    let m = written(['A', 'V'], [], [(366, 0.1)], [])
+    m.keyed(2, 274, [(0, 50.0), (10, 100.0)])
+    assert at_of(m, 0.0) == [5, 10, 38, 20]
+    assert at_of(m, 5.0) == [2, 5, 52, 20]
+    assert at_of(m, 10.0) == [0, 0, 66, 20]
+}
+
+test "a box that gets wider gets fewer lines" {
+    let m = written(['A', ' ', 'V'], [(284, 1)], [(285, 30.0)], [(370, 15.0)])
+    m.keyed(1, 285, [(0, 30.0), (10, 90.0)])
+    // It takes 75 to have both next to each other.
+    assert at_of(m, 0.0) == [10, 15, 20, 35] && at_of(m, 7.0) == [10, 15, 20, 35]
+    assert at_of(m, 8.0) == [10, 10, 70, 20] && at_of(m, 10.0) == [10, 10, 70, 20]
+}
+
+test "a group moves the letters that its range has" {
+    let m = written(['A', 'A'], [], [], [])
+    m.add(159, [(5, 1), (335, 4)], [(323, 10.0)], [])
+    m.add(158, [(5, 6)], [(327, 0.5), (317, 0.5)], [])
+    m.still()
+    // The first is where it was, and the second 10 lower.
+    assert at_of(m, 0.0) == [10, 15, 40, 30]
+}
+
+test "letters that fade are painted one by one" {
+    // With 64 the others stay as they are; without it they are not there.
+    for (how, count) in [(32u32, 2u64), (96, 3)] {
+        let m = written(['A', 'A', 'A'], [], [], [])
+        m.add(159, [(5, 1), (335, how)], [(324, 0.5)], [])
+        m.add(158, [(5, 6)], [(327, 0.5), (317, 0.5)], [])
+        m.still()
+        assert boxes(m.out, 0.0).len() == count
+    }
+}
+
+test "data says what a text says, and only what the file has can come of it" {
+    let make = [false, true]
+    for clicks in make {
+        let m = Maker.new()
+        m.add(23, [], [], [])
+        m.add(141, [], [], [])
+        m.thing(106, [], 212, font.sample())
+        m.add(435, [], [], [])
+        m.thing(443, [], 557, ['w'])
+        m.add(437, [(566, 0)], [], [])
+        m.thing(433, [(554, 0)], 561, ['V'])
+        m.add(1, [(583, 0)], [(7, 100.0), (8, 50.0)], [])
+        m.add(134, [(5, 0)], [(13, 10.0), (14, 40.0)], [])
+        m.add(137, [(5, 1), (279, 0)], [(274, 100.0)], [])
+        m.add(20, [(5, 2)], [], [])
+        m.add(18, [(5, 3)], [], [(37, RED)])
+        m.thing(135, [(5, 1), (272, 2)], 268, ['A'])
+        m.tied(268, 0, 0, NONE)
+        // Something to click on.
+        m.add(3, [(5, 0)], [(13, 20.0), (14, 30.0)], [])
+        m.add(7, [(5, 6)], [(20, 20.0), (21, 20.0)], [])
+        m.add(31, [], [], [])
+        m.begins()
+        if clicks {
+            m.add(114, [(224, 6), (225, 6)], [], [])
+            m.thing(471, [], 635, ['f'])
+            m.tied(635, 0, 1, NONE)
+            m.add(487, [], [], [])
+        }
+        let s = show(m)
+        assert round_box(s.first()) == [10, 20, 30, 40]
+        for kind in [4u32, 8] { s.l.point(s.t, s.p, mut s.r, kind, geom.vec2(20.0, 30.0)) }
+        s.go(0.1)
+        assert round_box(s.first()) == (if clicks { [10, 10, 40, 40] } else { [10, 20, 30, 40] })
+        // A page could say anything, for which there are no letters.
+        assert !s.names().contains("\"w\"")
+    }
+}
+priv fn Played.first(s: Played) -> geom.Rect { for op in s.list.ops.view_of() { if op is .Fill { bounds, .. } { return bounds } }; geom.Rect { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 } }
+
+test "a text without a font in the file is refused, and one with nothing to say is not" {
+    for says in [0u64, 1] {
+        let m = Maker.new()
+        m.add(23, [], [], [])
+        m.add(141, [], [], [])
+        m.board()
+        m.add(134, [(5, 0)], [], [])
+        m.add(137, [(5, 1), (279, 0)], [], [])
+        m.add(20, [(5, 2)], [], [])
+        m.add(18, [(5, 3)], [], [])
+        m.thing(135, [(5, 1), (272, 2)], 268, if says == 0 { std.bytes.of_str("") } else { std.bytes.of_str("A") })
+        m.still()
+        assert why(m.out) == (if says == 0 { "" } else { "it has a font that is not in the file, which Bloddie can't play yet" })
+    }
+}
+
+test "damaged texts and fonts are refused, or look different, but nothing breaks" {
+    let m = written(['A', 'V', ' ', 'f', 'i'], [(281, 2), (284, 1)], [(285, 90.0), (366, 0.5)], [(370, 30.0)])
+    m.add(159, [(5, 1), (335, 60)], [(323, 30.0), (324, 0.5)], [])
+    m.add(158, [(5, 6), (316, 2)], [(327, 0.5)], [])
+    m.keyed(2, 274, [(0, 100.0), (10, 200.0)])
+    for i in 0..m.out.len() {
+        for x in [0u8, 1, 127, 255] {
+            let bad = m.out.clone()
+            bad[i] = x
+            let _ = boxes(bad, 3.0)
+        }
+    }
+}

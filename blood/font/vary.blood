@@ -1,0 +1,216 @@
+/// Variable fonts: what of a glyph, its width and the space between two is different at a chosen place on the axes. Only for outlines of
+/// TrueType. Everything is relative to the font as it is without a choice.
+namespace font
+
+priv const T_AVAR: u32 = 0x6176_6172
+priv const T_GVAR: u32 = 0x6776_6172
+priv const T_HVAR: u32 = 0x4856_4152
+priv const T_GDEF: u32 = 0x4744_4546
+priv const MOST_AXES: u32 = 64
+
+/// A number of two bytes from -2 to 2.
+@inline
+priv fn part_of(b: [u8], at: u64) -> f32 { short(b, at).to_f32() / 16384.0 }
+
+/// Goes to a place on the axes, each a tag and a value. Those that are not named, or that the font does not have, are as usual.
+pub fn Face.choose(mut f: Face, axes: [(u32, f32)]) {
+    f.place.clear()
+    let b = table(f, T_FVAR)
+    let n = std.num.min(word(b, 8), MOST_AXES)
+    if n == 0 || table(f, T_GVAR).is_empty() { return }
+    let out: Vec<f32> = []
+    for i in 0..n {
+        let at = word(b, 4).to_u64() + i.to_u64() * word(b, 10).to_u64()
+        let (lo, usual, hi) = (fixed(b, at + 4), fixed(b, at + 8), fixed(b, at + 12))
+        let x = usual
+        for (tag, value) in axes { if tag == long(b, at) && value.is_finite() { x = geom.clamp(value, geom.min(lo, usual), geom.max(hi, usual)) } }
+        out.push(if x < usual { -(usual - x) / (usual - lo) } else if x > usual { (x - usual) / (hi - usual) } else { 0.0 })
+    }
+    // Where the font says so, the way along an axis is not even.
+    let v = table(f, T_AVAR)
+    let at: u64 = 8
+    for i in 0..std.num.min(word(v, 6), n).to_u64() {
+        let count = word(v, at).to_u64()
+        let x = out[i]
+        for k in 1..count {
+            let (from, to) = (at + 2 + (k - 1) * 4, at + 2 + k * 4)
+            let (a, c) = (part_of(v, from), part_of(v, to))
+            if x < a || x > c || c <= a { continue }
+            out[i] = part_of(v, from + 2) + (part_of(v, to + 2) - part_of(v, from + 2)) * (x - a) / (c - a)
+            break
+        }
+        at += 2 + count * 4
+    }
+    let any = false
+    for x in out { any = any || x != 0.0 }
+    if any { f.place = move out }
+}
+
+/// How much of something there is at `x` that begins at `start`, is whole at `peak` and ends at `end`.
+priv fn tent(x: f32, start: f32, peak: f32, end: f32) -> f32 {
+    if peak == 0.0 || x == peak || start > peak || peak > end || start < 0.0 && end > 0.0 { return 1.0 }
+    if x <= start || x >= end { return 0.0 }
+    if x < peak { (x - start) / (peak - start) } else { (end - x) / (end - peak) }
+}
+
+/// A number out of a store of variations, by its two indices.
+priv fn stored(f: Face, b: [u8], outer: u32, inner: u32) -> f32 {
+    if f.place.is_empty() || outer >= word(b, 6) { return 0.0 }
+    let d = rest(b, long(b, 8 + outer.to_u64() * 4).to_u64())
+    let regions = rest(b, long(b, 2).to_u64())
+    let (items, wide, n) = (word(d, 0), word(d, 2), std.num.min(word(d, 4), 1024).to_u64())
+    if inner >= items { return 0.0 }
+    let (large, small): (u64, u64) = if wide & 0x8000 != 0 { (4, 2) } else { (2, 1) }
+    let first = std.num.min((wide & 0x7FFF).to_u64(), n)
+    let row = 6 + n * 2 + inner.to_u64() * (first * large + (n - first) * small)
+    let axes = word(regions, 0).to_u64()
+    let sum: f32 = 0.0
+    for k in 0..n {
+        let at = row + if k < first { k * large } else { first * large + (k - first) * small }
+        let x = match if k < first { large } else { small } { 4 => long(d, at).to_i32().to_f32(), 2 => short(d, at).to_f32(), _ => tiny(d, at).to_f32() }
+        if x == 0.0 { continue }
+        let zone = 4 + word(d, 6 + k * 2).to_u64() * axes * 6
+        for i in 0..std.num.min(axes, f.place.len()) { x *= tent(f.place[i], part_of(regions, zone + i * 6), part_of(regions, zone + i * 6 + 2), part_of(regions, zone + i * 6 + 4)) }
+        sum += x
+    }
+    sum
+}
+
+/// How much wider a glyph is.
+priv fn wider(f: Face, glyph: u32) -> f32 {
+    if f.place.is_empty() { return 0.0 }
+    let b = table(f, T_HVAR)
+    if b.is_empty() {
+        let n = dots_of(f, glyph)
+        let d = deltas(f, glyph, n.to_u64() + 4, [], [])
+        return if d.is_empty() { 0.0 } else { d[n + 1].x - d[n].x }
+    }
+    let store = rest(b, long(b, 4).to_u64())
+    if long(b, 8) == 0 { return stored(f, store, 0, glyph) }
+    let m = rest(b, long(b, 8).to_u64())
+    let how = byte(m, 1)
+    let (count, at): (u32, u64) = if byte(m, 0) == 0 { (word(m, 2), 4) } else { (long(m, 2), 6) }
+    if count == 0 { return 0.0 }
+    let size = (how >> 4 & 3).to_u64() + 1
+    let x: u32 = 0
+    for k in 0..size { x = x << 8 | byte(m, at + std.num.min(glyph, count - 1).to_u64() * size + k) }
+    let bits = (how & 15) + 1
+    stored(f, store, x >> bits, x & ((1 << bits) - 1))
+}
+
+/// How much closer two glyphs are at the chosen place, by what a pair says at `at` of the table with the rules.
+priv fn device(f: Face, b: [u8], at: u64) -> f32 {
+    if f.place.is_empty() || word(b, at + 4) != 0x8000 { return 0.0 }
+    let g = table(f, T_GDEF)
+    if word(g, 2) < 3 || long(g, 14) == 0 { return 0.0 }
+    stored(f, rest(g, long(g, 14).to_u64()), word(b, at), word(b, at + 2))
+}
+
+/// Which points a variation is about. None of them stands for all.
+priv fn numbers(b: [u8], mut at: u64, most: u64) -> Option<Vec<u32>> {
+    let n = byte(b, at)
+    at += 1
+    if n & 128 != 0 { n = (n & 127) << 8 | byte(b, at); at += 1 }
+    if n == 0 { return .None }
+    let all: Vec<u32> = []
+    let last: u32 = 0
+    while all.len() < n.to_u64() && at < b.len() {
+        let how = byte(b, at)
+        at += 1
+        for _ in 0..(how & 127) + 1 {
+            if all.len() == n.to_u64() { break }
+            if how & 128 != 0 { last += word(b, at); at += 2 } else { last += byte(b, at); at += 1 }
+            all.push(std.num.min(last, most.to_u32()))
+        }
+    }
+    .Some(all)
+}
+
+priv fn moves(b: [u8], mut at: u64, n: u64) -> Vec<f32> {
+    let all: Vec<f32> = []
+    while all.len() < n && at < b.len() {
+        let how = byte(b, at)
+        at += 1
+        for _ in 0..(how & 63) + 1 {
+            if all.len() == n { break }
+            all.push(if how & 128 != 0 { 0.0 } else if how & 64 != 0 { at += 2; short(b, at - 2).to_f32() } else { at += 1; tiny(b, at - 1).to_f32() })
+        }
+    }
+    while all.len() < n { all.push(0.0) }
+    all
+}
+
+/// How far each of `n` points of a glyph moves; the last four are those around it. Points that the font leaves out follow their neighbours on the
+/// same contour, if there are any: `dots` and `ends`. Nothing if nothing moves.
+priv fn deltas(f: Face, glyph: u32, n: u64, dots: [Dot], ends: [u32]) -> Vec<geom.Vec2> {
+    let none: Vec<geom.Vec2> = []
+    let g = table(f, T_GVAR)
+    if f.place.is_empty() || glyph >= word(g, 12) { return none }
+    let (axes, i) = (word(g, 4).to_u64(), glyph.to_u64())
+    let (from, to) = if word(g, 14) & 1 != 0 { (long(g, 20 + i * 4).to_u64(), long(g, 24 + i * 4).to_u64()) } else { (word(g, 20 + i * 2).to_u64() * 2, word(g, 22 + i * 2).to_u64() * 2) }
+    if to <= from || axes > MOST_AXES.to_u64() { return none }
+    let b = part(g, long(g, 16).to_u64() + from, to - from)
+    let count = word(b, 0)
+    let data = word(b, 2).to_u64()
+    let shared: Option<Vec<u32>> = if count & 0x8000 != 0 { numbers(b, mut data, n) } else { .None }
+    let out = Vec.filled<geom.Vec2>(n, geom.ORIGIN)
+    let head: u64 = 4
+    for _ in 0..count & 0xFFF {
+        if head >= b.len() { break }
+        let (size, how) = (word(b, head).to_u64(), word(b, head + 2))
+        head += 4
+        let here = part(b, data, size)
+        data += size
+        let (peak, peak_at) = if how & 0x8000 != 0 { (b, head) } else { (g, long(g, 8).to_u64() + (how & 0xFFF).to_u64() * axes * 2) }
+        if how & 0x8000 != 0 { head += axes * 2 }
+        let much: f32 = 1.0
+        for k in 0..axes {
+            let x = if k < f.place.len() { f.place[k] } else { 0.0 }
+            let p = part_of(peak, peak_at + k * 2)
+            much *= if how & 0x4000 != 0 { tent(x, part_of(b, head + k * 2), p, part_of(b, head + (axes + k) * 2)) } else { tent(x, geom.min(p, 0.0), p, geom.max(p, 0.0)) }
+            // At nothing there is nothing of what has to be there.
+            if p != 0.0 && x == 0.0 && how & 0x4000 == 0 { much = 0.0 }
+        }
+        if how & 0x4000 != 0 { head += axes * 4 }
+        if much == 0.0 { continue }
+        let at: u64 = 0
+        let own: Option<Vec<u32>> = if how & 0x2000 != 0 { numbers(here, mut at, n) } else { shared.clone() }
+        match own {
+            .None => { let (x, y) = (moves(here, mut at, n), moves(here, mut at, n)); for k in 0..n { out[k] = out[k].add(geom.vec2(x[k], y[k]).scale(much)) } }
+            .Some(list) => {
+                let (x, y) = (moves(here, mut at, list.len()), moves(here, mut at, list.len()))
+                let (own, told) = (Vec.filled<geom.Vec2>(n, geom.ORIGIN), Vec.filled<bool>(n, false))
+                for k in 0..list.len() { if list[k].to_u64() < n { own[list[k]] = geom.vec2(x[k], y[k]); told[list[k]] = true } }
+                follow(dots, ends, mut own, told)
+                for k in 0..n { out[k] = out[k].add(own[k].scale(much)) }
+            }
+        }
+    }
+    out
+}
+
+/// Moves the points that are not `told` like those before and after them on their contour.
+priv fn follow(dots: [Dot], ends: [u32], mut own: Vec<geom.Vec2>, told: Vec<bool>) {
+    let first: u64 = 0
+    for e in ends {
+        let end = e.to_u64()
+        let some: Vec<u64> = []
+        for i in first..end { if told[i] { some.push(i) } }
+        for i in first..end {
+            if told[i] || some.is_empty() { continue }
+            let (a, c) = (some[some.len() - 1], some[0])
+            for s in some { if s < i { a = s } }
+            for k in 1..=some.len() { let s = some[some.len() - k]; if s > i { c = s } }
+            own[i] = geom.vec2(between(dots[i].at.x, dots[a].at.x, dots[c].at.x, own[a].x, own[c].x), between(dots[i].at.y, dots[a].at.y, dots[c].at.y, own[a].y, own[c].y))
+        }
+        first = end
+    }
+}
+
+/// `x` lies somewhere, `a` moves by `da` and `c` by `dc`.
+priv fn between(x: f32, a: f32, c: f32, da: f32, dc: f32) -> f32 {
+    if a == c { return if da == dc { da } else { 0.0 } }
+    if x <= geom.min(a, c) { return if a < c { da } else { dc } }
+    if x >= geom.max(a, c) { return if a > c { da } else { dc } }
+    da + (dc - da) * (x - a) / (c - a)
+}

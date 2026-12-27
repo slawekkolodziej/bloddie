@@ -5,10 +5,16 @@ pub const NONE: u32 = 0xFFFF_FFFF
 /// Whether a player has this at all. Those for files without machines are built without, see `scripts/build-reel-wasm.sh`.
 pub const BUILT: bool = true
 
-/// Numbers, flags as 1 and 0, and triggers, which are 1 until the next step is done.
+/// Numbers, flags as 1 and 0, and triggers, which are 1 until the next step of their group is done.
 @derive(Copy, Eq, Show)
 @repr(u8)
-pub enum Kind { Flag, Number, Trigger }
+pub enum Kind {
+    Flag, Number, Trigger
+    /// A trigger for all groups: 1 until the step of the last one is done.
+    Cue
+    /// `0xAARRGGBB` in the bits of the float, and a text or a name as a number that stands for it, see `rive.mark_of`.
+    Color, Word
+}
 
 @derive(Copy, Eq, Show)
 pub struct Input { pub kind: Kind, pub value: f32 }
@@ -69,6 +75,8 @@ pub enum Do {
     Set
     /// Turns a flag around, or fires a trigger.
     Flip
+    /// Sets an input to what another one has, whose number is `value`.
+    Copy
     /// An event: by number.
     Tell
     /// Brings a grip to the pointer, or as far as that has moved.
@@ -119,9 +127,9 @@ priv const CLIPS: u64 = 14
 priv const EASES: u64 = 15
 priv const KINDS: u64 = 12
 
-/// What the numbers of a row are, for each kind: `n` is any number, `f` a float, and a letter the number of a row of that kind, from `a` for [[INPUTS]] on.
+/// What the numbers of a row are, for each kind: `n` is any number, `f` a float, `x` the bits of one or a color, and a letter the number of a row of that kind, from `a` for [[INPUTS]] on.
 /// `?` before that says that it can be `NONE`, and `(` that it is a span of them.
-priv const SIGNS: [str; 12] = ["nf", "(c?c?c", "nnf?a(d(e(g", "of?a", "cnnnvn?n(f(g", "anf", "nnnf", "n?m(g", "n(j", "h", "ofn", "(b(a(hn"]
+priv const SIGNS: [str; 12] = ["nx", "(c?c?c", "nnf?a(d(e(g", "of?a", "cnnnvn?n(f(g", "anf", "nnnx", "n?m(g", "n(j", "h", "ofn", "(b(a(hn"]
 
 /// All of it as rows of numbers, for one way to read, to check and to write them.
 pub struct Table {
@@ -145,7 +153,7 @@ priv fn width(kind: u64) -> u64 {
     n
 }
 
-pub fn Table.input(t: Table, i: u32) -> Input { let at = i.to_u64() * 2; let v = t.rows[INPUTS].view_of()[at..at + 2]; Input { kind: match v[0] { 0 => .Flag, 1 => .Number, _ => .Trigger }, value: f32.from_bits(v[1]) } }
+pub fn Table.input(t: Table, i: u32) -> Input { let at = i.to_u64() * 2; let v = t.rows[INPUTS].view_of()[at..at + 2]; Input { kind: match v[0] { 0 => .Flag, 1 => .Number, 2 => .Trigger, 3 => .Cue, 4 => .Color, _ => .Word }, value: f32.from_bits(v[1]) } }
 pub fn Table.layer(t: Table, i: u32) -> Layer { let at = i.to_u64() * 4; let v = t.rows[LAYERS].view_of()[at..at + 4]; Layer { states: span(v, 0), entry: v[2], any: v[3] } }
 @inline(never)
 pub fn Table.state(t: Table, i: u32) -> State {
@@ -165,7 +173,7 @@ pub fn Table.ask(t: Table, i: u32) -> Ask {
     let v = t.rows[ASKS].view_of()[at..at + 3]
     Ask { input: v[0], how: match v[1] { 0 => .Same, 1 => .Other, 2 => .UpTo, 3 => .From, 4 => .Below, 5 => .Above, _ => .Fired }, value: f32.from_bits(v[2]) }
 }
-pub fn Table.act(t: Table, i: u32) -> Act { let at = i.to_u64() * 4; let v = t.rows[ACTS].view_of()[at..at + 4]; Act { does: match v[0] { 0 => .Set, 1 => .Flip, 2 => .Tell, 3 => .Bring, _ => .Drag }, late: v[1] != 0, what: v[2], value: f32.from_bits(v[3]) } }
+pub fn Table.act(t: Table, i: u32) -> Act { let at = i.to_u64() * 4; let v = t.rows[ACTS].view_of()[at..at + 4]; Act { does: match v[0] { 0 => .Set, 1 => .Flip, 2 => .Tell, 3 => .Bring, 4 => .Drag, _ => .Copy }, late: v[1] != 0, what: v[2], value: f32.from_bits(v[3]) } }
 pub fn Table.listener(t: Table, i: u32) -> Listener { let at = i.to_u64() * 4; let v = t.rows[LISTENERS].view_of()[at..at + 4]; Listener { hears: v[0], event: v[1], acts: span(v, 2) } }
 pub fn Table.target(t: Table, i: u32) -> Target { let at = i.to_u64() * 3; let v = t.rows[TARGETS].view_of()[at..at + 3]; Target { solid: v[0] != 0, ears: span(v, 1) } }
 pub fn Table.ear(t: Table, i: u32) -> u32 { t.rows[EARS][i] }
@@ -195,5 +203,5 @@ pub fn Table.add_link(mut t: Table, x: Link) { t.add(LINKS, [x.to, x.flags, x.lo
 pub fn Table.add_ask(mut t: Table, x: Ask) {
     t.add(ASKS, [x.input, match x.how { .Same => 0, .Other => 1, .UpTo => 2, .From => 3, .Below => 4, .Above => 5, .Fired => 6 }, x.value.to_bits()])
 }
-pub fn Table.add_act(mut t: Table, x: Act) { t.add(ACTS, [match x.does { .Set => 0, .Flip => 1, .Tell => 2, .Bring => 3, .Drag => 4 }, if x.late { 1 } else { 0 }, x.what, x.value.to_bits()]) }
-pub fn Table.add_input(mut t: Table, x: Input) { t.add(INPUTS, [match x.kind { .Flag => 0, .Number => 1, .Trigger => 2 }, x.value.to_bits()]) }
+pub fn Table.add_act(mut t: Table, x: Act) { t.add(ACTS, [match x.does { .Set => 0, .Flip => 1, .Tell => 2, .Bring => 3, .Drag => 4, .Copy => 5 }, if x.late { 1 } else { 0 }, x.what, x.value.to_bits()]) }
+pub fn Table.add_input(mut t: Table, x: Input) { t.add(INPUTS, [match x.kind { .Flag => 0, .Number => 1, .Trigger => 2, .Cue => 3, .Color => 4, .Word => 5 }, x.value.to_bits()]) }

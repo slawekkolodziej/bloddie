@@ -197,7 +197,7 @@ export const halfBroken: Case = { script: `${shows('line')}\nimport('./later.js'
 export const broken: Record<string, [Case, RegExp]> = {
   'an import that cannot be compiled': [{ script: `import odd from './odd.json?bloddie&render=raster'\nconsole.log(odd)`, items: [] }, /odd\.json can't be compiled: \w.* Remove "render=raster" from its import/],
   'an import that cannot be CSS': [{ script: noCss, items: [] }, NO_CSS],
-  'a .riv file that nothing can play': [{ script: `import words from './words.riv?bloddie'\nconsole.log(words)`, items: [] }, /words\.riv can't be played: it has text, which Bloddie can't play yet\./],
+  'a .riv file that nothing can play': [{ script: `import words from './words.riv?bloddie'\nconsole.log(words)`, items: [] }, /words\.riv can't be played: it has special text features, which Bloddie can't play yet\./],
   'a state machine as CSS': [{ script: `import door from './door.riv?bloddie&render=css'\nconsole.log(door)`, items: [] }, /door\.riv can't become CSS: a state machine controls it\. Remove "render=css" from its import/],
   'a script that changes more than a color': [{ ...painted, modules: { paint: paint('size', '20') } }, /inked\.json is imported as a compiled file, but a script changes its slot "size", and compiled files can only change solid colors that are not animated\. Remove "render=raster" from the import/],
   'a compiled import, and one for the engine in a later chunk': [

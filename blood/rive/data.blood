@@ -1,0 +1,343 @@
+/// The data of an application: things with values that parts of a picture, conditions and actions are tied to. What the file says about it is read
+/// here, and which value each of them means is found once it is known what an artboard is shown with.
+namespace rive
+
+/// A number of a [[Ref]] in the place of that of an input.
+pub const REF: u32 = 1 << 30
+
+/// A kind of things, and what one of them has.
+@derive(Copy)
+pub struct Model { pub fields: Span }
+/// `type` is the number in the file, `about` another model, or the list that a choice is from.
+@derive(Copy)
+pub struct Field { pub name: Span, pub type: u32, pub about: u32 }
+/// One of them, and its values.
+@derive(Copy)
+pub struct Thing { pub model: u32, pub facts: Span }
+/// `value`: bits of a float, a color, 0 and 1, the number of a choice, of a file or an artboard, or [[mark_of]] a text. For another thing, which of all that is.
+@derive(Copy)
+pub struct Fact { pub field: u32, pub type: u32, pub value: u32 }
+/// `path` in `File.steps`: a model, and then fields from thing to thing. `ctx`: of `File.contexts`, for whom it is.
+@derive(Copy)
+pub struct Ref { pub ctx: u32, pub path: Span, pub conv: u32 }
+/// What an artboard is shown with, and what that around it is.
+@derive(Copy)
+pub struct Context { pub thing: u32, pub up: u32 }
+/// A number of a node that is tied to a value. `key` is that of the property, `flags` as in the file.
+@derive(Copy)
+pub struct Bind { pub node: u32, pub key: u32, pub flags: u32, pub ref: u32 }
+/// `parts`: of a group in `File.members`, of a formula in `File.tokens`. `strange`: one of its own numbers is tied to a value.
+@derive(Copy)
+pub struct Conv { pub type: u32, pub flags: u32, pub v: [f32; 4], pub curve: u32, pub parts: Span, pub strange: bool }
+/// A part of a formula. `ref` or `NONE`: where its value comes from.
+@derive(Copy)
+pub struct Token { pub type: u32, pub what: u32, pub value: f32, pub ref: u32 }
+
+/// Of `Bind.flags`: to the value, both ways, and only once.
+pub const BACKWARDS: u32 = 1
+pub const BOTH_WAYS: u32 = 2
+pub const BY_NAME: u32 = 16
+
+/// What the next bindings belong to.
+@derive(Copy)
+pub enum Last { Nothing, Node(u32), Held, Token(u64), Conv(u64) }
+
+/// A value of the machine that can be tied to those of a thing: `to` is where it gets it from, `from` whom it gives it to.
+@derive(Copy)
+pub struct Held { type: u32, value: u32, to: u32, from: u32 }
+priv fn nothing_held() -> Held { Held { type: 0, value: 0, to: NONE, from: NONE } }
+
+/// Instead of a text, a number that a float can have. Pages work it out the same way, so nobody has to keep the texts.
+@overflow(wrap)
+pub fn mark_of(text: [u8]) -> f32 {
+    let h: u32 = 0x811C_9DC5
+    for c in text { h = (h ^ c.to_u32()) * 0x0100_0193 }
+    (h >> 8).to_f32()
+}
+priv fn bits_of(text: [u8]) -> u32 { mark_of(text).to_bits() }
+
+/// Where the bytes of a property are.
+priv fn Reader.spot(r: Reader, key: u32) -> (u64, u64) {
+    for i in 0..r.keys.len() { if r.keys[i] == key && r.kinds[key] == 1 { let at = r.spots[i].to_u64(); return (at, at + r.values[i].to_u64()) } }
+    (0, 0)
+}
+pub fn Reader.piece(r: Reader, data: [u8], key: u32) -> [u8] { let (at, end) = r.spot(key); data[at..end] }
+/// Keeps the numbers of a path.
+pub fn Reader.path(mut r: Reader, data: [u8], key: u32) -> Span {
+    let (at, end) = r.spot(key)
+    let from = r.file.steps.len().to_u32()
+    while at < end { r.file.steps.push(number_at(data[0..end], mut at)) }
+    Span { at: from, len: r.file.steps.len().to_u32() - from }
+}
+
+priv fn is_field(type: u32) -> bool { type is 431 | 434 | 436 | 439 | 440 | 443 | 448 | 502 | 509 | 511 | 563 | 564 | 584 | 585 | 598 | 1034 | 1043 }
+priv fn is_fact(type: u32) -> bool { type is 426 | 432 | 433 | 441 | 442 | 444 | 449 | 501 | 565 | 566 | 586 | 587 | 599 | 1035 | 1044 }
+priv fn is_conv(type: u32) -> bool { type is 177 | 489 | 490 | 499 | 500 | 504 | 514 | 515 | 516 | 517 | 519 | 530 | 531 | 532 | 534 | 535 | 536 | 568 | 591 | 617 | 629 }
+priv fn is_token(type: u32) -> bool { type >= 538 && type <= 545 }
+priv fn is_held_type(type: u32) -> bool { type is 471 | 472 | 473 | 474 | 475 | 503 | 567 | 588 | 590 | 596 | 597 | 662 }
+
+/// Whether an object is about data and nothing else, and then keeps it.
+pub fn Reader.learn(mut r: Reader, data: [u8], type: u32) -> bool {
+    let none = Span { at: 0, len: 0 }
+    if type == 435 { r.file.models.push(Model { fields: none }); return true }
+    if is_field(type) {
+        let m = r.file.models.len()
+        if m == 0 { return true }
+        let name = r.text(data, 557)
+        r.file.fields.push(Field { name, type, about: r.of(if type == 436 { 565 } else { 574 }, 0) })
+        if grow(r.file.models[m - 1].fields, r.file.fields.len()) is .Some(s) { r.file.models[m - 1].fields = s }
+        return true
+    }
+    if type == 437 { r.file.things.push(Thing { model: r.of(566, 0), facts: none }); return true }
+    if is_fact(type) {
+        let n = r.file.things.len()
+        if n == 0 { return true }
+        let value = match type {
+            442 => r.num(575, 0.0).to_bits()
+            449 => r.of(593, 0)
+            426 => r.of(555, 0xFF00_0000)
+            432 => r.of(560, 0)
+            433 => r.say(data, 561)
+            444 => r.of(577, 0)
+            586 | 587 | 1035 | 1044 => r.of(824, NONE)
+            599 => r.of(846, NONE)
+            _ => 0
+        }
+        r.file.facts.push(Fact { field: r.of(554, 0), type, value })
+        if grow(r.file.things[n - 1].facts, r.file.facts.len()) is .Some(s) { r.file.things[n - 1].facts = s }
+        return true
+    }
+    if type is 438 | 512 { r.file.choices.push(none); return true }
+    if type == 445 {
+        let n = r.file.choices.len()
+        if n == 0 { return true }
+        let mark = r.say(data, 578)
+        r.file.marks.push(mark)
+        if grow(r.file.choices[n - 1], r.file.marks.len()) is .Some(s) { r.file.choices[n - 1] = s }
+        return true
+    }
+    if is_conv(type) {
+        let v = match type {
+            519 => [r.num(716, 1.0), r.num(717, 1.0), r.num(718, 1.0), r.num(719, 1.0)]
+            489 => [r.of(669, 0).to_f32(), 0.0, 0.0, 0.0]
+            534 => [r.num(756, 1.0), 0.0, 0.0, 0.0]
+            _ => [r.num(681, 1.0), 0.0, 0.0, 0.0]
+        }
+        let flags = match type { 519 => r.of(715, 0) | if r.of(713, 1) == 0 { 256 } else { 0 }, 536 => r.of(887, 0), _ => r.of(682, 0) }
+        r.last = .Conv(r.file.convs.len())
+        r.file.convs.push(Conv { type, flags, v, curve: r.of(if type == 519 { 714 } else { 758 }, NONE), parts: none, strange: false })
+        return true
+    }
+    if type == 498 || is_token(type) {
+        let n = r.file.convs.len()
+        if n == 0 { return true }
+        if type == 498 { r.file.members.push(r.of(679, NONE)) } else {
+            r.last = .Token(r.file.tokens.len())
+            r.file.tokens.push(Token { type, what: r.of(if type == 542 { 776 } else { 775 }, 0), value: r.num(777, 1.0), ref: NONE })
+        }
+        if grow(r.file.convs[n - 1].parts, if type == 498 { r.file.members.len() } else { r.file.tokens.len() }) is .Some(s) { r.file.convs[n - 1].parts = s } else { r.file.convs[n - 1].strange = true }
+        return true
+    }
+    if r.file.boards.is_empty() && type is 28 | 138 | 174 | 972 {
+        let v = match type { 174 => [r.num(406, 1.0), r.num(407, 1.0), 0.0, 0.0], _ => [r.num(63, 0.42), r.num(64, 0.0), r.num(65, 0.58), r.num(66, 1.0)] }
+        r.file.curves.push(match type {
+            28 => .Some(prog.Ease { way: .Curve, a: v[0], b: v[1], c: v[2], d: v[3] })
+            138 => .Some(prog.Ease { way: .Values, a: v[0], b: v[1], c: v[2], d: v[3] })
+            174 => .Some(prog.Ease { way: match r.of(405, 1) { 0 => .SwingIn, 1 => .SwingOut, _ => .SwingBoth }, a: v[0], b: if v[1] == 0.0 { 0.5 } else { v[1] }, c: 0.0, d: 0.0 })
+            _ => .None
+        })
+        return true
+    }
+    if is_held_type(type) {
+        let value = match type {
+            473 => r.num(636, 0.0).to_bits()
+            472 => r.of(634, 0)
+            474 => r.of(637, 0)
+            475 => r.of(638, 0xFF00_0000)
+            471 => r.say(data, 635)
+            503 | 567 => r.of(686, 0)
+            _ => r.of(823, NONE)
+        }
+        r.held = Held { type, value, to: NONE, from: NONE }
+        r.last = .Held
+        return true
+    }
+    if type == 447 { r.tie(data); return true }
+    if type == 643 { r.way = NONE; let way = r.way_to(data, 920); r.way = way; return true }
+    false
+}
+
+/// A [[Ref]] for a value that somebody names without a binding, itself or in the object before.
+pub fn Reader.way_to(mut r: Reader, data: [u8], key: u32) -> u32 {
+    let path = r.path(data, key)
+    if path.len == 0 && r.way != NONE { return r.way }
+    let n = r.file.boards.len()
+    if n > 0 { r.file.boards[n - 1].refs.len += 1 }
+    r.file.refs.push(Ref { ctx: 0, path, conv: NONE })
+    r.file.refs.len().to_u32() - 1
+}
+
+/// A binding belongs to the last object before it.
+priv fn Reader.tie(mut r: Reader, data: [u8]) {
+    let (key, flags) = (r.of(586, 0), r.of(587, 0))
+    let n = r.file.boards.len()
+    let ref = r.file.refs.len().to_u32()
+    let path = r.path(data, 588)
+    r.file.refs.push(Ref { ctx: 0, path, conv: r.of(660, NONE) })
+    if n > 0 { r.file.boards[n - 1].refs.len += 1 }
+    if flags & BY_NAME != 0 && n > 0 { r.lack(n - 1, 447) }
+    match r.last {
+        .Nothing => if n > 0 { r.lack(n - 1, 447) }
+        .Held => if flags & BACKWARDS != 0 { r.held.from = ref } else { r.held.to = ref }
+        .Token(i) => r.file.tokens[i].ref = ref
+        .Conv(i) => r.file.convs[i].strange = true
+        .Node(node) => if n > 0 {
+            r.file.binds.push(Bind { node, key, flags, ref })
+            r.file.boards[n - 1].binds.len += 1
+        }
+    }
+}
+
+/// Conditions about data: a [[Ask]] first, and then its two sides. Answers whether it knows them.
+pub fn Reader.side(mut r: Reader, data: [u8], type: u32) -> bool {
+    let n = r.file.asks.len()
+    if r.owner != .Link || n == 0 || r.sides > 1 || r.file.asks[n - 1].kind == 0 { return false }
+    r.sides += 1
+    let q = r.file.asks[n - 1]
+    if type == 479 {
+        // Two values next to each other.
+        if r.sides == 2 { return false }
+        let h = r.held
+        if h.to == NONE { return false }
+        q.kind = h.type
+        q.input = REF | h.to
+        q.value = f32.from_bits(h.value)
+    } else {
+        if r.sides == 1 { return false }
+        let (kind, value): (u32, f32) = match type {
+            484 => (473, r.num(652, 0.0))
+            481 => (472, r.of(647, 0).to_f32())
+            485 => (474, r.of(653, NONE).to_f32())
+            486 => (471, mark_of(r.piece(data, 654)))
+            505 => (503, 1.0f32)
+            _ => return false
+        }
+        if type == 505 { q.op = FIRED }
+        // What cannot be compared never holds.
+        if kind != q.kind { q.op = NEVER }
+        q.other = q.value
+        q.value = value
+    }
+    r.file.asks[n - 1] = q
+    true
+}
+
+/// Once all is read: which thing the values name that are things, and what is not in the file.
+priv fn settle_data(mut f: File) {
+    let first: Vec<Vec<u32>> = []
+    for _ in 0..f.models.len() { first.push([]) }
+    for i in 0..f.things.len() { let m = f.things[i].model.to_u64(); if m < first.len() { first[m].push(i.to_u32()) } }
+    // A model of which there is nothing yet begins with one where everything is 0.
+    for m in 0..f.models.len() {
+        if !first[m].is_empty() { continue }
+        first[m].push(f.things.len().to_u32())
+        let (s, at) = (f.models[m].fields, f.facts.len().to_u32())
+        for k in 0..s.len {
+            let type = f.fields[s.at + k].type
+            let fact: u32 = match type { 431 => 442, 448 => 449, 440 => 426, 439 | 511 => 432, 443 => 433, 502 => 501, 436 => 444, _ => 441 }
+            f.facts.push(Fact { field: k, type: fact, value: match fact { 426 => 0xFF00_0000, 433 => bits_of(f.names.view_of()[0..0]), _ => 0 } })
+        }
+        f.things.push(Thing { model: m.to_u32(), facts: Span { at, len: s.len } })
+    }
+    for i in 0..f.things.len() {
+        let x = f.things[i]
+        for k in x.facts.at..x.facts.at + x.facts.len {
+            let q = f.facts[k]
+            if f.known.lookup(name_of(i.to_u32(), q.field)) is .None { f.known.insert(name_of(i.to_u32(), q.field), k) }
+            if q.type != 444 { continue }
+            let about = if x.model.to_u64() < f.models.len() && q.field < f.models[x.model].fields.len { f.fields[f.models[x.model].fields.at + q.field].about } else { NONE }
+            f.facts[k].value = if about.to_u64() < first.len() && q.value.to_u64() < first[about].len() { first[about][q.value] } else { NONE }
+        }
+    }
+    for m in first { f.firsts.push(m[0]) }
+    // Choices of nodes, and all that animations make of them, are told by their names from here on.
+    for i in 0..f.nodes.len() { let n = f.nodes[i]; if n.type == 616 { f.vals[n.vals + VALUE] = f.told(.Choice, f.vals[n.vals + VALUE], f.vals[n.vals + VALUE + 1]) } }
+    for i in 0..f.tracks.len() {
+        let x = f.tracks[i]
+        if x.slot != VALUE || f.nodes[x.node].type != 616 { continue }
+        let list = f.vals[f.nodes[x.node].vals + VALUE + 1]
+        for k in x.keys.at..x.keys.at + x.keys.len { f.keys[k].value = f.told(.Choice, f.keys[k].value, list) }
+    }
+}
+@inline priv fn name_of(thing: u32, field: u32) -> u64 { thing.to_u64() << 32 | field.to_u64() }
+
+/// What the default thing of an artboard is.
+pub fn File.shown_with(f: File, b: Board) -> u32 { if b.model.to_u64() < f.firsts.len() { f.firsts[b.model] } else { NONE } }
+
+/// The thing that a path leads to if `count` of its numbers are followed.
+priv fn File.follow(f: File, thing: u32, path: Span, count: u32) -> u32 {
+    let at = thing
+    for k in 1..count {
+        let .Some(i) = f.known.lookup(name_of(at, f.steps[path.at + k])) else { return NONE }
+        if f.facts[i].type != 444 || f.facts[i].value == NONE { return NONE }
+        at = f.facts[i].value
+    }
+    at
+}
+
+/// The number in `File.facts` of what somebody means, or `NONE`.
+pub fn File.fact_of(f: File, ref: u32) -> u32 { f.fact_for(f.refs[ref].ctx, f.refs[ref].path) }
+pub fn File.fact_for(f: File, ctx: u32, path: Span) -> u32 {
+    let c = ctx
+    while c.to_u64() < f.contexts.len() && path.len > 1 {
+        let x = f.contexts[c]
+        c = x.up
+        if x.thing == NONE || f.things[x.thing].model != f.steps[path.at] { continue }
+        let at = f.follow(x.thing, path, path.len - 1)
+        if at == NONE { continue }
+        if f.known.lookup(name_of(at, f.steps[path.at + path.len - 1])) is .Some(i) { return i }
+    }
+    NONE
+}
+/// The thing that somebody means who looks for a whole one.
+pub fn File.thing_of(f: File, ctx: u32, path: Span) -> u32 {
+    let c = ctx
+    while c.to_u64() < f.contexts.len() && path.len > 0 {
+        let x = f.contexts[c]
+        c = x.up
+        if x.thing == NONE || f.things[x.thing].model != f.steps[path.at] { continue }
+        let at = f.follow(x.thing, path, path.len)
+        if at != NONE { return at }
+    }
+    NONE
+}
+
+/// What the values of the outermost artboard's thing are called, by their number: names of fields with a slash between them.
+pub fn File.names_of_facts(f: File, wanted: Vec<u32>) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    for _ in 0..wanted.len() { out.push([]) }
+    if f.contexts.is_empty() || f.contexts[0].thing == NONE { return out }
+    let place: Map<u32, u64> = Map.new()
+    for i in 0..wanted.len() { place.insert(wanted[i], i) }
+    let seen: Set<u32> = Set.new()
+    let queue: Vec<(u32, Vec<u8>)> = [(f.contexts[0].thing, [])]
+    let k: u64 = 0
+    while k < queue.len() && k < MOST_GUESTS {
+        let thing = queue[k].0
+        let before = queue[k].1.clone()
+        k += 1
+        if !seen.insert(thing) || f.things[thing].model.to_u64() >= f.models.len() { continue }
+        let (facts, fields) = (f.things[thing].facts, f.models[f.things[thing].model].fields)
+        for i in facts.at..facts.at + facts.len {
+            let q = f.facts[i]
+            let here = place.lookup(i)
+            if q.field >= fields.len || here is .None && q.type != 444 { continue }
+            let name = before.clone()
+            let s = f.fields[fields.at + q.field].name
+            for c in s.at..s.at + s.len { name.push(f.names[c]) }
+            if here is .Some(j) { out[j] = name.clone() }
+            if q.type == 444 && q.value != NONE && name.len() < MOST_LETTERS.to_u64() { name.push('/'); queue.push((q.value, name)) }
+        }
+    }
+    out
+}

@@ -1,0 +1,199 @@
+/// Letters that go their own way: groups that move, turn, size or fade some of the letters of a text, and how much of that each letter gets.
+namespace rive
+
+/// Parts of a text that get the same: where each begins and how long it is, and the end of all.
+priv struct Units { all: Vec<(u32, u32)>, end: u32 }
+
+/// What of a part is between `start` and the end of all.
+priv fn Units.add(mut u: Units, start: u32, from: u32, to: u32) {
+    let (from, to) = (std.num.max(from, start), std.num.min(to, u.end))
+    if to > from { u.all.push((from, to - from)) }
+}
+
+priv fn units_of(mut w: Work, f: File, a: Board, l: Laid, r: u32) -> Units fails { Unfit } {
+    let n = l.chars.len().to_u32()
+    let u = Units { all: [], end: n }
+    if n == 0 { return u }
+    w.spend(n.to_u64() * 2)?
+    let (start, run) = (0u32, set_in(w, f, r, OF_RUN))
+    if run != NONE {
+        // Only as much as one of the runs says, counted in the text that this is in.
+        if run >= a.nodes.len || f.nodes[a.nodes.at + run].class != .Run || f.nodes[a.nodes.at + run].up == NONE { fail Unfit { reason: TOO_FREE } }
+        let i = f.nodes[f.nodes[a.nodes.at + run].up].first
+        while i != NONE {
+            let len = 0u32
+            if f.nodes[i].class == .Run {
+                let .Some(says) = fixed(w, f, i, SAYS) else { fail Unfit { reason: TOO_FREE } }
+                if f.words.lookup(says) is .Some(x) { w.spend(x.len.to_u64())?; for k in x.at..x.at + x.len { if f.letters[k] & 0xC0 != 0x80 { len += 1 } } }
+            }
+            if i == a.nodes.at + run { u.end = std.num.min(start + len, n); break }
+            start += len
+            i = f.nodes[i].next
+        }
+        if start >= u.end { return Units { all: [], end: 0 } }
+    }
+    let end = u.end
+    match set_in(w, f, r, UNITS) {
+        2 => {
+            let (from, inside) = (0u32, false)
+            for i in 0..=n {
+                let space = i == n || is_space(l.chars[i])
+                if inside && space { u.add(start, from, i); inside = false } else if !inside && !space { from = i; inside = true }
+            }
+        }
+        3 => { for (from, to) in l.lines { u.add(start, from, to) } }
+        how => {
+            // Letters that are one glyph stay together.
+            let long = Vec.filled<u32>(n.to_u64(), 1)
+            for s in l.spots { if s.at < n { long[s.at] = s.count } }
+            let i = start
+            while i < end {
+                if how == 1 && is_space(l.chars[i]) { i += 1; continue }
+                let count = std.num.max(std.num.min(long[i], end - i), 1)
+                u.all.push((i, count))
+                i += count
+            }
+        }
+    }
+    u
+}
+
+/// How much each character gets of what a group does.
+priv fn covers(mut w: Work, f: File, a: Board, l: Laid, group: u32) -> Vec<u32> fails { Unfit } {
+    let out = Vec.filled<u32>(l.chars.len(), w.zero)
+    let r = f.nodes[group].first
+    while r != NONE {
+        let n = f.nodes[r]
+        let me = r
+        r = n.next
+        if n.class != .Range { continue }
+        for s in [UNITS, KIND, HOW, KEEPS_IN, OF_RUN] { if fixed(w, f, me, s) is .None { fail Unfit { reason: TOO_FREE } } }
+        let units = units_of(mut w, f, a, l, me)?
+        if units.all.is_empty() { continue }
+        w.spend(units.all.len() * 32)?
+        let count = w.b.number(units.all.len().to_f32())
+        let (by, much) = (reg(mut w, f, me, MOVED), reg(mut w, f, me, HARD))
+        let ends: [u32; 4] = [0; 4]
+        for i in 0..4u32 {
+            let x = reg(mut w, f, me, FROM + i)
+            let sum = w.b.math(prog.ADD, x, by)
+            ends[i] = if set_in(w, f, me, KIND) == 0 { w.b.math(prog.MUL, count, sum) } else { sum }
+        }
+        let (from, to, first, last) = (ends[0], ends[1], ends[2], ends[3])
+        let curve = child(f, me, .Ease)
+        let backwards = w.b.math(prog.LESS, to, from)
+        for k in 0..units.all.len() {
+            let t = w.b.number(k.to_f32() + 0.5)
+            let (rise, fall) = (part_in(mut w, t, from, first), part_in(mut w, t, to, last))
+            if curve != NONE { rise = curved(mut w, f, curve, rise)?; fall = curved(mut w, f, curve, fall)? }
+            let (before, after) = (w.b.math(prog.LESS, t, first), w.b.math(prog.LESS, last, t))
+            let (low, high) = (w.b.math(prog.LESS, t, from), w.b.math(prog.LESS, to, t))
+            let end = w.b.pick(after, fall, w.one)
+            let in_it = w.b.pick(before, rise, end)
+            let gone = w.b.math(prog.ADD, low, high)
+            let none = w.b.math(prog.ADD, gone, backwards)
+            let there = w.b.pick(none, w.zero, in_it)
+            let c = w.b.math(prog.MUL, much, there)
+            let (at, len) = units.all[k]
+            let now = out[at]
+            let sum = match set_in(w, f, me, HOW) {
+                0 => w.b.math(prog.ADD, now, c)
+                1 => w.b.math(prog.SUB, now, c)
+                2 => w.b.math(prog.MUL, now, c)
+                3 => w.b.math(prog.MIN, now, c)
+                4 => w.b.math(prog.MAX, now, c)
+                _ => { let (x, y) = (w.b.math(prog.SUB, now, c), w.b.math(prog.SUB, c, now)); w.b.math(prog.MAX, x, y) }
+            }
+            if set_in(w, f, me, KEEPS_IN) != 0 { let x = w.b.math(prog.MIN, sum, w.one); sum = w.b.math(prog.MAX, w.zero, x) }
+            for i in at..at + len { out[i] = sum }
+            // What is between two of them gets nothing.
+            let next = if k + 1 < units.all.len() { units.all[k + 1].0 } else { units.end }
+            for i in at + len..next { out[i] = w.zero }
+        }
+    }
+    out
+}
+
+/// So much of a number of a group, or nothing if it does not have that.
+priv fn part_of(mut w: Work, f: File, group: u32, much: u32, on: bool, slot: u32) -> u32 {
+    if !on { return w.zero }
+    let x = reg(mut w, f, group, slot)
+    w.b.math(prog.MUL, x, much)
+}
+
+/// How far `t` is on its way from where nothing is to where all is; one that has no way to go is there.
+priv fn part_in(mut w: Work, t: u32, none: u32, all: u32) -> u32 {
+    let (gone, long) = (w.b.math(prog.SUB, t, none), w.b.math(prog.SUB, all, none))
+    let part = w.b.math(prog.DIV, gone, long)
+    let short = w.b.math(prog.SAME, none, all)
+    w.b.pick(short, w.one, part)
+}
+
+priv fn curved(mut w: Work, f: File, node: u32, x: u32) -> u32 fails { Unfit } {
+    let k = ease_of(mut w, f, node)?
+    let (a, c) = (w.b.math(prog.MAX, x, w.zero), w.one)
+    let inside = w.b.math(prog.MIN, a, c)
+    w.b.ease(k, inside)
+}
+
+/// Writes the letters of one style whose text has groups. Those that fade have to be painted one by one.
+priv fn changed_letters(mut w: Work, f: File, a: Board, t: u32, k: Look, root: u32, free: Vec<Free>, groups: Vec<u32>, mine: Vec<u64>, mut parts: Vec<prog.Part>, mut alone: Vec<(prog.Part, u32)>) fails { Unfit } {
+    if !free.is_empty() { fail Unfit { reason: TOO_FREE } }
+    let l = k.laid
+    let all: Vec<Vec<u32>> = []
+    let flags: Vec<u32> = []
+    for g in groups {
+        let .Some(x) = fixed(w, f, g, FLAGS) else { fail Unfit { reason: TOO_FREE } }
+        flags.push(x)
+        all.push(covers(mut w, f, a, l, g)?)
+    }
+    for i in mine {
+        let s = l.spots[i]
+        w.spend(groups.len() * 16)?
+        let path = geom.Path.new()
+        letter(mut w, f, k, i, geom.Mat { a: s.size, b: 0.0, c: 0.0, d: s.size, tx: -s.wide * 0.5, ty: 0.0 }, mut path)?
+        if path.pts.is_empty() { continue }
+        let still = w.b.matrix(geom.Mat { a: l.scale, b: 0.0, c: 0.0, d: l.scale, tx: l.dx + (s.x + s.wide * 0.5) * l.scale, ty: l.dy + s.y * l.scale })
+        let mat = w.b.times(root, still)
+        let fade = w.one
+        let fades = false
+        let much: Vec<u32> = []
+        for g in 0..groups.len() {
+            let sum = w.zero
+            let same = true
+            for c in s.at..s.at + s.count { same = same && all[g][c] == all[g][s.at]; sum = w.b.math(prog.ADD, sum, all[g][c]) }
+            let count = w.b.number(s.count.to_f32())
+            much.push(if same { all[g][s.at] } else { w.b.math(prog.DIV, sum, count) })
+        }
+        for back in 1..=groups.len() {
+            let (g, how, c) = (groups[groups.len() - back], flags[groups.len() - back], much[groups.len() - back])
+            if how & 28 == 0 || w.b.is_never(c) { continue }
+            let (ox, oy) = (reg(mut w, f, g, GROUP_X + 2), reg(mut w, f, g, GROUP_X + 3))
+            let none = w.zero
+            if how & 1 != 0 { let (x, y) = (w.b.math(prog.SUB, none, ox), w.b.math(prog.SUB, none, oy)); mat = w.b.place(mat, x, y, none, w.one, w.one) }
+            let (x, y) = (part_of(mut w, f, g, c, how & 4 != 0, GROUP_X), part_of(mut w, f, g, c, how & 4 != 0, GROUP_X + 1))
+            let turn = part_of(mut w, f, g, c, how & 8 != 0, GROUP_X + 6)
+            let (sx, sy) = (w.one, w.one)
+            if how & 16 != 0 {
+                let rest = w.b.math(prog.SUB, w.one, c)
+                let (bx, by) = (part_of(mut w, f, g, c, true, GROUP_X + 4), part_of(mut w, f, g, c, true, GROUP_X + 5))
+                sx = w.b.math(prog.ADD, rest, bx)
+                sy = w.b.math(prog.ADD, rest, by)
+            }
+            mat = w.b.place(mat, x, y, turn, sx, sy)
+            if how & 1 != 0 { mat = w.b.place(mat, ox, oy, none, w.one, w.one) }
+        }
+        for g in 0..groups.len() {
+            if flags[g] & 32 == 0 { continue }
+            fades = true
+            let own = reg(mut w, f, groups[g], GROUP_X + 7)
+            let part = w.b.math(prog.MUL, own, much[g])
+            if flags[g] & 64 != 0 { let rest = w.b.math(prog.SUB, w.one, much[g]); let old = w.b.math(prog.MUL, fade, rest); fade = w.b.math(prog.ADD, old, part) } else { fade = w.b.math(prog.MUL, fade, part) }
+        }
+        if fades { fade = w.b.math(prog.MAX, w.zero, fade) }
+        let turned = way_around(path) < 0.0
+        let part = prog.Part { path: w.b.shape(path), mat, turned, on: k.on }
+        if w.b.is_never(fade) { continue }
+        if fades && !(w.b.is_fixed(fade) && w.b.first(fade) == 1.0) { alone.push((part, fade)) } else { parts.push(part) }
+    }
+}

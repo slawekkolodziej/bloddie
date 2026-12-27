@@ -75,17 +75,18 @@ priv fn found(faces: Vec<Face>, c: u32) -> (u64, u32) {
 }
 
 /// Glyphs of one face, from `x` on.
-priv fn Face.place(f: Face, move run: Vec<u32>, script: u32, start: f32, mut left: u32, mut purse: Purse, mut out: geom.Path) -> f32 fails { Error } {
+priv fn Face.place(f: Face, move glyphs: Vec<u32>, script: u32, start: f32, mut left: u32, mut purse: Purse, mut out: geom.Path) -> f32 fails { Error } {
     let k = 100.0 / f.units
     let x = start
     // One character has nothing to join or kern with. But it may have another form.
-    substitute(table(f, T_GSUB), script, ["rvrn", "ccmp", "rlig", "liga", "clig", "calt"], mut run, mut left)
+    let run = Run { from: Vec.filled<u32>(glyphs.len(), 0), ids: move glyphs }
+    substitute(table(f, T_GSUB), script, FEATURES, mut run, mut left)
     let pairs = lookups(table(f, T_GPOS), script, ["kern"])
-    for i in 0..run.len() {
+    for i in 0..run.ids.len() {
         let m = geom.Mat { a: k, b: 0.0, c: 0.0, d: -k, tx: x, ty: 0.0 }
-        match f.outlines { .Cff => drawn_cff(f, run[i], m, mut purse, mut out)?, _ => drawn_glyf(f, run[i], m, 0, mut purse, mut out)? }
-        x += advance(f, run[i]) * k
-        if i + 1 < run.len() { x += kerning(f, pairs, run[i], run[i + 1]) * k }
+        match f.outlines { .Cff => drawn_cff(f, run.ids[i], m, mut purse, mut out)?, _ => drawn_glyf(f, run.ids[i], m, 0, mut purse, mut out)? }
+        x += advance(f, run.ids[i]) * k
+        if i + 1 < run.ids.len() { x += kerning(f, pairs, run.ids[i], run.ids[i + 1]) * k }
     }
     x
 }

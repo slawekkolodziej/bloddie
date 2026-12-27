@@ -87,6 +87,6 @@ pub fn tn_sheet(h: u64, mut out: [u32]) -> i32 { with_stage(h) { mut s => s.shee
 
 /// Its state machine. `op`: 1 starts it over, so that nothing moves by itself if `a` is not 0, and answers which kinds of pointer events it needs, as bits:
 /// down, up, moves, entering and leaving. 2 stops it. 3 sets input `a` to `b`. 4 takes what it has to say, four numbers each, and answers how
-/// many of these; see `states.Live`. 5 takes what everything in it is called, for files that nobody has compiled, and 6 answers what input `a` is: 0 a flag, 1 a number, 2 a trigger. 256 and more are pointer events at `a`, `b`, both from 0 to 1.
+/// many of these; see `states.Live`. 5 takes what everything in it is called, for files that nobody has compiled, and 6 answers what input `a` is: 0 a flag, 1 a number, 2 a trigger, 4 a color, 5 a word, which is `rive.mark_of` it. 7 gives color `a / 256` the opacity `a % 256` and the rest of it, `b` as `0xRRGGBB`. 256 and more are pointer events at `a`, `b`, both from 0 to 1.
 @export("tn_machine")
 pub fn tn_machine(h: u64, op: u32, a: f32, b: f32, mut out: [u32]) -> i32 { with_stage(h) { mut s => s.machine(op, a, b, mut out) } }

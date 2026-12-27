@@ -1,0 +1,5 @@
+# The files of `bloddie/riv`, as modules.txt has them for the engine: name, largest size in KB of gzip, functions.
+core   167 raster.scan_row raster.over_row raster.fill_rows
+
+# Fonts, and texts as shapes. `tn_open` says when a file needs it.
+riv-text 38 rive.text

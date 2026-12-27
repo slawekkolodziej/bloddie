@@ -116,6 +116,7 @@ pub fn Runner.run(mut r: Runner, p: Program, view: geom.Mat, width: u32, height:
         if op <= LAST_SCALAR { r.regs[v[0]] = scalar(op, r.regs[v[1]], r.regs[v[2]]); continue }
         match op {
             PICK => r.regs[v[0]] = if r.regs[v[1]] != 0 { r.regs[v[2]] } else { r.regs[v[3]] }
+            EASE => { if v[1] < p.eases.len().to_u32() + 2 { let x = eased(p, v[1], r.f(v[2])); r.set(v[0], x) } }
             PLACE => { let m = place(r.mat(v[1]), r.f(v[2]), r.f(v[3]), r.f(v[4]), r.f(v[5]), r.f(v[6])); r.set_mat(v[0], m) }
             TIMES => { let m = r.mat(v[1]).mul(r.mat(v[2])); r.set_mat(v[0], m) }
             BACK => { let m = r.mat(v[1]).invert() ?? geom.IDENTITY; r.set_mat(v[0], m) }

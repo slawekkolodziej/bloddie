@@ -11,6 +11,9 @@ export type Machine = Awaited<ReturnType<typeof run>>
 /** What the pointer does, in the order of `interact.ts`, as blood/states has it. A click is a down and an up there. */
 const kinds = [4, 8, 16, 16, 2]
 
+/** The word that stands for a text or a choice, as `mark_of` in blood/rive writes it. */
+const word = (text: string) => new TextEncoder().encode(text).reduce((hash, byte) => Math.imul(hash ^ byte, 0x01000193) >>> 0, 0x811c9dc5) >>> 8
+
 const float = (bits: number) => new Float32Array(new Uint32Array([bits]).buffer)[0]!
 
 export function run(animation: Animation) {
@@ -69,9 +72,9 @@ export function run(animation: Animation) {
         if (url) reach({ url, target: target!, allowed: animation.options.openUrls })
       }
       if (kind === 6) complain('The state machine went in circles and was stopped')
-      if (kind === 7 && inputs[a] != null) say('NumericInputValueChange', { inputName: inputs[a], oldValue: float(b), newValue: float(c) })
-      if (kind === 8 && inputs[a] != null) say('BooleanInputValueChange', { inputName: inputs[a], oldValue: !!b, newValue: !!c })
-      if (kind === 10 && inputs[a] != null) say('InputFired', { inputName: inputs[a] })
+      if (kind === 7 && inputs[a]) say('NumericInputValueChange', { inputName: inputs[a], oldValue: float(b), newValue: float(c) })
+      if (kind === 8 && inputs[a]) say('BooleanInputValueChange', { inputName: inputs[a], oldValue: !!b, newValue: !!c })
+      if (kind === 10 && inputs[a]) say('InputFired', { inputName: inputs[a] })
     }
   }
 
@@ -80,9 +83,13 @@ export function run(animation: Animation) {
     input() {
       for (const [, , name, value] of animation.inputs.splice(0)) {
         const i = inputs.indexOf(name)
-        const type = value === undefined ? 2 : typeof value === 'number' ? 1 : 0
-        if (i < 0 || typeof value === 'string' || engine.act(film, Do.Kind, i) !== type) complain(`There is no input "${name}" of that type`)
-        else tell(Do.Set, i, +(value ?? 1))
+        const kind = i < 0 ? -1 : engine.act(film, Do.Kind, i)
+        if (typeof value === 'string' && kind === 4) {
+          const [, rgb, alpha = 'ff'] = /^#([\da-f]{6})([\da-f]{2})?$/i.exec(value) ?? []
+          if (rgb) tell(Do.Paint, i * 256 + parseInt(alpha, 16), parseInt(rgb, 16))
+          else complain(`"${name}" is a color, such as "#ff8800" or "#ff880080", and not "${value}"`)
+        } else if (kind !== (value === undefined ? 2 : typeof value === 'number' ? 1 : typeof value === 'string' ? 5 : 0)) complain(`There is no input "${name}" of that type`)
+        else tell(Do.Set, i, typeof value === 'string' ? word(value) : +(value ?? 1))
       }
     },
     /** Nothing in it comes to an end that the page should hear of, and time stands still while nobody sees it. */
