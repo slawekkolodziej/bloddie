@@ -93,6 +93,13 @@ test "a shallow edge spreads over many cells" {
     assert c == [223, 159, 96, 32]
 }
 
+test "the end of a shallow edge carries into the next bitmap word" {
+    let p = polygon([60.0, 0.0, 64.0, 1.0, 68.0, 1.0, 68.0, 0.0])
+    let row = cover(p, Area { x0: 0, y0: 0, x1: 68, y1: 1 }, false)
+    assert row[60..68] == [32, 96, 159, 223, 255, 255, 255, 255]
+    assert cover(p, Area { x0: 61, y0: 0, x1: 63, y1: 1 }, false) == [96, 159]
+}
+
 test "circles are flat to a twentieth of a pixel" {
     for r in [0.4f32, 3.0, 17.3, 60.0] {
         let got = total(cover(circle(64.2, 63.7, r), square_area(128), false))

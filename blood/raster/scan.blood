@@ -88,7 +88,8 @@ priv fn step_row(mut s: Scanner, y: u64) -> i32 {
         // From the edge's own start every time: no drift, and no dependence on the clip.
         let xa = e.x + (from - e.y0).to_f32() * e.slope
         let xb = e.x + (to - e.y0).to_f32() * e.slope
-        left += add_crossing(mut delta, mut touched, area, xa.min(xb), xa.max(xb), (to - from) * e.wind * 64)
+        if xa > xb { std.mem.swap(mut xa, mut xb) }
+        left += add_crossing(mut delta, mut touched, area, xa, xb, (to - from) * e.wind * 64)
         if e.y1 <= bottom {
             n -= 1
             active[i] = active[n]
@@ -150,14 +151,25 @@ priv fn add_wide_crossing(
     }
     // Heights come from positions, not from what is left over, so clipping cannot change them.
     let done = left
+    // Each piece contributes to two cells. Carry the second contribution to the next piece
+    // so each cell is written and marked once. A carry past the clip can be dropped.
+    let carry: i32 = 0
     while i < w {
         let edge = (area.x0 + i + 1).to_f32()
         let last = edge >= hi
         let upto = if last { height } else { round_i32((edge - lo) * per_px) }
         let part = upto - done
-        let mid = (lo.max(edge - 1.0) + hi.min(edge)) * 0.5
-        add_cell(mut delta, mut touched, i, round_i32(part.to_f32() * (edge - mid)), part)
-        if last { break }
+        let mid = ((if lo > edge - 1.0 { lo } else { edge - 1.0 }) + (if last { hi } else { edge })) * 0.5
+        let here = round_i32(part.to_f32() * (edge - mid))
+        let at = i.to_u64()
+        delta[at] += carry + here
+        touched[at >> 6u32] |= 1u64 << (at & 63)
+        carry = part - here
+        if last {
+            delta[at + 1] += carry
+            touched[(at + 1) >> 6u32] |= 1u64 << ((at + 1) & 63)
+            break
+        }
         done = upto
         i += 1
     }
