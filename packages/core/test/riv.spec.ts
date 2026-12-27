@@ -10,7 +10,9 @@ const names = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'esbuild'
 const made = (name: string) => (JSON.parse(process.env.BLODDIE_MADE!) as Record<string, Made>)[name]!
 const path = (name: string, page: string) => (name === 'astro' ? page : `${page}.html`)
 const close = (color: number[]) => (shown: number[]) => shown.every((x, i) => Math.abs(x - color[i]!) < 4)
-const is = (page: Page, what: string, color: number[]) => expect.poll(async () => close(color)(await middle(page, what)), { message: `${what} is ${color}`, timeout: 15_000 }).toBe(true)
+/** Under load, a screenshot of a canvas that was just replaced can stop all of Firefox for 10 s, the page and its worker too. */
+const LOOK = { timeout: 15_000 }
+const is = (page: Page, what: string, color: number[]) => expect.poll(async () => close(color)(await middle(page, what)), { ...LOOK, message: `${what} is ${color}` }).toBe(true)
 const riv = new URL('../dist/riv/', import.meta.url)
 
 for (const name of names) {
@@ -93,7 +95,7 @@ for (const name of names) {
       const [line, door] = await page.evaluate(() => ['line', 'door'].map((id) => document.getElementById(id)!.getAttribute('src')!))
       const show = (src: string) => page.evaluate((src) => document.getElementById('door')!.setAttribute('src', src), src)
       await show(line!)
-      await expect.poll(async () => close(RED)(await middle(page, '#door'))).toBe(false)
+      await expect.poll(async () => close(RED)(await middle(page, '#door')), LOOK).toBe(false)
       await expect.poll(async () => (await kinds(page))[1]).toEqual(['door', 'engine'])
       await show(door!)
       await is(page, '#door', RED)
