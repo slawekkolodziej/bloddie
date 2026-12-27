@@ -236,9 +236,16 @@ for (const [name, other] of [['bloddie/element', '<script type="module" src="/di
       // Each has a canvas to itself, whatever came before.
       const { src } = await get('red.json')
       for (const [next, what] of [[src, 'red'], ['/blue.json', 'blue'], ['/door.riv', ''], [src, 'red']] as const) {
-        await page.locator('#c').evaluate((it, src) => it.setAttribute('src', src), next)
+        // A reused canvas can still show the previous animation's last frame.
+        // Wait for this player, then check its pixels before swapping again.
+        await page.locator('#c').evaluate((it, src) => new Promise<void>((done, fail) => {
+          it.setAttribute('src', src)
+          const player = (it as HTMLElementTagNameMap['bloddie-player']).player!
+          player.on('ready', () => done())
+          player.on('error', fail)
+        }), next)
         if (what) await shows(page, 'c', what)
-        else await expect.poll(() => page.locator('#c').evaluate((it: any) => !!it.player.info)).toBe(true)
+        else await expect.poll(() => color(page, 'c')).toBe(RED.join())
       }
       expect(wrong).toEqual([])
     })
