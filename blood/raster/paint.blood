@@ -87,31 +87,43 @@ priv fn shade_of_row(shade: Shade, ramp: [u32; 1024], x0: i32, x1: i32, y: i32) 
     shade
 }
 
+/// Eight colors from `ramp` for already-scaled offsets `at` in `0..=last`. NaN reads entry 0.
+@inline(always)
+priv fn ramp_colors(ramp: [u32; 1024], at: simd<f32, 8>, last: simd<f32, 8>) -> simd<u32, 8> {
+    let clamped = std.simd.f32x8.max(std.simd.f32x8.min(at, last), std.simd.f32x8.splat(0.0))
+    let idx = std.simd.u32x8.to_array(lanes_u32(clamped) & std.simd.u32x8.splat(1023u32))
+    std.simd.u32x8.from_array([
+        ramp[idx[0].to_u64()], ramp[idx[1].to_u64()], ramp[idx[2].to_u64()], ramp[idx[3].to_u64()],
+        ramp[idx[4].to_u64()], ramp[idx[5].to_u64()], ramp[idx[6].to_u64()], ramp[idx[7].to_u64()],
+    ])
+}
+
 /// The offset is `x` in gradient space or, for a radial gradient, the size of the circle through
 /// the pixel, whose center slides from the focal point to the origin.
 @overflow(wrap)
 priv fn gradient_row(mut out: [u8], ramp: [u32; 1024], inv: geom.Mat, radial: bool, focal: f32, last: f32, x: i32, y: i32) {
     let cy = y.to_f32() + 0.5
-    let base_u = std.simd.f32x8.splat(inv.c * cy + inv.tx - focal)
-    let base_v = std.simd.f32x8.splat(inv.d * cy + inv.ty)
-    let step_u = std.simd.f32x8.splat(inv.a)
-    let step_v = std.simd.f32x8.splat(inv.b)
+    let c0 = centers(x)
+    let vlast = std.simd.f32x8.splat(last)
     let rest = 1.0 - focal * focal
+    let v_rest = std.simd.f32x8.splat(rest)
+    let v_focal = std.simd.f32x8.splat(focal)
+    let v_scale = std.simd.f32x8.splat(last / rest)
+    let scale = if radial { 1.0 } else { last }
+    let u = std.simd.f32x8.splat(inv.a * scale) * c0 + std.simd.f32x8.splat((inv.c * cy + inv.tx - focal) * scale)
+    let v = std.simd.f32x8.splat(inv.b) * c0 + std.simd.f32x8.splat(inv.d * cy + inv.ty)
+    let du = std.simd.f32x8.splat(inv.a * scale * 8.0)
+    let dv = std.simd.f32x8.splat(inv.b * 8.0)
     let i: u64 = 0
     while i < out.len {
-        let c = centers(x + (i / 4).to_i32())
-        let t = step_u * c + base_u
+        let t = u
         if radial {
-            let v = step_v * c + base_v
-            let root = std.simd.f32x8.sqrt(t * t + std.simd.f32x8.splat(rest) * v * v)
-            t = (t * std.simd.f32x8.splat(focal) + root) * std.simd.f32x8.splat(1.0 / rest)
+            let root = std.simd.f32x8.sqrt(u * u + v_rest * v * v)
+            t = (u * v_focal + root) * v_scale
+            v = v + dv
         }
-        let at = ramp_entries(t, last)
-        let colors = std.simd.u32x8.from_array([
-            ramp[at[0].to_u64()], ramp[at[1].to_u64()], ramp[at[2].to_u64()], ramp[at[3].to_u64()],
-            ramp[at[4].to_u64()], ramp[at[5].to_u64()], ramp[at[6].to_u64()], ramp[at[7].to_u64()],
-        ])
-        put_8(mut out, i, colors)
+        put_8(mut out, i, ramp_colors(ramp, t, vlast))
+        u = u + du
         i += 32
     }
 }
