@@ -1,0 +1,13 @@
+# What `packages/release/pack.ts` leaves out of the package on npm. It has what a project needs that installs bloddie, and nothing else.
+# npm always adds package.json, README.md and LICENSE.
+/*
+!/dist
+!/THIRD-PARTY-LICENSES.txt
+
+# Sources for debuggers, and what only our tests use.
+*.map
+*.test.js
+/dist/engine.whole.wasm
+# Types that no other type names.
+/dist/sound.d.ts
+/dist/download.d.ts

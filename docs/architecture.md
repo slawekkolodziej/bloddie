@@ -110,8 +110,9 @@ and build into its `dist/`:
 `packages/release` also has the README for npm and the notices for other people's work. `pnpm release` builds everything, packs
 it and tests the packed file. It runs publint and attw, and builds a page for each bundler and framework, in projects outside
 the repository, with npm and pnpm. `test.ts` in that folder says how to try other versions of a bundler or of Node. The ranges
-in `peerDependencies` and `engines` come from such runs. `pnpm release` publishes nothing, and `private: true` prevents
-publishing by accident.
+in `peerDependencies` and `engines` come from such runs. `pnpm release` publishes nothing. `private: true`
+stays in all folders and is missing only in the packed file, so nobody can publish a folder by accident.
+`packages/player/.npmignore` says what stays out of the package.
 
 ## Rules that keep it fast
 

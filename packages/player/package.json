@@ -1,9 +1,15 @@
 {
   "name": "bloddie",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "license": "MIT",
   "description": "A Lottie player that stays off the main thread, and plugins that turn animations into CSS or small compiled files: for Vite, Rspack, webpack, Rsbuild, esbuild, Bun and Astro",
+  "homepage": "https://github.com/slawekkolodziej/bloddie#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/slawekkolodziej/bloddie.git"
+  },
+  "bugs": "https://github.com/slawekkolodziej/bloddie/issues",
   "keywords": [
     "lottie",
     "dotlottie",
@@ -108,10 +114,6 @@
   "bin": {
     "bloddie": "./dist/plugins/cli.js"
   },
-  "files": [
-    "dist",
-    "!dist/engine.whole.wasm"
-  ],
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },

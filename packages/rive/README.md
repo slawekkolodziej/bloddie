@@ -30,7 +30,7 @@ Lottie and `.riv` files can be on the same page. Each kind then loads a player o
 ## Without a build
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/bloddie@0.0.0/dist/riv.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/bloddie@0.1.0/dist/riv.js"></script>
 
 <bloddie-player src="toggle.riv" width="400" height="300" autoplay loop></bloddie-player>
 ```
