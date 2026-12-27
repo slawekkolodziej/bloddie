@@ -9,8 +9,31 @@ It takes `.json`, `.lottie` and [`.riv`](../packages/rive) files.
 |---|---|
 | Pages that a server makes, for example with Next.js or Astro | [In your server's pages](#in-your-servers-pages) |
 | Files that you or your users upload | [When you upload a file](#when-you-upload-a-file) |
+| A local preview before you upload | [In the browser](#in-the-browser) |
 | Files on your computer | [On the command line](#on-the-command-line) |
 | Pages without a server that makes them | [Build your own endpoint](#build-your-own-endpoint) |
+
+## In the browser
+
+For a preview, pass the bytes of a local file. Each call starts its own worker.
+When the user picks another file, call `abort()` to stop the previous worker.
+
+```js
+import { optimize } from 'bloddie/optimize/browser'
+
+let job
+async function preview(file) {
+  job?.abort()
+  const { signal } = job = new AbortController()
+  return optimize(await file.arrayBuffer(), { signal, attributes: { autoplay: true, loop: true } })
+}
+```
+
+The worker loads the compiler for your format and the image codecs it needs.
+Browsers and servers compress files differently, so the bytes and file names can differ.
+The [options](#options) work as on the server. For large files, give `put` a function that keeps the output.
+For URLs, the server must allow cross-origin requests. Use a direct URL without redirects.
+For visitors, compile once during your build or on your server and keep the result.
 
 ## In your server's pages
 

@@ -95,7 +95,12 @@
     "./optimize": {
       "types": "./dist/plugins/optimize.d.ts",
       "workerd": "./dist/plugins/optimize.workerd.js",
+      "browser": "./dist/plugins/optimize.browser.js",
       "default": "./dist/plugins/optimize.js"
+    },
+    "./optimize/browser": {
+      "types": "./dist/plugins/optimize.browser.d.ts",
+      "default": "./dist/plugins/optimize.browser.js"
     },
     "./optimized": {
       "types": "./dist/optimized.d.ts",

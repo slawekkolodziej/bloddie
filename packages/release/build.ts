@@ -28,15 +28,29 @@ await build({
 })
 // Without files and threads, for Cloudflare. Their tools make modules of the wasm that it imports.
 await build({ absWorkingDir: root, bundle: true, format: 'esm', target: 'es2022', logLevel: 'warning', outdir: dist, external: ['node:*', 'module', '*.wasm'], minify: true, entryPoints: { 'optimize.workerd': '../core/src/workerd.ts' } })
+const web = join(root, '../core/src/web-libraries.ts')
+const browser = { absWorkingDir: root, bundle: true, format: 'esm', target: 'es2022', minify: true, outdir: dist } as const
+await build({ ...browser, entryPoints: { 'optimize.browser': '../core/src/browser.ts' } })
+await build({
+  ...browser, entryPoints: { 'optimize-worker': '../core/src/optimize-worker.ts' },
+  inject: [web], alias: { 'node:path': web, 'node:zlib': web, 'node:crypto': web },
+  define: { 'process.versions.node': 'undefined' },
+})
 // From a source those files are in dist/ of its package. Here they are next to it.
 for (const name of readdirSync(dist).filter((name) => name.endsWith('.js'))) {
-  const code = readFileSync(dist + name, 'utf8').replace(/(["'`])\.\.\/dist\//g, '$1./')
+  let code = readFileSync(dist + name, 'utf8').replace(/(["'`])\.\.\/dist\//g, '$1./')
+  if (name === 'optimize-worker.js') {
+    // jSquash's default URLs are unused: codecs.ts supplies the modules.
+    // Bundlers still look for those four files next to the worker.
+    code = code.replace(/new URL\("(mozjpeg_dec|squoosh_png_bg|webp_dec|webp_enc_simd)\.wasm",import.meta.url\)/g, 'new URL(import.meta.url)')
+    if (code.includes('node:')) throw new Error('The browser worker imports a Node module')
+  }
   if (code.includes('../dist/')) throw new Error(`${name} looks for a file in ../dist/`)
   writeFileSync(dist + name, code)
 }
 copyFileSync(join(root, '../astro/src/Bloddie.astro'), `${dist}Bloddie.astro`)
 copyFileSync(join(root, '../vite/types.d.ts'), `${dist}types.d.ts`)
-declare(root, dist, { vite: 'vite/src/index', rspack: 'rspack/src/index', esbuild: 'esbuild/src/index', bun: 'esbuild/src/bun', astro: 'astro/src/index', markup: 'core/src/markup', optimize: 'core/src/optimize' })
+declare(root, dist, { vite: 'vite/src/index', rspack: 'rspack/src/index', esbuild: 'esbuild/src/index', bun: 'esbuild/src/bun', astro: 'astro/src/index', markup: 'core/src/markup', optimize: 'core/src/optimize', 'optimize.browser': 'core/src/browser' })
 
 const files = readdirSync(dist, { recursive: true, encoding: 'utf8' }).map((name) => basename(name))
 for (const name of ['precompile.wasm', 'rive-compile.wasm', 'acts.js', 'encoder.js', 'page.js', 'still.css', 'worker.js']) if (!files.includes(name)) throw new Error(`${name} is missing: run pnpm build:plugins`)

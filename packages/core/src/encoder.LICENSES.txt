@@ -1,4 +1,4 @@
-The files in this folder read and write images when a page is built. No browser gets them. They have code from:
+These files read and write images at build time and in optimize(). Browsers use the PNG, JPEG and WebP codecs. They have code from:
 
 - jSquash 2.1.1 (AVIF), 1.5.0 (WebP), 3.1.1 (PNG) and 1.6.0 (JPEG), https://github.com/jamsinclair/jSquash, made from Squoosh, copyright Google Inc.
 - libaom 3.7.0, in avif.wasm, https://aomedia.googlesource.com/aom

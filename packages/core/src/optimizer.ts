@@ -47,6 +47,9 @@ export type Optimize = (source: string | URL | Bytes, options?: OptimizeOptions)
 
 /** What is not the same everywhere. */
 export interface Host {
+  /** The browser can explain the choice without changing the saved animation. */
+  explain?(before: number, reason: string | undefined, modules: number): void
+  film?(facts: NonNullable<Converted['film']>['facts']): void
   /** Fails after `most` milliseconds, if it can. */
   convert(source: Uint8Array, options: ConvertOptions, most: number): Promise<Converted>
   encode(job: Job, millions: number): Promise<Uint8Array>
@@ -71,7 +74,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 const bufferOf = (data: Bytes) => (ArrayBuffer.isView(data) ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : Buffer.from(data))
 
 /** A file, and what can be made of it until `end`. Fails if it is no animation. */
-export async function open({ convert: run, encode }: Host, source: Buffer, end: number, load: OptimizeOptions['load'], attributes: Attributes = {}) {
+export async function open({ convert: run, encode, film: describe }: Host, source: Buffer, end: number, load: OptimizeOptions['load'], attributes: Attributes = {}) {
   const riv = isRiv(source)
   if (riv) new Budget(MOST).take(source.length)
   const selection = riv ? { ...machineOf(attributes), artboard: attributes.artboard } : {}
@@ -92,7 +95,9 @@ export async function open({ convert: run, encode }: Host, source: Buffer, end: 
   })
 
   const problems: string[] = []
-  const { slim, shrink, paint, rough } = shrinker(QUALITY, { encode, lossy: 'lossy-webp', kept: (_, make) => make() })
+  const { slim, shrink, paint } = shrinker(QUALITY, { encode, lossy: 'lossy-webp', kept: (_, make) => make() })
+  // Only build plugins ship the AVIF encoder for rough pictures.
+  const rough = async (svg: string) => svg
   const near = new Map<string, Promise<Buffer | undefined>>()
   const find = (path: string) => {
     if (!near.has(path)) near.set(path, (async () => load!(path))().then((data) => (data ? shrink(bufferOf(data)) : undefined), () => undefined))
@@ -118,6 +123,7 @@ export async function open({ convert: run, encode }: Host, source: Buffer, end: 
           if (notes[0]) problems.push(notes[0])
           return { data: deflateRawSync(riv.program.data, { level: 9 }), acts: false, extension: `.${build}.bin` }
         }
+        if (film) describe?.(film.facts)
         return film ? { data: deflateRawSync(film.data, { level: 9 }), acts: !!film.facts.acts, extension: '.bin' } : { problem: filmProblem! }
       } catch (error) {
         return { problem: why(error) }
@@ -170,7 +176,9 @@ export const optimizer = (host: Host): Optimize => async (from, { allow, attribu
   const size = { width: it.width || about.width!, height: it.height || about.height! }
   const finish = (made: Pick<Optimized, 'src' | 'player'> & Partial<Optimized>): Optimized => ({ ...size, ...made, ...(problems.length && { problem: problems.join('; ') }), ...(problems.length && file.late() && { temporary: true }) })
 
-  if (elements && !tooMuch(attributes, it) && (put || elements.images.reduce((sum, { data }) => sum + data.length, 0) <= inline)) {
+  const reason = refusal(attributes) ?? tooMuch(attributes, it) ?? (!put && elements && elements.images.reduce((sum, { data }) => sum + data.length, 0) > inline ? 'the images are too large to put in the page' : undefined)
+  host.explain?.(it.before, reason, it.modules)
+  if (elements && !reason) {
     const { html, css, images, size: _, count: __, area: ___, ...rest } = elements
     const urls = await Promise.all(images.map(({ type, data }) => (put ? upload(data, `.${type}`, `image/${type}`) : `data:image/${type};base64,${data.toString('base64')}`)))
     return finish({ src: '', player: 'css', elements: { ...rest, html: html.replace(/bloddie:(\d+)/g, (_, i) => urls[i]!), css: base + css } })

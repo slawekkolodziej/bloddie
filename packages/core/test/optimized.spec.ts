@@ -4,10 +4,12 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname } from 'node:path'
+import { inflateRawSync } from 'node:zlib'
 import { door, glow, GREEN, RED, slide } from '../../rive/test/make.ts'
 import { FORMAT } from '../../tiny/format.ts'
 import { markup } from '../src/markup.ts'
 import { optimize, type OptimizeOptions } from '../src/optimize.ts'
+import { photo } from './adapters.ts'
 
 const k = (value: unknown) => ({ a: 0, k: value })
 const rect = (color: number[]) => ({ ty: 4, ip: 0, op: 120, st: 0, ks: {}, shapes: [{ ty: 'rc', p: k([50, 50]), s: { a: 1, k: [{ t: 0, s: [40, 40], i: { x: 1, y: 1 }, o: { x: 0, y: 0 } }, { t: 120, s: [90, 90] }] }, r: k(0) }, { ty: 'fl', c: k(color), o: k(100) }] })
@@ -43,6 +45,46 @@ test.beforeAll(async () => {
 })
 test.afterAll(() => server.close())
 test.setTimeout(60_000)
+
+// The compressed bytes determine the file name. Compare the player suffix,
+// the unpacked animation and every other output, including stills, as-is.
+function unpacked(result: Awaited<ReturnType<typeof optimize>>, saved: Record<string, string>) {
+  if (result.player !== 'compiled' && result.player !== 'program') return { result, saved }
+  const [url = '', marker] = result.src.split('#')
+  const inline = url.startsWith('data:')
+  const encoded = inline ? url.split(',')[1]! : saved[url]!
+  const animation = inflateRawSync(Buffer.from(encoded, 'base64'))
+  const src = marker ?? (inline ? url.split(',')[0] : url.slice(url.indexOf('.')))
+  delete saved[url]
+  return { result: { ...result, src }, animation, saved }
+}
+
+test('browser and Node emit identical animations after unpacking', async ({ page }) => {
+  await page.goto(base)
+  files['photo.json'] = file([0, 0, 1], [...lacking[0]], [{ ...lacking[1][0], e: 1, p: `data:image/png;base64,${photo.toString('base64')}` }])
+  for (const name of ['hop.json', 'logo.json', 'drop.lottie', 'sea.riv', 'door.riv', 'slide.riv', 'blue.json', 'photo.json', 'linked.json']) {
+    const linked = name === 'linked.json'
+    const attributes = name === 'drop.lottie' ? { ...how, render: 'compiled' } : how
+    const data = Buffer.from(files[linked ? 'blue.json' : name] ?? readFileSync(new URL(`../../site/src/anim/${name}`, import.meta.url)))
+    const saved: Record<string, string> = {}
+    const expected = await optimize(data, { attributes, load: linked ? () => photo : undefined, put(name, data) {
+      saved[name] = Buffer.from(data).toString('base64')
+      return name
+    } })
+    const actual = await page.evaluate(async ({ bytes, attributes, image }) => {
+      const path = '/dist/plugins/optimize.browser.js'
+      const { optimize } = await import(path) as typeof import('../src/browser.ts')
+      const saved: Record<string, string> = {}
+      const read = (text: string) => Uint8Array.from(atob(text), c => c.charCodeAt(0))
+      const result = await optimize(read(bytes), { attributes, load: image ? () => read(image) : undefined, put(name, data) {
+        saved[name] = btoa(Array.from(data, c => String.fromCharCode(c)).join(''))
+        return name
+      } })
+      return { result, saved }
+    }, { bytes: data.toString('base64'), attributes, image: linked ? photo.toString('base64') : '' })
+    expect(unpacked(actual.result, actual.saved), name).toEqual(unpacked(expected, saved))
+  }
+})
 
 const PLAYER = '<script type="module" src="/dist/optimized.js"></script>'
 /** Opens a page, and keeps what is downloaded, but for what the engine needs for images, and what goes wrong. */
