@@ -280,7 +280,7 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .ward #sizes tbody tr:not(.part) { color: var(--bone) }
 .ward #sizes tbody td:last-child { color: var(--red) }
 .ward #sizes .total :is(th, td) { padding-top: 10px; font-weight: 700 }
-.ward #sizes #share { color: var(--red); text-align: right; white-space: normal; height: 26px }
+.ward #sizes #share { color: var(--red); text-align: right; white-space: pre-line; height: 26px }
 .ward #sizes del { text-decoration-color: color-mix(in srgb, var(--red) 75%, transparent); text-decoration-thickness: 1px; color: var(--grey); font-weight: 400 }
 .ward #note, .ward #first { margin: 14px 0 0; color: var(--grey); font-size: 14px; line-height: 21px }
 .ward #note { white-space: pre-line }
