@@ -6,4 +6,6 @@ pnpm = "11"
 emsdk = "6.0.13"
 
 [env]
+# Blood would take an older linker of the system, if there is one.
+BLOOD_WASM_LD = { value = "{{env.EMSDK}}/upstream/bin/wasm-ld", tools = true }
 _.path = ["{{env.HOME}}/.blood/bin"]
