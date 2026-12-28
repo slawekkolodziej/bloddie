@@ -112,7 +112,8 @@ function sheet(html: string): Side {
   node.srcdoc = html
   return {
     node,
-    ready: new Promise((done) => { node.onload = done }),
+    // Its animations begin a moment after the page has loaded. Whoever pauses it before that pauses nothing.
+    ready: new Promise((done) => { node.onload = done }).then(async () => { for (let i = 0; i < 60 && !all().length; i++) await new Promise(requestAnimationFrame) }),
     // The browser plays it, and doesn't say how often it draws.
     read: async () => undefined,
     seek: (part) => { for (const it of all()) it.currentTime = ((part * time.frames) / time.rate) * 1000 },
