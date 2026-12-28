@@ -4,7 +4,9 @@ import type { Clicked, Told } from './protocol.ts'
 const kinds = ['pointerdown', 'pointerup', 'pointermove', 'pointerenter', 'pointerleave', 'click'] as const
 
 /** A state machine's hands and ears: what it cannot do from the worker. Loaded only once an animation has one that needs this. */
-export function serve(port: MessagePort, canvas: HTMLCanvasElement) {
+export function serve(port: MessagePort, canvas?: HTMLCanvasElement) {
+  // The animation can be gone by now.
+  if (!canvas) return port.close()
   const { style } = canvas
   const { background } = style
   const stop = new AbortController()

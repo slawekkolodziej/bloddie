@@ -117,6 +117,25 @@ test('a machine that is stopped while it still loads never starts', async ({ sta
   await isAt(stand, 'right')
 })
 
+test('an animation can be gone before the page is ready to listen to the pointer', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', ({ message }) => errors.push(message))
+  let go = () => {}
+  const asked = new Promise<void>((done) => void page.route(/interact/, async (route) => {
+    done()
+    await new Promise<void>((later) => (go = later))
+    await route.continue()
+  }))
+  await put(page, lottie(pair(clicks([toggle]))), { stateMachine: 'm' })
+  await asked
+  await page.evaluate(() => window.players[0]!.destroy())
+  const there = page.waitForResponse(/interact/)
+  go()
+  await there
+  await page.waitForTimeout(200)
+  expect(errors).toEqual([])
+})
+
 test('inputs that are set at once wait for the machine', async ({ stand, page }) => {
   await put(page, lottie(pair()), { stateMachine: true })
   await page.evaluate(() => window.players[0]!.stateMachineSetInput('on', true))
