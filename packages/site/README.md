@@ -59,15 +59,16 @@ downloads them only after a visitor presses "start".
 - Under "see it yourself", the same files play on [the stage](#the-stage), as many as the visitor chooses. That part measures nothing for the results.
 - A page can't see everything: a worker looks free there, although it uses the processor. `scripts/bench-lab.ts` measures the same pages from the outside. It counts all threads, all bytes, and what is
   on the screen.
+- The page also shows the results of that script, from `benchmark/lab.json`. To renew them, run `TO=benchmark/lab.json node scripts/bench-lab.ts`. Then check that the text above the tables is still true.
 - Each result has the best player first. Another player begins in each round.
 - After you update a player, run `node scripts/bench-loads.ts` and write the sizes into `players.ts`.
 
 ## The stage
 
-Try and the benchmark show animations on the same stage: `src/components/Stage.astro` with `src/scripts/stage.ts`. It has three tabs.
+Try and the benchmark show animations on the same stage: `src/components/Stage.astro` with `src/scripts/stage.ts`. It has three tabs. Below them is only what the open tab has to choose.
 
-- *bloddie* plays the file with Bloddie. The switch "optimized" chooses between the original file and what the build makes of it. Only the switch itself turns it on or off: a click on the rest of the tab opens the tab. It turns itself on when the optimized version is ready.
-- *other player* plays the same file with the player from the list, in the frame `/bench/frame`. Nothing of another player loads before a visitor opens this tab or *compare*.
+- *bloddie* plays the file with Bloddie. The switch "optimized" chooses between the original file and what the build makes of it. It turns itself on when the optimized version is ready.
+- *competitor* plays the same file with the player from the list, in the frame `/bench/frame`. Nothing of another player loads before a visitor opens this tab or *compare*.
 - *compare* plays both at the same place. The other player lies on top, right of the line. Both start at the same frame. Nothing corrects them later.
 
 A page gives the stage a `Show`: how to make Bloddie's sides, the files for the other players, and the players that can open them. A file of a visitor stays in the browser: the

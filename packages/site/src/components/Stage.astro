@@ -6,18 +6,17 @@
 ---
 <div class="preview">
   <div class="views" role="group" aria-label="Who plays">
-    <div>
-      <button type="button" id="ours" aria-pressed="true">bloddie</button>
-      <div class="switch"><span id="state">optimized</span><input type="checkbox" role="switch" id="built" aria-label="Play the optimized file" disabled /></div>
-    </div>
-    <div>
-      <button type="button" id="other" aria-pressed="false">other player</button>
-      <select id="rival" aria-label="Other player"></select>
-    </div>
-    <div><button type="button" id="compare" aria-pressed="false">compare</button></div>
+    <button type="button" id="ours" aria-pressed="true">bloddie</button>
+    <button type="button" id="other" aria-pressed="false">competitor</button>
+    <button type="button" id="compare" aria-pressed="false">compare</button>
+  </div>
+  {/* What the chosen tab has to choose. Each is on the side where its player is in "compare". */}
+  <div class="choices">
+    <label class="switch"><span id="state">optimized</span><input type="checkbox" role="switch" id="built" aria-label="Play the optimized file" disabled /></label>
+    <select id="rival" aria-label="Competitor" hidden></select>
   </div>
   <div class="bed" id="bed"><slot />
-    <div id="split" role="slider" tabindex="0" aria-label="Where Bloddie ends and the other player begins" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden></div>
+    <div id="split" role="slider" tabindex="0" aria-label="Where Bloddie ends and the competitor begins" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden></div>
   </div>
   <div class="who"><p id="left"><b></b><span>–</span><small></small></p><p id="right" hidden><b></b><span>–</span><small></small></p></div>
   <div class="controls">

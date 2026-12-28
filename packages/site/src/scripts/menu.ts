@@ -1,17 +1,17 @@
 /** The menu on phones. Its animation opens it, and closes it by playing backwards. */
 import type { Player } from 'bloddie'
 
-const button = document.getElementById('menu')!, nav = button.parentElement!, puddle = document.getElementById('puddle') as HTMLElement & { player?: Player }
+const button = document.getElementById('menu')!, nav = button.parentElement!, blood = document.getElementById('blood') as HTMLElement & { player?: Player }
 const still = matchMedia('(prefers-reduced-motion: reduce)')
 
 function show(open: boolean) {
-  const { player } = puddle
+  const { player } = blood
   button.ariaExpanded = `${open}`
   button.ariaLabel = open ? 'close the menu' : 'menu'
   nav.classList.toggle('open', open)
   nav.classList.toggle('plain', open && !player)
-  if (still.matches) return player?.seek(open ? 43 : 0)
-  player?.set({ direction: open ? 1 : -1, speed: open ? 1 : 1.6 })
+  if (still.matches) return player?.seek(open ? 77 : 0)
+  player?.set({ direction: open ? 1 : -1, speed: open ? 1.15 : 2 })
   player?.play()
 }
 const isOpen = () => nav.classList.contains('open')

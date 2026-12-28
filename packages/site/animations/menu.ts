@@ -1,38 +1,34 @@
-/** The menu on phones: three lines, and what is pressed flat below them runs out of the corner. What one can choose lies on it. Played backwards, it closes. */
-import { BONE, circle, DARK, draw, ease, hatch, type Key, layer, type Point, RED, scene, smooth } from './lottie.ts'
+/** The menu on phones: blood runs down from the top of the screen, and what one can choose lies on it. Played backwards, it closes. */
+import { DARK, draw, ease, hatch, type Key, layer, type Point, RED, scene, smooth } from './lottie.ts'
 
-const [W, H] = [320, 300], END = 44, COUNT = 32
-const [bx, by]: Point = [293, 29]
-/** Almost a box, with an edge that nobody has drawn with a ruler. */
-const flat = Array.from({ length: COUNT }, (_, i): Point => {
-  const angle = (i / COUNT) * 2 * Math.PI, [c, s] = [Math.cos(angle), Math.sin(angle)], round = (Math.abs(c) ** 8 + Math.abs(s) ** 8) ** (-1 / 8)
-  const rough = 1 + 0.022 * Math.sin(i * 2.4) + 0.016 * Math.sin(i * 1.3 + 1)
-  return [159 + 149 * c * round * rough, 129 + 121 * s * round * rough]
-})
-/** It runs about as far in each direction, most of all away from the corner, as a drop that is pressed flat, and stops where its edge is. */
-const run = (far: number) => smooth(flat.map(([x, y]): Point => {
-  const [dx, dy] = [x - bx, y - by], all = Math.hypot(dx, dy), angle = Math.atan2(dy, dx) - 0.75 * Math.PI, here = far * (1 + 0.12 * Math.cos(angle * 2) + 0.035 * Math.sin(angle * 9))
-  // Not at once, or one sees a circle in a box.
-  const k = (all * here) / (all ** 4 + here ** 4) ** 0.25 / all
-  return [bx + dx * k, by + dy * k]
-}), true)
-const settled = (k: number) => smooth(flat.map(([x, y]): Point => [bx + (x - bx) * k, by + (y - by) * k]), true)
-const body: Key<string>[] = [
-  [0, run(0.1), ease.linear], [3, run(26), ease.linear], [6, run(84), ease.linear], [9, run(158), ease.linear], [12, run(232), ease.linear], [16, run(330), ease.linear],
-  [21, settled(1.012), ease.soft], [28, settled(0.99), ease.soft], [35, settled(1)],
+const [W, H] = [390, 400], END = 78
+/** So far down it is closed in the end. */
+const SHEET = 252
+/** What runs ahead: where, how wide, how far below the rest in the end, and how many frames after the first one. */
+const runs: [x: number, half: number, long: number, late: number][] = [
+  [2, 12, 40, 4], [42, 9, 72, 1], [78, 7, 26, 8], [114, 13, 104, 0], [156, 8, 46, 6], [198, 7, 62, 9], [240, 12, 34, 2], [284, 9, 90, 4], [321, 7, 30, 8], [358, 11, 64, 1], [394, 9, 30, 6],
 ]
-/** Three lines, and then a cross. */
-const line = (n: number) => layer(`line ${n}`, {
-  at: [[0, [bx, by + n * 7], ease.both], [14, [bx, by]]], turn: [[4, 0, ease.both], [20, n * 45]], ...(n ? {} : { size: [[0, [100, 100], ease.both], [9, [0, 100]]] as Key[] }),
-}, draw('M-10 0H10', { stroke: BONE, width: 3 }))
-/** What runs down from its edge. */
-const drips: [x: number, long: number, wide: number][] = [[58, 28, 9], [76, 13, 7], [214, 20, 8]]
-const splashes: [x: number, y: number, r: number][] = [[10, 268, 4], [128, 275, 3.6], [262, 274, 4.6]]
+/** Thick as it is, it starts slowly, falls, and then only creeps on. */
+const flow = (t: number) => { const x = Math.min(1, Math.max(0, t)); return x < 0.35 ? 1.35 * x * x / 0.35 * 0.55 : 0.26 + (1 - (1 - (x - 0.35) / 0.65) ** 2.4) * 0.74 }
+const TOP = -12
+const sheet = (t: number) => TOP + (SHEET - TOP) * flow((t + 1) / 38)
+const tip = (t: number, [, , long, late]: (typeof runs)[number]) => TOP + (SHEET + long - TOP) * flow((t - late + 5) / 42) + Math.max(0, t - 44) * long * 0.0016
+const front = (t: number) => {
+  const high = sheet(t)
+  const line: Point[] = [[-40, TOP - 20], [-40, high]]
+  for (const run of runs) {
+    const [x, half] = run, low = Math.max(high + 1, tip(t, run)), far = low - high, round = Math.min(half, far / 2)
+    // Its neck is wide where it leaves the rest, and thinner than its end. A short one is only a wave.
+    const wave = Math.max(0, 1 - far / (3.2 * half)), foot = half * (1.55 + 0.75 * wave), neck = half * (0.86 + 0.5 * wave), side = half * (1 - 0.28 * wave)
+    line.push([x - foot, high], [x - neck, high + far * 0.3], [x - side, low - round], [x, low], [x + side, low - round], [x + neck, high + far * 0.3], [x + foot, high])
+  }
+  line.push([W + 40, high], [W + 40, TOP - 20])
+  return smooth(line, true, 0.15)
+}
+const times = [0, 4, 8, 12, 16, 21, 27, 34, 43, 55, END - 1]
+const body = times.map((t): Key<string> => [t, front(t), ease.linear])
 
 export const menu = scene('menu', [W, H], END, [
-  ...drips.map(([x, long, wide], i) => layer(`drip ${i}`, { from: 19 }, draw(`M${x} 226V${240 + long}`, { stroke: RED, width: wide, trim: { from: 0, to: [[19, 0, ease.out], [END - 1, 100]] } }))),
-  ...splashes.map(([x, y, r], i) => layer(`splash ${i}`, { from: 13, at: [[13, [bx + (x - bx) * 0.8, by + (y - by) * 0.8], ease.out], [27, [x, y]]] }, draw(circle(r), { fill: RED }))),
-  layer('body', { from: 0.5 }, draw(body, { fill: RED })),
-  layer('shade', { from: 26, fade: [[26, 0, ease.linear], [37, 100]] }, draw(hatch(settled(1), { light: [-13, -11], gap: 9 }), { stroke: DARK, width: 2.4 })),
-  ...[-1, 0, 1].map(line),
+  layer('blood', {}, draw(body, { fill: RED })),
+  layer('shade', { from: 40, fade: [[40, 0, ease.linear], [62, 100]] }, draw(hatch(front(END - 1), { light: [-9, -8], gap: 8, edge: 3, only: ([x, y]) => y > SHEET - 34 && x > 0 && x < W }), { stroke: DARK, width: 2.2 })),
 ])

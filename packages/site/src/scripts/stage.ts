@@ -115,6 +115,8 @@ async function arrange() {
   for (const [name, tab] of Object.entries(tabs)) tab.ariaPressed = `${name === view}`
   bed.classList.toggle('compare', view === 'compare')
   split.hidden = labels[1]!.hidden = view !== 'compare'
+  built.parentElement!.hidden = view === 'other'
+  rival.hidden = view === 'ours'
   if (!show) return
   const names = seen()
   // Two state machines are only the same if they start together.
@@ -201,12 +203,12 @@ built.onchange = () => {
     return show?.prepare?.()
   }
   off = !built.checked
-  go(view === 'other' ? 'ours' : view)
+  go(view)
 }
 rival.onchange = () => {
   unseat('other')
   chose()
-  go(view === 'ours' ? 'other' : view)
+  go(view)
 }
 toggle.onclick = () => play(!playing)
 frame.oninput = () => {

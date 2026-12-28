@@ -2,8 +2,18 @@
 import Nav from '../components/Nav.astro'
 import Page from '../components/Page.astro'
 import Stage from '../components/Stage.astro'
+import lab from '../../benchmark/lab.json'
+import { repository } from '../data/links.ts'
+import { players } from '../scripts/players.ts'
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
+/** What scripts/bench-lab.ts has written. */
+const columns = ['loaded', 'first picture', 'moves', 'processor', 'graphics', 'memory']
+const outside = (['lottie', 'rive'] as const).map((format) => {
+  const rows = lab.results[format].map(({ name, kb, lines, cpu, gpu, mb }) => ({ ...players[format].find((it) => it.name === name)!, values: [kb, lines['4g'].seen, lines['4g'].moves, cpu, gpu, mb].map(Math.round) })).sort((a, b) => a.values[1]! - b.values[1]!)
+  return { format, rows, best: columns.map((_, i) => Math.min(...rows.map(({ values }) => values[i]!))) }
+})
+const units = ['KB', 'ms', 'ms', 'ms', 'ms', 'MB'], { kbit, rtt } = lab.lines['4g']
 ---
 <Page title="Bloddie benchmark: Lottie and Rive players on your device" description="Runs Lottie and Rive players one after the other on your device, and shows how many animations each keeps smooth.">
   <Nav here="benchmark" />
@@ -20,7 +30,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
     <div id="results"></div>
 
     <h2>see it yourself</h2>
-    <p>The files of the benchmark play here, with Bloddie, with another player, or with both and a line between them. Then make the page work for two seconds, as a shop does when it opens its cart.</p>
+    <p>The files of the benchmark play here, with Bloddie, with a competitor, or with both and a line between them. Then make the page work for two seconds, as a shop does when it opens its cart.</p>
     <Stage>
       <Fragment slot="more">
         <label class="many">animations: <b id="count">9</b><input type="range" id="many" min="1" max="20" step="1" value="3" aria-describedby="count" /></label>
@@ -28,6 +38,19 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
         <p class="fine">The number says how many new pictures a second you see, and how many your display can show. A player that draws on the page shows nothing new while the page is busy.</p>
       </Fragment>
     </Stage>
+
+    <h2>measured from the outside</h2>
+    <p>Your browser can't see all that a player costs. So a script on our computer opens the same pages and watches the whole browser: what is on the screen, what comes over the line, and how much work all of its processes do. No player reports anything about itself here, and a worker is not free.</p>
+    <p>Bloddie shows the first picture sooner than the others, and needs the least of everything for Rive files. But for Lottie files, <span class="whole">lottie-web</span> light is smaller, moves a little sooner, and needs as little of the processor.</p>
+    {outside.map(({ format, rows, best }) => (
+      <div class="wide-table" tabindex="0" role="region" aria-label={`${format === 'rive' ? 'Rive' : 'Lottie'} players, measured from the outside`}>
+        <table class="list">
+          <thead><tr><th scope="col">{format === 'rive' ? 'Rive' : 'Lottie'}</th>{columns.map((it) => <th scope="col">{it}</th>)}</tr></thead>
+          <tbody>{rows.map(({ title, note, ours, values }) => <tr class={ours && 'ours'}><th scope="row">{title}<small>{note}</small></th>{values.map((it, i) => <td class={it === best[i] && 'best'}>{it} {units[i]}</td>)}</tr>)}</tbody>
+        </table>
+      </div>
+    ))}
+    <p class="fine">Less is better everywhere, and the best of each column is underlined. Loaded, first picture and moves: a first visit to a page with one animation, over {kbit / 1000} Mbit/s with {rtt} ms for each round trip, the median of all files. Processor and graphics: milliseconds of work in each second while 9 animations play at 60 fps. They and the memory are without what an empty page needs. {lab.date}, Chromium {lab.browser.split('.')[0]}, {lab.machine.replace(/ \d+-Core Processor/, '')}, Linux. <a class="out" href={`${repository}/blob/main/packages/site/scripts/bench-lab.ts`}>The script</a></p>
 
     <h2>how it measures</h2>
     <ul class="fine">
@@ -55,6 +78,14 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
   .race #stage { width: min(100%, 100svh - 20px, 480px); margin-top: 16px }
   .race #now { min-height: 50px; color: var(--grey); font-variant-numeric: tabular-nums }
   .race .actions { margin: 18px 0 14px }
+  .wide-table { overflow-x: auto; margin: 22px 0 }
+  .wide-table table { width: 100%; font-size: 14px }
+  .wide-table :is(th + th, td) { text-align: right; font-variant-numeric: tabular-nums }
+  .wide-table thead th { font-size: 13px; line-height: 18px; vertical-align: bottom; padding: 0 20px 6px 0 }
+  .wide-table tbody th { font-weight: 400; min-width: 140px }
+  .race p + p { margin-top: 12px }
+  .wide-table small { display: block; line-height: 17px }
+  .best { text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--red) }
   .many { display: block; margin-top: 16px }
   .many input { display: block; width: 100%; accent-color: var(--red); margin-top: 8px }
   .race ul { padding-left: 18px }

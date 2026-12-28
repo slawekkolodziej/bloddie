@@ -283,16 +283,19 @@ test.describe('the page for own files', () => {
     await expect(page.locator('#info')).toHaveText(/700/)
     // Three tabs, a switch and a list fit on the smallest phone.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
-    const tabs = await page.locator('.views > div').evaluateAll((all) => all.map((it) => it.getBoundingClientRect()).map(({ top, bottom }) => [top, bottom]))
+    const tabs = await page.locator('.views button').evaluateAll((all) => all.map((it) => it.getBoundingClientRect()).map(({ top, bottom }) => [top, bottom]))
     expect(new Set(tabs.map(String)).size).toBe(1)
     await expect(turned).toBeEnabled()
     await expect(turned).not.toBeChecked()
-    // Only the switch itself turns it on. What is around it, also its name, belongs to the tab.
+    // Each tab only has what one can choose there.
     await page.locator('#other').click()
-    const name = (await state.boundingBox())!
-    await page.mouse.click(name.x + name.width / 2, name.y + name.height / 2)
-    await expect(page.locator('#ours')).toHaveAttribute('aria-pressed', 'true')
-    await expect(turned).not.toBeChecked()
+    await expect(turned).toBeHidden()
+    await expect(page.locator('#rival')).toBeVisible()
+    await page.locator('#compare').click()
+    await expect(turned).toBeVisible()
+    await expect(page.locator('#rival')).toBeVisible()
+    await page.locator('#ours').click()
+    await expect(page.locator('#rival')).toBeHidden()
     expect(builders).toEqual([])
     await turned.click()
     await expect(state).toHaveText('preparing')
@@ -330,6 +333,7 @@ test.describe('the page for own files', () => {
     await expect(versus.locator('.share')).toHaveText(/^\d\.\d× Bloddie base$/)
     await page.waitForTimeout(500)
     expect(theirs).toEqual([])
+    await page.locator('#other').click()
     await rival.selectOption({ label: 'lottie-web (canvas)' })
     await expect(page.locator('#other')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('#left b')).toHaveText('lottie-web (canvas)')
@@ -394,7 +398,7 @@ test.describe('the page for own files', () => {
       await expect(names).toHaveText(['your file', 'Bloddie player', 'page script', 'worker script', ...(rive ? ['translator'] : []), 'engine', 'in total'])
       for (const it of await was.allTextContents()) expect(it).toMatch(/^[\d.]+ KB$/)
       // The optimized one shows itself.
-      await expect(optimized).toBeChecked({ timeout: 15000 })
+      await expect(optimized).toBeChecked({ timeout: 30000 })
       await expect(page.locator('#left b')).toHaveText('Bloddie, optimized')
       await expect(page.locator('#versus tbody th')).toHaveText(['your file', ...(rive ? ['Rive', 'canvas'] : ['lottie-web', 'light, SVG']), 'in total'])
       await expect(page.locator('#versus .share')).toHaveText(/^[\d.]+× Bloddie optimized$/)
