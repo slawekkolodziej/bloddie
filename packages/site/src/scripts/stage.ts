@@ -127,7 +127,8 @@ async function arrange() {
   measure()
   const went = await Promise.allSettled(all.map(({ ready }) => ready))
   if (turn !== turns) return
-  went.forEach((it, i) => { if (it.status === 'rejected') say(i, undefined, `It can't play this file: ${(it.reason as Error).message}`) })
+  // Not every browser has what every player needs, and not every player reads every file.
+  went.forEach((it, i) => { if (it.status === 'rejected') say(i, undefined, `It doesn't play here${(it.reason as Error | undefined)?.message ? `: ${(it.reason as Error).message}` : '.'}`) })
   frame.disabled = !!show.free || all.some((it) => !it.seek)
   for (const side of all) side.run?.(false)
   if (!frame.disabled) for (const side of all) side.seek!(at)
@@ -243,7 +244,8 @@ function measure() {
     last = now
     if (gaps.length < 40) return void requestAnimationFrame(call)
     const middle = gaps.sort((a, b) => a - b).slice(10, 30), is = 1000 / (middle.reduce((sum, it) => sum + it, 0) / middle.length)
-    hertz = Math.max(hertz, USUAL.find((it) => Math.abs(it - is) < it * 0.04) ?? Math.round(is))
+    const near = USUAL.reduce((a, b) => Math.abs(b - is) < Math.abs(a - is) ? b : a)
+    hertz = Math.max(hertz, Math.abs(near - is) < near * 0.05 ? near : Math.round(is))
   }
   requestAnimationFrame(call)
 }
@@ -258,7 +260,7 @@ setInterval(async () => {
     if (!it || !last || it.frames <= last[0].frames) return
     const frames = (it.frames - last[0].frames) / (it.many || 1), shown = Math.min(frames, it.calls === undefined ? Infinity : it.calls - last[0].calls!)
     const rate = Math.round((shown * 1000) / (time - last[1]))
-    say(i, undefined, rate < hertz ? `${rate} of ${hertz} fps` : `${hertz || rate} of ${hertz || rate} fps`, it.busy === undefined ? '' : `${((it.busy - last[0].busy!) / frames).toFixed(2)} ms per frame`)
+    say(i, undefined, rate < hertz ? `${rate} of ${hertz} fps` : `${hertz || rate} of ${hertz || rate} fps`, it.busy === undefined ? '' : `${((it.busy - last[0].busy!) / frames).toFixed(2)} ms/frame`)
   })
   before = now.map((it) => it && [it, time] as const)
 }, 1000)

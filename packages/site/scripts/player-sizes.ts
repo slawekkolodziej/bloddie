@@ -1,20 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { gzipSync } from 'node:zlib'
 import { EXPR, FX, moduleUrls, RARE, WARP, ZIP } from '../../player/src/worker/modules.ts'
 
 /** What the browser loads, in words for the page, and its bytes with gzip. */
 export type Parts = (readonly [name: string, bytes: number])[]
-
-const lottie = (name: string) => gzipSync(readFileSync(createRequire(import.meta.url).resolve(`lottie-web/build/player/${name}.min.js`)), { level: 9 }).length
-/**
- * What else plays the original, with gzip, and scripts minified. Measured on 2026-12-27: @rive-app/canvas-lite and canvas 2.61.0, dotlottie-web 0.85.0.
- * Rive's lite player draws no texts and layouts, and the light one of lottie-web has no effects and expressions.
- */
-const others = {
-  riveLite: ['Rive lite', 61161 + 387563], rive: ['Rive', 95508 + 1015186], dotLottie: ['dotLottie', 32926 + 494357],
-  light: ['lottie-web light', lottie('lottie_light')], lottie: ['lottie-web', lottie('lottie')],
-} as const
 
 /** The parts of each player, on a page with one animation and an empty cache. */
 export function playerSizes(workerOf: (build: string) => string, workerFor: (build: string) => string) {
@@ -34,5 +23,5 @@ export function playerSizes(workerOf: (build: string) => string, workerFor: (bui
   // A preview loads these and the engine of the player that a build would take.
   const preview = parts(['riv.js'], 'riv-worker.js', 'riv.wasm').map(([name, bytes]) => [name === 'engine' ? 'translator' : name, bytes] as const)
   const previewModules = ['text', 'layouts', 'data', 'nested'].map(name => [name === 'nested' ? 'nested artboards' : name, size(`riv-${name}.wasm`)] as const)
-  return { players, modules, preview, previewModules, others, zip: ZIP, rich: FX | WARP | EXPR | RARE }
+  return { players, modules, preview, previewModules, zip: ZIP, rich: FX | WARP | EXPR | RARE }
 }
