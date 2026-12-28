@@ -12,7 +12,8 @@ import { builtFile, made } from './compile.ts'
 import { flat } from './corpus.ts'
 import { NPM, WAYS, type FileInfo, type Listing, type Row, type Setup, type Way } from './files.ts'
 import { marksOf, setMark } from './marks.ts'
-import { APP, CORPUS, INDEX, MADE, MODULES, PLAYER, ROOT } from './paths.ts'
+import { APP, CORPUS, fileOf, INDEX, MADE, MODULES, PLAYER, ROOT } from './paths.ts'
+import { layersOf } from './rive.ts'
 
 const PORT = Number(process.env.PORT ?? 8080)
 
@@ -175,6 +176,7 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
       if (tail === 'list') return list(request, response, exam ? index().exam : index().open)
       if (tail === 'marks') return json(response, marksOf(exam))
       if (tail.startsWith('file/')) return json(response, animation(tail.slice(5), exam))
+      if (tail.startsWith('layers/')) return json(response, layersOf(readFileSync(fileOf(animation(tail.slice(7), exam).path))) ?? null)
       break
     case 'files':
       if (!exam && index().held.has(tail)) throw heldOut()

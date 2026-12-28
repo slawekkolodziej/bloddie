@@ -25,8 +25,10 @@ Without any download you still see our own animations from `packages/visual/made
 
 - If you choose a player for only one format, the grid shows only that format.
 - Open a file and press **Compare** to add another player. All of them show the same frame.
-- If a state machine plays a Rive file, there are no frames to choose. Each player goes by its own clock, and gets the same pointer and clicks. Press `r` to start all of them again.
-- You can't set the inputs of a Rive state machine here yet. For `.lottie` files you can.
+- If a state machine plays a Rive file, there are no frames to choose. Each player goes by its own clock, and gets the same pointer, clicks and inputs. Press `r` to start all of them again.
+- The page draws the states and transitions of a state machine, and lists its inputs and all that happens. A Rive machine can have several layers that run at the same time. Choose the one that you want to see.
+- In a `.lottie` file you can jump to any state. In a Rive file you can't: choose a transition from the state that it is in.
+- You can't set the values of Rive's data binding here yet, only inputs.
 - To find Rive files that Bloddie doesn't play yet, choose the tag `not in bloddie`. The page of the file says why.
 
 After you have built Bloddie again, reload the page. After the corpus has changed, start `pnpm browser` again.
@@ -34,7 +36,7 @@ After you have built Bloddie again, reload the page. After the corpus has change
 ## For agents
 
 - Everything on the screen is in the URL. `?file=PATH&players=engine,lottie-svg&frame=40` is one file. `?format=rive&has=text,bones&sort=shuffle&seed=7` is a list. `client/state.ts` has all names.
-- `&machine=ID&state=NAME&inputs=name:value,other:value` is a `.lottie` file with its state machine in that state. `&machine=off` is one without. Inputs are only there if they differ from the file's.
+- `&machine=ID&state=NAME&inputs=name:value,other:value` is a `.lottie` file with its state machine in that state. `&machine=off` is one without. For a `.riv` file there is only `inputs`. Inputs are only there if they differ from the file's.
 - Marks and notes about files are in `data/state/marks.json` and at `/api/marks`: `verdict` (`wrong`, `slow` or `nice`), a note, and which players and frame were on the screen.
 - **Holdout files are the exam. Never look at them.** The server answers 403 for them, and the list leaves them out. A browser that a program drives doesn't get the switch for them.
   Leave `/exam/`, which is where the switch leads, and `marks-holdout.json` alone.
@@ -48,7 +50,7 @@ After you have built Bloddie again, reload the page. After the corpus has change
 - `scripts/index.ts` writes `data/index/files.json` with what the page searches and sorts by. Tags are `kind` or `kind:detail`. They come from `server/features.ts` for Lottie and from `server/rive.ts` for Rive.
 - `server/main.ts` is Node without a framework. It serves files only if they are in the corpus, and never holdout files outside of `/exam/`.
 - `client/players.ts` puts all players behind one interface, and downloads each when somebody first chooses it. One player plays by its own clock. Several are told every frame.
-- **State machines of `.lottie` files:** `client/machine.ts` reads them, `chart.ts` draws them, and `inspector.ts` has the rest of that section. Bloddie and dotlottie-web can play them next to each other, with the same inputs and pointer.
+- **State machines:** `client/machine.ts` reads those of `.lottie` files, and `server/rive.ts` those of `.riv` files, with each layer as a machine of its own. `chart.ts` draws them, and `inspector.ts` has the rest of that section. Bloddie and dotlottie-web can play them next to each other, with the same inputs and pointer.
   The page says when they are in different states. No player can go to a state by itself, so a jump opens a copy of the file whose machine starts there. No page is opened that a machine asks for. The log has the address.
 - **Bloddie build:** for Lottie, the server runs a real Vite build with Bloddie's plugin (`server/builder.ts`). For Rive it calls `optimize()`, which makes the same. Up to four run at a time in processes of their own, for 90 seconds at most.
   Results stay in `data/state/built`, up to 1.5 GB. What nobody has looked at for longest goes first.

@@ -1,5 +1,5 @@
 /** One file, large, in one to four players that show the same frame. */
-import { detailsOf, formatOf, kb, saveMark, urlOf, VERDICTS, type Entry, type FileInfo, type Mark, type Setup, type Verdict } from './data.ts'
+import { detailsOf, formatOf, kb, layersOf, saveMark, urlOf, VERDICTS, type Entry, type FileInfo, type Mark, type Setup, type Verdict } from './data.ts'
 import { choices, el } from './dom.ts'
 import { Inspector, type Start } from './inspector.ts'
 import { machinesOf, valuesOf, type Machine, type Machines } from './machine.ts'
@@ -71,7 +71,7 @@ class Panel {
   }
 
   /** `told`: something is new, a player or what it has to say. */
-  async start(entry: Entry, told: () => void, run?: Run, again = true) {
+  async start(entry: Entry, told: () => void, { run, heard }: { run?: Run; heard?: Run['told'] } = {}, again = true) {
     const before = this.#turn
     const host = el('div', { className: 'host', style: `--w:${entry.width || 1};--h:${entry.height || 1}` })
     const turn: Turn = (this.#turn = { stop: new AbortController(), host, ...(before && { before }) })
@@ -80,7 +80,7 @@ class Panel {
       if (signal.aborted) return
       this.#leave(turn)
       this.#turn = undefined
-      if (error instanceof Again && again) return void this.start(entry, told, run, false)
+      if (error instanceof Again && again) return void this.start(entry, told, { ...(run && { run }), ...(heard && { heard }) }, false)
       this.problem = error.message
       this.#line.textContent = ''
       this.#stage.replaceChildren(el('p', { className: 'problem', textContent: error.message, aria: { role: 'status' } }))
@@ -94,7 +94,7 @@ class Panel {
     this.#stage.classList.add('busy')
     if (!before) this.#line.textContent = ['build', 'css', 'raster', 'canvas'].includes(this.name) ? 'Building…' : 'Loading…'
     try {
-      const playing = await open(this.name, { host, entry, signal, failed, warned: told, ...(run && { run }) })
+      const playing = await open(this.name, { host, entry, signal, failed, warned: told, ...(run && { run }), ...(heard && { heard }) })
       if (signal.aborted) return playing.destroy()
       turn.playing = playing
       this.#leave(turn.before)
@@ -179,16 +179,17 @@ export class View {
   #start = 0
   #inspector = new Inspector({
     use: (machine) => this.#use(machine),
-    start: (from) => this.#restart(from),
+    start: (from) => (this.#entry!.free ? this.#again() : this.#restart(from)),
     set: (name, value) => this.#panels.forEach(({ playing }) => playing?.set?.(name, value)),
     fire: (name) => this.#panels.forEach(({ playing }) => playing?.fire?.(name)),
     at: (state, values) => {
-      const usual = valuesOf(this.#machine!)
-      this.#host.change({ state: state === this.#machine!.initial ? '' : state, inputs: packInputs([...values].filter(([name, value]) => usual.get(name) !== value)) })
+      const machine = this.#machine ?? this.#machines!.all[0]!
+      const usual = valuesOf(machine)
+      this.#host.change({ state: machine.layer || state === machine.initial ? '' : state, inputs: packInputs([...values].filter(([name, value]) => usual.get(name) !== value)) })
     },
   })
   #plain = el('p', { className: 'plain' }, 'The state machine decides which frames play. ', el('button', { type: 'button', textContent: 'Turn it off', onclick: () => this.#use(undefined) }), ' to go through all of them.')
-  #free = el('p', { className: 'plain', textContent: 'A state machine plays this file, so it has no frames to go through. The pointer does the same in all players.' })
+  #free = el('p', { className: 'plain', textContent: 'A state machine plays this file, so it has no frames to go through. The pointer and the inputs do the same in all players.' })
 
   constructor(root: HTMLElement, host: Host) {
     this.#root = root
@@ -286,6 +287,12 @@ export class View {
       this.#machine = all.find(({ id }) => id === (state.machine || usual))
       if (this.#machine && (state.state || state.inputs)) from = this.#startOf(this.#machine, state)
     }
+    if (entry.free) {
+      const none = { old: [], starts: undefined, lengths: new Map(), copy: () => Promise.reject() as never }
+      const machines = await layersOf(entry).then((it): Machines => ({ ...none, all: it?.layers ?? [], layered: it?.name ?? '', problems: [] }), (error: Error): Machines => ({ ...none, all: [], layered: '', problems: [error.message] }))
+      if (this.#entry !== entry || this.#state !== state) return
+      this.#machines = machines
+    }
     this.#build(from)
     if (from) this.#inspector.linked(from)
   }
@@ -335,7 +342,7 @@ export class View {
       if (start !== this.#start) return
       this.#tell()
       this.#link(panel)
-    }, { machine, ...(copy && { copy }), told: (event) => start === this.#start && this.#told(i, event) }))
+    }, { run: { machine, ...(copy && { copy }), told: (event) => start === this.#start && this.#told(i, event) } }))
     // A machine that a player cannot begin says nothing at all.
     setTimeout(() => {
       if (start !== this.#start) return
@@ -405,7 +412,9 @@ export class View {
     const machine = this.#machine
     const able = machine ? MACHINISTS : playersFor(formatOf(this.#entry!))
     const { free } = this.#entry!
-    // Those that stay go on.
+    // Those that stay go on, but nobody can take a state machine of a .riv file to where the others are.
+    if (free) this.#panels.splice(0).forEach((it) => it.destroy())
+    this.#gathered = false
     const rest = [...this.#panels]
     this.#panels = players.map((name, i) => {
       const known = rest.findIndex((it) => it.name === name)
@@ -417,10 +426,9 @@ export class View {
       if (!machine) {
         void panel.start(this.#entry!, () => {
           this.#tell()
-          if (!panel.playing) return
-          this.#join(panel.playing)
-          if (free) this.#link(panel)
-        })
+          if (free) return this.#gather(panel)
+          if (panel.playing) this.#join(panel.playing)
+        }, free ? { heard: (event) => this.#inspector.told(this.#panels.indexOf(panel), event) } : {})
       }
       return panel
     })
@@ -432,14 +440,17 @@ export class View {
     })
     this.#more.disabled = players.length >= Math.min(MOST, able.length)
     this.#root.classList.toggle('machined', !!this.#machines)
-    this.#root.classList.toggle('driven', !!machine)
-    this.#root.classList.toggle('free', free)
+    this.#root.classList.toggle('driven', !!machine || free)
     this.#plain.hidden = !machine
     this.#free.hidden = !free
     for (const it of [this.#slider, this.#number, this.#speed, ...this.#steps]) it.disabled = !!machine || free
-    this.#inspector.show(this.#machines, machine, players.map((it) => PLAYERS[it]))
+    for (const it of [this.#slider, this.#number.parentElement!, ...this.#steps]) it.hidden = free
+    // The layer with the most to see.
+    const layer = free ? this.#machines!.all.reduce<Machine | undefined>((most, it) => (it.ways.length > (most?.ways.length ?? -1) ? it : most), undefined) : undefined
+    this.#inspector.show(this.#machines, machine ?? layer, players.map((it) => PLAYERS[it]))
     this.#tell()
     // Two that start together can be compared.
+    if (free) this.#inspector.began(undefined)
     if (machine) this.#restart(from)
     else this.#run(this.#runs)
   }
@@ -461,9 +472,28 @@ export class View {
   #join(it: Playing) {
     if (this.#joined.has(it)) return
     this.#joined.add(it)
-    if (!this.#entry!.free) it.seek(this.#frame)
-    else if (!this.#runs) it.pause()
-    if (this.#runs && (this.#entry!.free || this.#panels.length === 1)) it.play(this.#entry!.free ? 1 : this.#state.speed)
+    it.seek(this.#frame)
+    if (this.#runs && this.#panels.length === 1) it.play(this.#state.speed)
+  }
+
+  /** State machines of .riv files start together, once every player has loaded or failed. */
+  #gathered = false
+  #gather(panel: Panel) {
+    const { playing } = panel
+    if (playing && !this.#joined.has(playing)) {
+      this.#joined.add(playing)
+      playing.pause()
+      this.#link(panel)
+    }
+    if (this.#gathered || this.#panels.some((it) => !it.problem && !(it.playing && this.#joined.has(it.playing)))) return
+    this.#gathered = true
+    const machine = this.#machines?.all[0]
+    const given = machine ? [...this.#startOf(machine, this.#state).values] : []
+    const usual = machine && valuesOf(machine)
+    for (const { playing } of this.#panels) {
+      for (const [name, value] of given) if (value !== usual!.get(name)) playing?.set?.(name, value)
+      if (this.#runs) playing?.play(1)
+    }
   }
 
   /** One player plays by its own clock, as it would on any page. Several are told each frame. */
@@ -492,10 +522,9 @@ export class View {
     this.#run(false)
   }
 
-  /** All players from the beginning, as nobody can take a state machine of a .riv file back. */
+  /** All players from the beginning. */
   #again() {
-    this.#panels.forEach((it) => it.destroy())
-    this.#panels = []
+    this.#host.change({ inputs: '' })
     this.#runs = true
     this.#build()
   }

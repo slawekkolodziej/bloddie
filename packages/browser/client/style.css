@@ -127,7 +127,7 @@ legend { padding: 0; margin-bottom: 6px; font-weight: 600 }
 .options button { margin-left: auto }
 #view > aside { overflow-y: auto; padding: 16px; background: var(--side); display: flex; flex-direction: column; gap: 18px }
 #view.machined { grid-template-columns: minmax(0, 1fr) 460px 300px }
-.driven .host > canvas, .free .host > :is(canvas, bloddie-player) { pointer-events: auto; touch-action: manipulation }
+.driven .host > :is(canvas, bloddie-player) { pointer-events: auto; touch-action: manipulation }
 .panel .stage > .host { grid-area: 1 / 1 }
 .plain { flex-basis: 100%; color: var(--dim); font-size: 14px }
 .plain button { min-height: 28px; font-size: 14px; margin: 0 2px }
@@ -174,7 +174,7 @@ legend { padding: 0; margin-bottom: 6px; font-weight: 600 }
 .chart .shaft { fill: none; stroke: currentColor }
 .chart .tip { fill: currentColor; stroke: none }
 .chart .hit { fill: none; stroke: transparent; stroke-width: 14px; stroke-dasharray: none }
-.machine > .body > input { margin-bottom: 6px }
+.machine > .body > input { margin-top: 12px }
 .ways { height: 268px; overflow-y: auto; scrollbar-width: thin; position: relative; border: 1px solid var(--line); border-radius: 8px }
 .ways.alone { height: 440px }
 .source { content-visibility: auto; contain-intrinsic-height: auto calc(32px + var(--rows) * 44px); height: calc(32px + var(--rows) * 44px) }
@@ -281,6 +281,8 @@ kbd { font: inherit; color: var(--text) }
   .driven .panels { position: sticky; top: var(--top, 53px); z-index: 1; background: var(--page); padding: 8px 12px }
   #view.driven > main { display: contents }
   .driven .panels .stage, .driven .panels[data-count='2'] .stage { height: min(30vh, 46vw) }
+  .driven .panels:is([data-count='3'], [data-count='4']) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px }
+  .driven .panels:is([data-count='3'], [data-count='4']) .stage { height: 15vh }
   .driven .options label:first-child { display: none }
   .driven .panels .line { height: 1lh; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 }

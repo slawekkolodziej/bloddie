@@ -78,6 +78,8 @@ export interface Place {
   /** More has come to `warnings`. */
   warned?(): void
   run?: Run
+  /** Hears of the state machine of a .riv file. */
+  heard?: Run['told']
 }
 
 let setup: Setup
@@ -162,7 +164,7 @@ function readUrls(player: keyof typeof readers, { told }: Run, signal: AbortSign
 }
 
 /** Both players have the same names and details for these. */
-function follow(on: (type: any, handler: (it: any) => void) => void, { told }: Run) {
+function follow(on: (type: any, handler: (it: any) => void) => void, told: Run['told']) {
   on('stateMachineStart', () => told({ type: 'started' }))
   on('stateMachineStop', () => told({ type: 'stopped' }))
   on('stateMachineTransition', ({ fromState, toState }) => told({ type: 'went', from: fromState, to: toState }))
@@ -174,7 +176,7 @@ function follow(on: (type: any, handler: (it: any) => void) => void, { told }: R
   for (const type of ['Boolean', 'Numeric', 'String']) on(`stateMachine${type}InputValueChange`, ({ inputName, oldValue, newValue }) => told({ type: 'input', name: inputName, old: oldValue, now: newValue }))
 }
 
-async function openBloddie({ host, signal, entry, failed, warned, run }: Place, load: () => Promise<Runtime>, src: string, made?: Made): Promise<Playing> {
+async function openBloddie({ host, signal, entry, failed, warned, run, heard }: Place, load: () => Promise<Runtime>, src: string, made?: Made): Promise<Playing> {
   const runtime = await load()
   signal.throwIfAborted()
   const count = (by: number) => runtimes.set(runtime, (runtimes.get(runtime) ?? 0) + by)
@@ -185,9 +187,10 @@ async function openBloddie({ host, signal, entry, failed, warned, run }: Place, 
     ...(run ? { src: run.copy?.bytes ?? src, stateMachine: run.machine.id, offscreen: 'continue' } : entry.free ? { src, offscreen: 'pause' } : { src, loop: true, bounce: false, direction: 1, speed: 1, stateMachine: null, offscreen: 'pause' }),
   })
   if (run) {
-    follow((type: 'stateMachineStart', handler) => player.on(type, handler), run)
     readUrls('engine', run, signal)
   }
+  const told = run?.told ?? heard
+  if (told) follow((type: 'stateMachineStart', handler) => player.on(type, handler), told)
   let there = false
   let gone = false
   const destroy = () => {
@@ -237,7 +240,7 @@ async function openBloddie({ host, signal, entry, failed, warned, run }: Place, 
       return player.info!.warnings
     },
     ...(made && { made }),
-    ...(run && { set: (name, value) => player.stateMachineSetInput(name, value), fire: (name) => player.stateMachineFireEvent(name) }),
+    ...(told && { set: (name, value) => player.stateMachineSetInput(name, value), fire: (name) => player.stateMachineFireEvent(name) }),
     destroy,
   }
 }
@@ -284,12 +287,13 @@ async function openPage({ host, entry, signal }: Place, made: Made): Promise<Pla
 }
 
 /** What `bloddie/optimize` has made of a .riv file: the tag for a page, with or without a player. */
-async function openRivBuild({ host, entry, signal, failed }: Place, made: Made): Promise<Playing> {
+async function openRivBuild({ host, entry, signal, failed, heard }: Place, made: Made): Promise<Playing> {
   const [html, runtime] = await Promise.all([fetch(made.url, { signal }).then((it) => it.text()), optimized()])
   signal.throwIfAborted()
   host.innerHTML = html
   const it = host.querySelector<BloddiePlayer>('bloddie-player')!
   const css = it.hasAttribute('data-css')
+  if (heard) follow((type: string, handler) => it.addEventListener(type, (event) => handler((event as CustomEvent).detail)), heard)
   if (!css) {
     await new Promise<void>((done, lost) => {
       let there = false
@@ -332,6 +336,7 @@ async function openRivBuild({ host, entry, signal, failed }: Place, made: Made):
       player?.pause()
       if (css) moving().forEach((one) => one.pause())
     },
+    ...(heard && { set: (name, value) => player?.stateMachineSetInput(name, value), fire: (name) => player?.stateMachineFireEvent(name) }),
     frame: () => (css ? entry.first + (((Number(moving()[0]?.currentTime ?? 0) % length) / 1000) * entry.rate) : at),
     async work() {
       const all = css ? undefined : await runtime.stats()
@@ -366,7 +371,7 @@ const rives = Object.fromEntries((['canvas', 'webgl2'] as const).map((renderer) 
 
 /** Plays what the file starts with, as Bloddie does: its state machine, or else its first animation. */
 async function openRive(place: Place, renderer: 'canvas' | 'webgl2'): Promise<Playing> {
-  const { host, entry, signal } = place
+  const { host, entry, signal, heard } = place
   const [{ Rive, Layout, Fit, Alignment }, buffer, { machine, clip }] = await Promise.all([rives[renderer](), fetch(urlOf(entry), { signal }).then((it) => it.arrayBuffer()), detailsOf(entry)])
   signal.throwIfAborted()
   const canvas = canvasIn(host)
@@ -383,6 +388,13 @@ async function openRive(place: Place, renderer: 'canvas' | 'webgl2'): Promise<Pl
     signal.addEventListener('abort', () => lost(signal.reason))
   })
   signal.throwIfAborted()
+  if (entry.free && heard) {
+    const entered = (states: string[]) => states.forEach((state) => heard({ type: 'entered', state: state === 'unknown' ? 'blend' : state }))
+    heard({ type: 'started' })
+    // It goes to the first ones while it loads, and never tells of that.
+    entered(player.animator?.stateMachines?.flatMap((it: any) => it.statesChanged) ?? [])
+    player.on('statechange', ({ data }: { data: string[] }) => entered(data))
+  }
   player.on('advance', () => void frames++)
   const fit = () => player.resizeDrawingSurfaceToCanvas(Math.min(devicePixelRatio, 2))
   fit()
@@ -393,7 +405,33 @@ async function openRive(place: Place, renderer: 'canvas' | 'webgl2'): Promise<Pl
     observer.disconnect()
     player.cleanup()
   }
-  if (entry.free || clip === undefined) return { seek() {}, play: () => player.play(), pause: () => player.pause(), frame: () => entry.first, work, warnings: [], destroy }
+  if (entry.free || clip === undefined) {
+    const inputs: { name: string; value: Value; fire(): void }[] = (entry.free && player.stateMachineInputs(machine)) || []
+    const input = (name: string) => inputs.find((it) => it.name === name)
+    if (heard) {
+      const values = new Map(inputs.map(({ name, value }) => [name, value]))
+      // It does not tell of inputs, which the pointer can change, too.
+      player.on('advance', () => {
+        for (const { name, value } of inputs) {
+          const old = values.get(name)
+          if (old === value || value === undefined) continue
+          values.set(name, value)
+          heard({ type: 'input', name, old: old!, now: value })
+        }
+      })
+    }
+    return {
+      seek() {}, play: () => player.play(), pause: () => player.pause(), frame: () => entry.first, work, warnings: [], destroy,
+      set(name, value) {
+        const it = input(name)
+        if (it) it.value = value
+      },
+      fire(name) {
+        input(name)?.fire()
+        heard?.({ type: 'fired', name })
+      },
+    }
+  }
   const clock = clocked(place, (at) => player.scrub(clip, (entry.first + at) / entry.rate))
   clock.render()
   return {
@@ -560,7 +598,7 @@ async function openDotLottie(place: Place): Promise<Playing> {
 }
 
 function runDotLottie(player: InstanceType<DotLottieModule['DotLottie']>, { entry, signal }: Place, run: Run, warnings: string[]): Playing {
-  follow((type: 'stateMachineStart', handler) => player.addEventListener(type, handler), run)
+  follow((type: 'stateMachineStart', handler) => player.addEventListener(type, handler), run.told)
   readUrls('thorvg', run, signal)
   let frames = 0
   player.addEventListener('render', () => void frames++)

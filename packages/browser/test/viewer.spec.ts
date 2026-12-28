@@ -8,8 +8,8 @@ const KINDS = {
   folder: 'real/illustration-app/Nexters-mytine-android-data02/data.json',
   tgs: 'android/Tests/winners.tgs',
 }
-/** One that plays by frames, one with a state machine, and one that Bloddie refuses. */
-const RIVE = { frames: 'rive/Amiventra-Apps-juice.riv', machine: 'rive/Amiventra-Apps-click_event.riv', scripts: 'rive/Amiventra-Apps-animascript.riv' }
+/** One that plays by frames, one with a state machine, one whose machine has inputs, and one that Bloddie refuses. */
+const RIVE = { frames: 'rive/Amiventra-Apps-juice.riv', machine: 'rive/Amiventra-Apps-click_event.riv', inputs: 'rive/aalishan808-flutter_teddy_bear_animation_login-animated_login_character_.riv', scripts: 'rive/Amiventra-Apps-animascript.riv' }
 /** Firefox has no WebGL2 without a screen. */
 const rivePlayers = (browser: string) => ['engine', 'build', 'rive-canvas', ...(browser === 'firefox' ? [] : ['rive-webgl2'])]
 const PLAYERS = ['engine', 'build', 'css', 'raster', 'canvas', 'lottie-svg', 'lottie-canvas', 'thorvg', 'skottie']
@@ -135,7 +135,7 @@ test('a state machine of a Rive file goes by itself in every player', async ({ p
   await expect.poll(() => page.locator('.panel .busy').count(), { timeout: 60_000 }).toBe(0)
   expect(await page.locator('.problem').allTextContents()).toEqual([])
   await expect(page.locator('.panel')).toHaveCount(players.length)
-  await expect(page.getByRole('slider')).toBeDisabled()
+  await expect(page.getByRole('slider')).toBeHidden()
   await expect(page.getByText('A state machine plays this file')).toBeVisible()
   await expect(last).toHaveText(/fps/)
   await page.getByRole('button', { name: 'Pause' }).click()
@@ -147,6 +147,42 @@ test('a state machine of a Rive file goes by itself in every player', async ({ p
   await expect(page).toHaveTitle('pressed')
   await page.keyboard.press('r')
   await expect(last).toHaveText(/fps/)
+})
+
+test('shows the state machine of a Rive file, and sets its inputs in every player', async ({ page, browserName }) => {
+  const players = rivePlayers(browserName)
+  await page.goto(`/?file=${RIVE.inputs}&players=${players.join()}`)
+  await expect.poll(() => page.locator('.panel .busy').count(), { timeout: 60_000 }).toBe(0)
+  const now = page.locator('.now dd')
+  const all = (state: string) => expect(now).toHaveText(players.map(() => state), { timeout: 15_000 })
+  await all('idle')
+  await expect(page.getByRole('slider')).toBeHidden()
+  const hands = page.locator('.inputs label', { hasText: 'isHandsUp' }).getByRole('switch')
+  await hands.check()
+  await all('picking')
+  await expect(page).toHaveURL(/inputs=isHandsUp:true/)
+  await expect(page.locator('.log')).toContainText('isHandsUp: false → true')
+  // Nothing can jump there.
+  await page.getByRole('button', { name: '→ fail' }).click()
+  await expect(page.locator('.message')).toContainText('This one starts in “idle”, and it is in “picking” now')
+  await hands.uncheck()
+  await all('idle')
+  // It takes nothing while it still blends.
+  await expect(async () => {
+    await page.getByRole('button', { name: '→ fail' }).click()
+    await expect(page.locator('.message')).toHaveText('Fired “trigFail”: “idle” → “fail”.', { timeout: 1000 })
+  }).toPass()
+  await page.getByLabel('Layer', { exact: true }).selectOption('Type')
+  await all('look_idle')
+  await expect(page.locator('.log')).not.toContainText('Different')
+})
+
+test('a link to a Rive file has its inputs', async ({ page }) => {
+  await page.goto(`/?file=${RIVE.inputs}&players=rive-canvas&inputs=isHandsUp:true`)
+  await expect(page.locator('.now dd')).toHaveText('picking', { timeout: 30_000 })
+  await expect(page.locator('.inputs label', { hasText: 'isHandsUp' }).getByRole('switch')).toBeChecked()
+  await page.getByRole('button', { name: 'Restart' }).click()
+  await expect(page.locator('.now dd')).toHaveText('idle')
 })
 
 test('says why Bloddie does not play a Rive file, and Rive does', async ({ page }) => {
@@ -223,7 +259,7 @@ test('filters, and all of it is in the URL', async ({ page }) => {
 })
 
 test('works with the keyboard', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?format=lottie')
   await ready(page)
   const at = () => page.evaluate(() => Number(document.activeElement?.closest('li')?.dataset.index))
   await cells(page).first().locator('a').focus()
@@ -240,7 +276,7 @@ test('works with the keyboard', async ({ page }) => {
   await page.keyboard.press('ArrowRight')
   await expect(name).not.toHaveText(first!)
   await page.keyboard.press(' ')
-  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
   const frame = Number(await page.getByRole('slider').inputValue())
   await page.keyboard.press('.')
   expect(Number(await page.getByRole('slider').inputValue())).toBeGreaterThanOrEqual(frame)

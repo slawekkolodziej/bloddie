@@ -1,7 +1,7 @@
 /** What one sees and does of a state machine next to the animation. All of it keeps its place and its size while the machine runs, however often that is. */
 import { Chart } from './chart.ts'
 import { choices, el } from './dom.ts'
-import { causes, planOf, quoted, reactions, shown, valuesOf, wayIn, type Machine, type Machines, type Value, type Values, type Way } from './machine.ts'
+import { causes, goneTo, planOf, quoted, reactions, shown, valuesOf, wayIn, type Machine, type Machines, type Place, type Value, type Values, type Way } from './machine.ts'
 import type { MachineEvent } from './players.ts'
 
 /** With more states than this, a picture would say nothing. */
@@ -12,6 +12,7 @@ const MOST_BUTTONS = 60
 /** How long two players may be in different states before it is a difference. */
 const PATIENCE = 800
 const HINT = 'Choose a state to jump to it, or an arrow or a transition to make it happen.'
+const LAYER_HINT = 'Choose an arrow or a transition to make it happen.'
 
 export interface Start {
   state: string
@@ -30,13 +31,31 @@ export interface Session {
 }
 
 /** What is known of the machine in one player. */
-interface Seen {
+class Seen {
   name: string
-  state: string | undefined
-  /** The state that it blends into. */
-  next: string | undefined
-  values: Map<string, Value>
-  runs: boolean
+  /** Layers go their own ways. A machine of a .lottie file is as one. */
+  places = new Map<Machine, Place>()
+  values = new Map<string, Value>()
+  runs = false
+  #shown: () => Machine
+
+  constructor(name: string, shown: () => Machine) {
+    this.name = name
+    this.#shown = shown
+  }
+
+  get state() {
+    return this.places.get(this.#shown())?.state
+  }
+
+  get next() {
+    return this.places.get(this.#shown())?.next
+  }
+
+  /** All its states, as players call them. */
+  get everywhere() {
+    return [...this.places].map(([{ states }, { state }]) => states.find(({ name }) => name === state)?.says ?? state)
+  }
 }
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
@@ -58,6 +77,9 @@ export class Inspector {
     this.#width = now
     requestAnimationFrame(() => this.#draw())
   })
+  /** All that run at the same time. */
+  #layers: Machine[] = []
+  #label = el('span', { textContent: 'State machine' })
   #switch = el('input', { type: 'checkbox', aria: { role: 'switch' } })
   #which = el('select', { aria: { label: 'Which state machine' } })
   #name = el('span', { className: 'id' })
@@ -85,10 +107,14 @@ export class Inspector {
   constructor(session: Session) {
     this.#session = session
     const heading = (text: string) => el('h2', { textContent: text })
-    this.#body.append(this.#states, this.#message, this.#picture, heading('Transitions'), this.#find, this.#list, heading('Inputs'), this.#inputs, heading('What has happened'), this.#log, heading('What it reacts to'), this.#reacts)
-    this.root.append(el('div', { className: 'top' }, el('label', {}, this.#switch, el('span', { textContent: 'State machine' })), this.#name, this.#which, this.#again), this.#note, this.#body)
+    this.#body.append(this.#states, this.#message, this.#picture, this.#find, heading('Inputs'), this.#inputs, heading('Transitions'), this.#list, heading('What has happened'), this.#log, heading('What it reacts to'), this.#reacts)
+    this.root.append(el('div', { className: 'top' }, el('label', {}, this.#switch, this.#label), this.#name, this.#which, this.#again), this.#note, this.#body)
     this.#switch.onchange = () => session.use(this.#switch.checked ? (this.#machines!.all.find(({ id }) => id === this.#which.value) ?? this.#machines!.all[0]) : undefined)
-    this.#which.onchange = () => session.use(this.#machines!.all.find(({ id }) => id === this.#which.value))
+    this.#which.onchange = () => {
+      const machine = this.#machines!.all[this.#which.selectedIndex]
+      if (this.#machines!.layered === undefined) session.use(machine)
+      else if (machine) this.#look(machine)
+    }
     this.#again.onclick = () => this.restart()
     this.#find.oninput = () => this.#filter()
   }
@@ -101,13 +127,16 @@ export class Inspector {
     clearTimeout(this.#timers.difference)
     clearTimeout(this.#timers.link)
     if (!machines) return
-    const { all, old, problems } = machines
+    const { all, old, problems, layered } = machines
+    const isLayered = layered !== undefined
+    this.#switch.hidden = isLayered
+    this.#which.ariaLabel = isLayered ? 'Layer' : 'Which state machine'
     this.#switch.checked = !!machine
     this.#switch.disabled = !all.length
     this.#which.hidden = all.length < 2
-    this.#name.hidden = all.length !== 1
-    this.#name.textContent = all[0]?.id ?? ''
-    choices(this.#which, all.map(({ id }) => [id, id]), machine?.id ?? machines.starts ?? all[0]?.id ?? '')
+    this.#name.hidden = !isLayered && all.length !== 1
+    this.#name.textContent = layered ?? all[0]?.id ?? ''
+    choices(this.#which, all.map(({ id }, i) => (isLayered ? [`${i}`, id] : [id, id])), isLayered ? `${all.indexOf(machine!)}` : (machine?.id ?? machines.starts ?? all[0]?.id ?? ''))
     this.#again.hidden = this.#body.hidden = !machine
     this.#note.hidden = !!machine
     this.#note.textContent = [
@@ -115,44 +144,67 @@ export class Inspector {
       all.length ? 'It decides what plays, and the pointer, inputs and time change that. Turn it on to see and use it.'
         : old.length ? `The state machine ${old.map(quoted).join(', ')} is of dotLottie version 1. Bloddie does not support those, and dotlottie-web has dropped them, too. So the file plays as any other.` : '',
     ].join(' ')
-    const same = machine === this.#machine && players.length === this.#players.length
+    const same = !!machine && (isLayered ? all === this.#layers : machine === this.#machine) && players.length === this.#players.length
+    // Whoever has chosen another layer stays there.
+    if (same && isLayered) machine = this.#machine!
     this.#machine = machine
     this.#resized.disconnect()
     if (!machine) return
     this.#resized.observe(this.#picture)
-    this.#global = machine.states.find((it) => it.global)?.name
-    this.#players = players.map((name) => ({ name, state: undefined, next: undefined, values: valuesOf(machine), runs: false }))
+    this.#layers = isLayered ? all : [machine]
+    this.#players = players.map((name) => new Seen(name, () => this.#machine!))
+    this.#forget()
     if (same) return
-    this.#said = HINT
+    this.#which.selectedIndex = all.indexOf(machine)
+    this.#said = isLayered ? LAYER_HINT : HINT
     this.#say()
     this.#log.replaceChildren()
     this.#waiting = []
     this.#find.value = ''
+    this.#states.replaceChildren(...this.#players.flatMap(({ name }) => [el('dt', { textContent: players.length > 1 ? name : 'In' }), el('dd', { textContent: '…' })]))
+    const reacts = reactions(machine)
+    this.#reacts.replaceChildren(...(reacts.length ? reacts : ['Nothing in the picture: only to its inputs and to time.']).map((text) => el('li', { textContent: text })))
+    this.#look(machine)
+    this.#fillInputs()
+  }
+
+  /** Shows this machine or layer. */
+  #look(machine: Machine) {
+    this.#machine = machine
+    this.#global = machine.states.find((it) => it.global)?.name
     const drawn = machine.states.length <= MOST_DRAWN
     this.#picture.hidden = !drawn
     this.#find.hidden = drawn && machine.inputs.length <= MOST_BUTTONS
     this.#list.classList.toggle('alone', !drawn)
-    this.#states.replaceChildren(...this.#players.flatMap(({ name }) => [el('dt', { textContent: players.length > 1 ? name : 'In' }), el('dd', { textContent: '…' })]))
-    const reacts = reactions(machine)
-    this.#reacts.replaceChildren(...(reacts.length ? reacts : ['Nothing in the picture: only to its inputs and to time.']).map((text) => el('li', { textContent: text })))
     this.#fillWays()
-    this.#fillInputs()
     this.#draw()
+    this.#players.forEach((_, i) => this.#place(i))
+  }
+
+  #forget(from?: Start) {
+    for (const it of this.#players) {
+      it.runs = false
+      it.values = new Map(from?.values ?? valuesOf(this.#machine!))
+      it.places = new Map(this.#layers.map((layer) => [layer, { state: undefined, next: undefined }]))
+    }
   }
 
   /** It starts from here, in all players. */
   began(from: Start | undefined) {
+    if (!this.#machine) return
     this.#turn++
     this.#began = performance.now()
     this.#differs = false
-    for (const it of this.#players) Object.assign(it, { state: undefined, next: undefined, runs: false, values: new Map(from?.values ?? valuesOf(this.#machine!)) })
+    this.#forget(from)
     for (const [name, value] of this.#players[0]!.values) this.#controls.get(name)?.(value)
   }
 
   told(player: number, event: MachineEvent) {
     const it = this.#players[player]
-    if (!it) return
+    if (!it || !this.#machine) return
     const first = !player
+    const many = this.#layers.length > 1
+    const whole = (at: Machine | undefined) => (many && at ? ` (${at.id})` : '')
     switch (event.type) {
       case 'started':
         it.runs = true
@@ -162,25 +214,35 @@ export class Inspector {
         it.runs = false
         this.#write(player, 'stopped', 'off')
         break
-      case 'went':
-        it.next = event.to
+      case 'went': {
+        const [layer = undefined, to = event.to] = this.#machine.layer ? (goneTo(this.#layers, it.places, event.to, event.from || undefined) ?? []) : [this.#machine]
+        const place = layer && it.places.get(layer)!
+        const from = place?.next ?? place?.state ?? layer?.initial
+        if (place) place.next = to
         // Not every player tells of the way into the first state.
         if (!event.from) return
-        this.#write(player, `${event.from} → ${event.to}`, 'went')
-        if (first) {
-          this.#went.push(event.to)
-          this.#chart?.flash(event.from, event.to, this.#global)
+        this.#write(player, `${event.from} → ${event.to}${whole(layer)}`, 'went')
+        if (first && layer && layer === this.#machine) {
+          this.#went.push(to)
+          this.#chart?.flash(layer.layer ? from! : event.from, to, this.#global)
         }
         break
+      }
       case 'left':
         if (!event.state) return
         this.#write(player, `left ${event.state}`)
         break
-      case 'entered':
-        it.state = event.state
-        it.next = undefined
-        this.#write(player, `entered ${event.state}`)
+      case 'entered': {
+        // Every layer is there at first.
+        if (this.#machine.layer && event.state === this.#machine.initial) return
+        const [layer = undefined, state = event.state] = this.#machine.layer ? (goneTo(this.#layers, it.places, event.state) ?? []) : [this.#machine]
+        const place = layer && it.places.get(layer)!
+        // Rive says nothing else.
+        if (first && layer?.layer && layer === this.#machine && place!.next === undefined) this.#went.push(state)
+        if (place) [place.state, place.next] = [state, undefined]
+        this.#write(player, `entered ${event.state}${whole(layer)}`)
         break
+      }
       case 'input':
         it.values.set(event.name, event.now)
         this.#write(player, `${event.name}: ${shown(event.old)} → ${shown(event.now)}`, 'input')
@@ -228,6 +290,7 @@ export class Inspector {
     const seen = this.#players[0]!
     const { from, to, global } = way
     let jumped = ''
+    if (!global && seen.state !== from && this.#machine!.layer) return this.#tell(`This one starts in ${quoted(from)}, and it is in ${quoted(seen.state ?? '…')} now. Nothing can jump to a state in a .riv file, so take a transition that leads there first.`)
     if (!global && seen.state !== from) {
       this.jump(from)
       const turn = this.#turn
@@ -242,17 +305,17 @@ export class Inspector {
     this.#went = []
     const turn = this.#turn
     for (const [name, value] of sets) this.#session.set(name, value)
-    if (fires) this.#session.fire(fires)
-    const did = [...sets.map(([name, value]) => `${name} = ${shown(value)}`), ...(fires ? [`fired ${quoted(fires)}`] : [])].join(', ')
+    for (const it of fires) this.#session.fire(it)
+    const did = [...sets.map(([name, value]) => `${name} = ${shown(value)}`), ...fires.map((it) => `fired ${quoted(it)}`)].join(', ')
     const why = causes(this.#machine!, way)
     this.#tell(`${jumped}${did ? `${did[0]!.toUpperCase()}${did.slice(1)}.` : 'All its guards hold already.'}`)
     await wait(500)
     if (turn !== this.#turn) return
     const start = `${jumped}${did ? `${did[0]!.toUpperCase()}${did.slice(1)}: ` : ''}`
-    if (this.#went.includes(to)) return this.#tell(`${start}${quoted(from)} → ${quoted(to)}.${fires && why ? ` Of its own it comes ${why}.` : ''}`)
+    if (this.#went.includes(to)) return this.#tell(`${start}${quoted(from)} → ${quoted(to)}.${fires.length && why ? ` Of its own it comes ${why}.` : ''}`)
     if (this.#went.length) return this.#tell(`${start}it went to ${quoted(this.#went[0]!)} instead, by a transition that comes before this one.`)
     if (waits) return this.#tell(`${start}now it waits until ${waits}.`)
-    this.#tell(`${start}${seen.state === to ? `it is in ${quoted(to)} already.` : seen.next ? `it is still blending into ${quoted(seen.next)}, and takes nothing else until then.` : 'it has not moved. Something else decides here.'}`)
+    this.#tell(`${start}${seen.state === to ? `it is in ${quoted(to)} already.` : seen.next ? `it is still blending into ${quoted(seen.next)}, and takes nothing else until then.` : this.#machine!.layer ? 'it has not moved. It takes nothing while it still blends from the last transition, so try again.' : 'it has not moved. Something else decides here.'}`)
   }
 
   #tell(text: string) {
@@ -275,7 +338,7 @@ export class Inspector {
     const width = Math.floor(this.#picture.clientWidth)
     if (!machine || this.#picture.hidden || !width) return
     this.#chart = new Chart(machine, width, {
-      state: (name) => this.jump(name),
+      ...(!machine.layer && { state: (name) => this.jump(name) }),
       ways: (ways) => void this.#take(ways.find((it) => typeof planOf(it, machine, this.#players[0]!.values) !== 'string') ?? ways[0]!),
       about: (ways) => this.#say(ways?.map((it) => this.#about(it)).join('; or ')),
     })
@@ -284,7 +347,7 @@ export class Inspector {
   }
 
   #fillWays() {
-    const { states, ways } = this.#machine!
+    const { states, ways, layer } = this.#machine!
     const drawn = states.length <= MOST_DRAWN
     this.#groups.clear()
     const sorted = [...states.filter((it) => it.global), ...states.filter((it) => !it.global)]
@@ -292,6 +355,7 @@ export class Inspector {
       const own = ways.filter(({ from }) => from === name)
       if (drawn && !own.length) continue
       const head = global ? el('h3', { textContent: 'From any state' })
+        : layer ? el('h3', { textContent: `From ${name}` })
         : el('h3', {}, 'From ', el('button', { type: 'button', textContent: name, title: `Jump to ${name}`, aria: { label: `Jump to ${name}` }, onclick: () => this.jump(name) }))
       const rows = own.map((way) => ({
         root: el('button', { type: 'button', className: 'way', title: this.#about(way), onclick: () => void this.#take(way) },
@@ -399,10 +463,11 @@ export class Inspector {
     if (!a || !b) return
     this.#timers.difference = window.setTimeout(() => {
       if (a.state === undefined || b.state === undefined) return
+      const [here, there] = [a, b].map((it) => it.everywhere.join(' and '))
       const inputs = [...a.values].filter(([name, value]) => b.values.get(name) !== value).map(([name, value]) => `${name} is ${shown(value)} and ${shown(b.values.get(name))}`)
-      const differs = a.state !== b.state || !!inputs.length
+      const differs = here !== there || !!inputs.length
       this.#states.classList.toggle('differs', differs)
-      if (differs && !this.#differs) this.#write(undefined, `Different: ${[...(a.state === b.state ? [] : [`${a.name} is in ${a.state}, ${b.name} in ${b.state}`]), ...inputs].join('; ')}`, 'error')
+      if (differs && !this.#differs) this.#write(undefined, `Different: ${[...(here === there ? [] : [`${a.name} is in ${here}, ${b.name} in ${there}`]), ...inputs].join('; ')}`, 'error')
       this.#differs = differs
     }, PATIENCE)
   }

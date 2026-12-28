@@ -1,5 +1,5 @@
 /** The list of files, and what the server says about them. */
-import { nameOf, type FileInfo, type Listing, type Made, type Mark, type Setup, type Way } from '../server/files.ts'
+import { nameOf, type FileInfo, type Layers, type Listing, type Made, type Mark, type Setup, type Way } from '../server/files.ts'
 
 export type { FileInfo, Made, Mark, Setup, Verdict, Way } from '../server/files.ts'
 export { VERDICTS } from '../server/files.ts'
@@ -45,6 +45,8 @@ const at = (what: string, { path, exam }: Pick<Entry, 'path' | 'exam'>) => `${ex
 export const urlOf = (entry: Entry) => at('files', entry)
 export const flatOf = (entry: Entry, signal: AbortSignal) => fetch(at('flat', entry), { signal }).then(async (response) => (response.ok ? response.text() : Promise.reject(new Error((await response.json()).error))))
 export const detailsOf = (entry: Entry) => get<FileInfo>(at('api/file', entry))
+/** The state machine of a .riv file. */
+export const layersOf = (entry: Entry) => get<Layers | null>(at('api/layers', entry))
 export const builtOf = (entry: Entry, way: Way, signal: AbortSignal) => get<Made>(at(`build/${way}`, entry), { signal })
 export const setupOf = () => get<Setup>('/api/setup')
 export const marksOf = (exam: boolean) => get<Record<string, Mark>>(`${exam ? '/exam' : ''}/api/marks`)

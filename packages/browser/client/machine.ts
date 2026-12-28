@@ -10,7 +10,8 @@ export interface Input {
   /** What it starts with. An event has none. */
   value: Value | undefined
 }
-interface Guard {
+export interface Guard {
+  /** That of an input, or in .riv files `Wait` for a time in `to`, or `Data` of the page. */
   type: string
   input: string
   how: string
@@ -28,6 +29,8 @@ export interface Way {
 }
 export interface MachineState {
   name: string
+  /** What players call it, if that is not its name: in a .riv file several can be called the same. */
+  says?: string
   global: boolean
   final: boolean
   animation: string
@@ -47,8 +50,12 @@ export interface Machine {
   interactions: Interaction[]
   /** The file as it is, for copies of it. */
   raw: any
+  /** One of those in a .riv file. They share their inputs, and nobody can begin in another state. */
+  layer?: boolean
 }
 export interface Machines {
+  /** Of a .riv file: `all` are the layers of the machine with this name, and all of them run. */
+  layered?: string
   /** Those of version 1, which nobody plays any more. */
   old: string[]
   all: Machine[]
@@ -124,6 +131,8 @@ const SIGNS: Record<string, string> = { Equal: '=', NotEqual: '≠', GreaterThan
 const TIME = '@elapsedTime'
 
 function guardIn({ type, input, how, to }: Guard): string {
+  if (type === 'Wait') return `${to}`
+  if (type === 'Data') return 'the data of the page says so'
   if (type === 'Event') return `${quoted(input)} is fired`
   if (input === TIME && how.startsWith('Greater')) return `${typeof to === 'number' ? to : shown(to)} s have passed`
   if (type === 'Boolean' && typeof to === 'boolean') return `${input} = ${how === 'NotEqual' ? !to : to}`
@@ -172,11 +181,48 @@ export function causes({ interactions }: Machine, { from, global, guards }: Way)
   return first ? `by ${first}${rest.length === 1 ? ` or ${rest[0]}` : rest.length ? ` or ${rest.length} others` : ''}` : ''
 }
 
+// Finding where it is.
+
+export interface Place {
+  state: string | undefined
+  /** The state that it blends into. */
+  next: string | undefined
+}
+
+/**
+ * The layer that has gone somewhere, and its state there. Players only say what the state is called, and several layers can have one of that
+ * name. So it is the one that gets there with the fewest transitions, which can be several at once.
+ */
+export function goneTo(layers: readonly Machine[], places: ReadonlyMap<Machine, Place>, says: string, from?: string): [layer: Machine, state: string] | undefined {
+  let best: [Machine, string] | undefined
+  let fewest = Infinity
+  for (const layer of layers) {
+    const said = new Map(layer.states.map((it) => [it.name, it.says ?? it.name]))
+    const { state, next } = places.get(layer)!
+    if (next !== undefined && from === undefined && said.get(next) === says) return [layer, next]
+    const now = next ?? state ?? layer.initial
+    if (from !== undefined && said.get(now) !== from) continue
+    const seen = new Map([[now, 0]])
+    const queue = [now]
+    for (const name of queue) {
+      for (const { from, to, global } of layer.ways) {
+        if (!global && from !== name) continue
+        const many = seen.get(name)! + 1
+        if (said.get(to) === says && many < fewest) [best, fewest] = [[layer, to], many]
+        if (seen.has(to)) continue
+        seen.set(to, many)
+        queue.push(to)
+      }
+    }
+  }
+  return best
+}
+
 // Making it happen.
 
 export interface Plan {
   sets: [name: string, value: Value][]
-  fires: string | undefined
+  fires: string[]
   /** What nobody can do for it. */
   waits: string | undefined
 }
@@ -186,19 +232,21 @@ const compares: Record<string, (a: any, b: any) => boolean> = {
 }
 
 /** What it takes for all guards to hold, or why they cannot. */
-export function planOf({ guards }: Way, { inputs }: Machine, values: Values): Plan | string {
-  const plan: Plan = { sets: [], fires: undefined, waits: undefined }
+export function planOf({ guards }: Way, { inputs, layer }: Machine, values: Values): Plan | string {
+  const plan: Plan = { sets: [], fires: [], waits: undefined }
   const now = new Map(values)
   const other = (to: unknown) => (typeof to === 'string' && to[0] === '$' ? now.get(to.slice(1)) : to)
   const holds = ({ input, how, to }: Guard, value: Value | undefined) => compares[how]?.(value, other(to)) ?? false
   for (const { type, input } of guards) {
-    if (input === TIME) continue
+    if (input === TIME || type === 'Wait') continue
+    if (type === 'Data') return 'It asks for the data of the page, which cannot be set here.'
     if (!inputs.some((it) => it.name === input && it.type === type)) return `It asks for the ${type.toLowerCase()} input ${quoted(input)}, which the machine does not have.`
     if (type !== 'Event') continue
-    if (plan.fires && plan.fires !== input) return `It needs ${quoted(plan.fires)} and ${quoted(input)} at the same moment, and there is only ever one event.`
-    plan.fires = input
+    if (plan.fires.includes(input)) continue
+    if (plan.fires.length && !layer) return `It needs ${quoted(plan.fires[0]!)} and ${quoted(input)} at the same moment, and there is only ever one event.`
+    plan.fires.push(input)
   }
-  for (const name of new Set(guards.filter(({ type, input }) => type !== 'Event' && input !== TIME).map(({ input }) => input))) {
+  for (const name of new Set(guards.filter(({ type, input }) => !['Event', 'Wait'].includes(type) && input !== TIME).map(({ input }) => input))) {
     const own = guards.filter(({ type, input }) => type !== 'Event' && input === name)
     const fits = (value: Value | undefined) => own.every((it) => holds(it, value))
     const value = now.get(name)
@@ -211,7 +259,7 @@ export function planOf({ guards }: Way, { inputs }: Machine, values: Values): Pl
     now.set(name, found)
     plan.sets.push([name, found])
   }
-  const time = guards.find(({ input }) => input === TIME)
+  const time = guards.find(({ type, input }) => input === TIME || type === 'Wait')
   if (time) plan.waits = guardIn(time)
   return plan
 }

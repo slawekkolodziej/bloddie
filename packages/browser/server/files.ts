@@ -1,3 +1,5 @@
+import type { Machine } from '../client/machine.ts'
+
 /** One animation in the index, which `scripts/index.ts` writes and the server reads. */
 export interface FileInfo {
   /** Below the corpus. */
@@ -89,6 +91,12 @@ export type Npm = (typeof NPM)[number]
 /** How the build is asked to make a file: `auto` is what it chooses by itself. */
 export const WAYS = ['auto', 'css', 'raster', 'canvas'] as const
 export type Way = (typeof WAYS)[number]
+
+/** The state machine of a .riv file. */
+export interface Layers {
+  name: string
+  layers: Machine[]
+}
 
 /** What the build has made of a file. */
 export interface Made {

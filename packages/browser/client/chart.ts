@@ -39,8 +39,8 @@ function shorten(text: string, width: number): string {
 }
 
 export interface Does {
-  /** Somebody has chosen a state. */
-  state(name: string): void
+  /** Somebody has chosen a state. Without this, nobody can. */
+  state?: (name: string) => void
   /** Somebody has chosen an arrow. */
   ways(ways: Way[]): void
   /** Somebody points at an arrow, or no longer does. */
@@ -78,14 +78,15 @@ export class Chart {
         ...(state.final ? [svg('rect', { x: 3, y: 3, width: wide - 6, height: HEIGHT - 6, rx: 5, class: 'final' })] : []),
         ...(name === machine.initial ? [svg('circle', { cx: 0, cy: HEIGHT / 2, r: 4, class: 'first' })] : []),
         svg('text', { x: wide / 2, y: HEIGHT / 2 + 4.5, 'text-anchor': 'middle' }, shorten(state.global ? 'any state' : name, wide - 16)))
-      if (!state.global) {
+      const choose = does.state
+      if (!state.global && choose) {
         for (const [attribute, value] of Object.entries({ role: 'button', tabindex: 0, 'aria-label': `Jump to ${name}` })) it.setAttribute(attribute, `${value}`)
-        it.onclick = () => does.state(name)
+        it.onclick = () => choose(name)
         it.onkeydown = (event) => {
           if (event.key !== 'Enter' && event.key !== ' ') return
           event.preventDefault()
           event.stopPropagation()
-          does.state(name)
+          choose(name)
         }
       }
       this.#boxes.set(name, it)
