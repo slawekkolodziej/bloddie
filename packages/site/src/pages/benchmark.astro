@@ -1,0 +1,65 @@
+---
+import logo from '../../../../docs/logo/logo-moves.svg?url'
+import Page from '../components/Page.astro'
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '')
+---
+<Page title="Bloddie benchmark: Lottie and Rive players on your device" description="Runs Lottie and Rive players one after the other on your device, and shows how many animations each keeps smooth.">
+  <main id="main" class="race">
+    <nav aria-label="Pages"><a class="home" href={`${base}/`}><img src={logo} width={670} height={236} alt="bloddie" /></a><a href={`${base}/`}>back to the front</a></nav>
+    <h1>benchmark</h1>
+    <p>Your device plays the same animations in each player, and more of them each time, until they are not smooth any more. Nothing is loaded before you press start.</p>
+    <div class="groups" role="group" aria-label="What to compare">
+      <button type="button" data-format="lottie" aria-pressed="true"><b>Lottie</b>6 ways to play, about 2 minutes</button>
+      <button type="button" data-format="rive" aria-pressed="false"><b>Rive</b>3 ways to play, about 1 minute</button>
+    </div>
+    <div class="actions"><button type="button" class="push" id="go">start</button><button type="button" class="push quiet" id="copy" hidden>copy the results</button></div>
+    <p id="now" role="status">Keep this page open and don't scroll while it runs.</p>
+    <div class="stage" id="stage"></div>
+    <div id="results"></div>
+
+    <h2>see it yourself</h2>
+    <p>Two players side by side, each with its own page in a frame. Then make the page work for two seconds, as a shop does when it opens its cart.</p>
+    <div class="duel">
+      <figure><div class="stage" id="ours"></div><figcaption><b>Bloddie</b> <span></span></figcaption></figure>
+      <figure><div class="stage" id="theirs"></div><figcaption><select id="rival" aria-label="Other player"></select> <span></span></figcaption></figure>
+    </div>
+    <label class="many">animations in each: <b id="count">9</b><input type="range" id="many" min="1" max="20" step="1" value="3" /></label>
+    <div class="actions"><button type="button" class="push" id="duel">play both</button><button type="button" class="push quiet" id="block" disabled>keep the page busy for 2 seconds</button></div>
+
+    <h2>how it measures</h2>
+    <ul class="fine">
+      <li>The files are examples from the public repositories of LottieFiles and Rive. None is ours.</li>
+      <li>Players are the latest from npm, with the settings of their documentation. All draw at most 2 pixels for one CSS pixel. Bloddie may not reduce its resolution here.</li>
+      <li>They take turns, so a warm device slows down all of them. Each turn is a new page.</li>
+      <li>Smooth means at least 54 frames a second in every animation. If there are fewer, the player gets a second try.</li>
+      <li>Page time is what one page can't use for something else: scripts, styles, layout and painting.</li>
+      <li>Bloddie and dotlottie-web can draw in a worker. That doesn't take page time, but it does take power, and a web page can't measure that.</li>
+    </ul>
+  </main>
+  <script src="../scripts/benchmark.ts"></script>
+</Page>
+<style is:global>
+  .race { max-width: 760px; margin: auto; padding: 0 20px 80px }
+  .race .home img { height: 44px; width: auto; display: block }
+  .race nav { justify-content: space-between; align-items: center }
+  .race h1 { font-size: 34px; line-height: 44px; font-weight: 600; color: var(--red); margin: 12px 0 }
+  .race h2 { margin: 72px 0 12px }
+  .race h3 { font-size: 15px; font-weight: 600; margin: 40px 0 0 }
+  .race h3 + p { margin-bottom: 10px }
+  .race .stage { background: var(--box); aspect-ratio: 1; position: relative; overflow: hidden }
+  .race .stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0 }
+  .race #stage { width: min(100%, 100svh - 20px, 480px); margin-top: 16px }
+  .race #now { min-height: 50px; color: var(--grey); font-variant-numeric: tabular-nums }
+  .race .actions { margin: 18px 0 14px }
+  .duel { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 18px }
+  .duel figure { margin: 0; min-width: 0 }
+  .duel figcaption { padding-top: 8px; font-variant-numeric: tabular-nums }
+  .duel figcaption span { display: block; color: var(--red) }
+  .duel select { font: inherit; color: var(--bone); background: var(--box); border: 0; max-width: 100%; height: 21px }
+  .many { display: block; margin-top: 16px }
+  .many input { display: block; width: 100%; accent-color: var(--red); margin-top: 8px }
+  .race ul { padding-left: 18px }
+  .race li { margin-bottom: 6px }
+  .race .bars td b { width: 92px; white-space: nowrap }
+</style>

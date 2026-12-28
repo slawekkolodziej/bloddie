@@ -9,11 +9,15 @@
     "dev": "astro dev",
     "types": "tsrs --noEmit",
     "test": "playwright test",
+    "bench-files": "node scripts/bench-files.ts",
     "lighthouse": "node scripts/lighthouse.ts"
   },
   "devDependencies": {
     "@fontsource/spline-sans-mono": "^5.3.1",
+    "@lottiefiles/dotlottie-web": "0.85.0",
     "@playwright/test": "1.61.1",
+    "@rive-app/canvas": "2.61.0",
+    "@rive-app/webgl2": "2.61.0",
     "@types/node": "^24.19.5",
     "astro": "7.5.3",
     "bloddie": "workspace:*",
