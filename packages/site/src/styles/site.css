@@ -226,7 +226,7 @@ footer a { cursor: pointer }
 }
 @media (max-width: 860px) {
   .hero, section, .run figcaption { padding-left: 20px; padding-right: 20px }
-  nav { gap: 22px; padding: 14px 0 }
+  nav { gap: clamp(10px, 5vw, 22px); padding: 14px 0 }
   .mark { --wide: calc(100% + 28px); margin: calc(-10px - 80 / 700 * var(--wide)) -14px 0 }
   .lead { margin-top: 18px; font-size: 15px }
   .wide { display: none }
