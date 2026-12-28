@@ -10,7 +10,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
     <h1>benchmark</h1>
     <p>Your device plays the same animations in each player, and more of them each time, until they are not smooth any more. Nothing is loaded before you press start.</p>
     <div class="groups" role="group" aria-label="What to compare">
-      <button type="button" data-format="lottie" aria-pressed="true"><b>Lottie</b>6 ways to play, about 2 minutes</button>
+      <button type="button" data-format="lottie" aria-pressed="true"><b>Lottie</b>8 ways to play, about 4 minutes</button>
       <button type="button" data-format="rive" aria-pressed="false"><b>Rive</b>3 ways to play, about 1 minute</button>
     </div>
     <div class="actions"><button type="button" class="push" id="go">start</button><button type="button" class="push quiet" id="copy" hidden>copy the results</button></div>
@@ -32,7 +32,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
       <li>The files are examples from the public repositories of LottieFiles and Rive. None is ours.</li>
       <li>Players are the latest from npm, with the settings of their documentation. All draw at most 2 pixels for one CSS pixel. Bloddie may not reduce its resolution here.</li>
       <li>They take turns, so a warm device slows down all of them. Each turn is a new page.</li>
-      <li>Smooth means at least 54 frames a second in every animation. If there are fewer, the player gets a second try.</li>
+      <li>Smooth means at least 54 fps in every animation. If there are fewer, the player gets a second try.</li>
       <li>Page time is what one page can't use for something else: scripts, styles, layout and painting.</li>
       <li>Bloddie and dotlottie-web can draw in a worker. That doesn't take page time, but it does take power, and a web page can't measure that.</li>
     </ul>

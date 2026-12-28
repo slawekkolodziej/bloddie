@@ -12,7 +12,7 @@ import type { Shown } from '../src/scripts/contestants.ts'
 
 const here = join(import.meta.dirname, '..'), to = join(here, 'public/bench'), require = createRequire(import.meta.url)
 const files = {
-  lottie: ['day-to-night', 'karting', 'heart', 'radar', 'loading'],
+  lottie: ['day-to-night', 'karting', 'radar', 'loading', 'progress'],
   rive: ['truck', 'birb', 'jigsaw', 'apple'],
 }
 
@@ -22,6 +22,8 @@ cpSync(dirname(require.resolve('bloddie')), join(to, 'bloddie'), { recursive: tr
 const packages: Record<string, string[]> = {
   'lottie-web': ['build/player/lottie.min.js'],
   '@lottiefiles/dotlottie-web': ['dist/index.js', 'dist/dotlottie.worker.js', 'dist/dotlottie-player.simd.wasm', 'dist/dotlottie-player.wasm'],
+  '@thorvg/lottie-player': ['dist/sw/lottie-player.esm.js', 'dist/sw/thorvg.wasm'],
+  'canvaskit-wasm': ['bin/full/canvaskit.js', 'bin/full/canvaskit.wasm'],
   '@rive-app/canvas': ['rive.js', 'rive.wasm', 'rive_fallback.wasm'],
   '@rive-app/webgl2': ['rive.js', 'rive.wasm', 'rive_fallback.wasm'],
 }

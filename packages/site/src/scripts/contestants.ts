@@ -67,6 +67,54 @@ const dotLottie = (name: 'DotLottie' | 'DotLottieWorker'): Start => async (cells
   return () => drawn
 }
 
+/** Its own player, whose engine dotlottie-web has, too. */
+const thorvg: Start = async (cells, films) => {
+  const at = (file: string) => new URL(`/bench/npm/@thorvg/lottie-player/${file}`, location.href).href
+  // It takes three quarters of what is above 1. With this it has as many pixels as the others.
+  Object.defineProperty(window, 'devicePixelRatio', { value: 1 + (ratio - 1) / 0.75 })
+  await load(at('lottie-player.esm.js'))
+  let drawn = 0
+  await each(cells, films, (cell, { file: src }) => new Promise<void>((done, lost) => {
+    const player = Object.assign(document.createElement('lottie-player'), { wasmUrl: at('thorvg.wasm'), src, autoPlay: true, loop: true })
+    player.addEventListener('load', () => done())
+    player.addEventListener('error', () => lost(new Error(`${src} cannot be loaded`)))
+    player.addEventListener('frame', () => void drawn++)
+    cell.append(player)
+  }))
+  return () => drawn
+}
+
+/** It has no player for the web, only what draws a frame. So the clock is ours. */
+const skottie: Start = async (cells, films) => {
+  const at = (file: string) => `/bench/npm/canvaskit-wasm/${file}`
+  await script(at('canvaskit.js'))
+  const kit = await (window as any).CanvasKitInit({ locateFile: at })
+  // Browsers allow about 16 canvases with WebGL, so all are drawn in one and copied from there, as Rive's player does it.
+  const { clientWidth, clientHeight } = cells[0]!, room = Object.assign(document.createElement('canvas'), { width: Math.round(clientWidth * ratio), height: Math.round(clientHeight * ratio) }), { width, height } = room
+  const surface = kit.MakeWebGLCanvasSurface(room), to = surface.getCanvas()
+  let drawn = 0
+  const draws = await each(cells, films, async (cell, { file }) => {
+    const animation = kit.MakeManagedAnimation(await (await fetch(file)).text()), context = Object.assign(canvasIn(cell), { width, height }).getContext('2d')!
+    const [wide, high] = animation.size(), scale = Math.min(width / wide, height / high), x = (width - wide * scale) / 2, y = (height - high * scale) / 2
+    const box = kit.LTRBRect(x, y, width - x, height - y), from = performance.now()
+    return (now: number) => {
+      to.clear(kit.TRANSPARENT)
+      animation.seek(((Math.max(0, now - from) / 1000) / animation.duration()) % 1)
+      animation.render(to, box)
+      surface.flush()
+      context.clearRect(0, 0, width, height)
+      context.drawImage(room, 0, 0)
+      drawn++
+    }
+  })
+  const step = (now: number) => {
+    requestAnimationFrame(step)
+    for (const draw of draws) draw(now)
+  }
+  requestAnimationFrame(step)
+  return () => drawn
+}
+
 const rive = (build: 'canvas' | 'webgl2'): Start => async (cells, films) => {
   const at = (file: string) => `/bench/npm/@rive-app/${build}/${file}`
   await script(at('rive.js'))
@@ -91,7 +139,7 @@ const rive = (build: 'canvas' | 'webgl2'): Start => async (cells, films) => {
 const machines: Record<string, string> = { '/bench/files/truck.riv': 'drive', '/bench/files/birb.riv': 'birb', '/bench/files/apple.riv': 'Apple', '/bench/files/jigsaw.riv': 'State Machine 1' }
 
 const contestants = {
-  bloddie, built, 'lottie-svg': lottieWeb('svg'), 'lottie-canvas': lottieWeb('canvas'), dotlottie: dotLottie('DotLottie'), 'dotlottie-worker': dotLottie('DotLottieWorker'), 'rive-canvas': rive('canvas'), 'rive-webgl2': rive('webgl2'),
+  bloddie, built, 'lottie-svg': lottieWeb('svg'), 'lottie-canvas': lottieWeb('canvas'), dotlottie: dotLottie('DotLottie'), 'dotlottie-worker': dotLottie('DotLottieWorker'), thorvg, skottie, 'rive-canvas': rive('canvas'), 'rive-webgl2': rive('webgl2'),
 } satisfies Record<string, Start>
 export type Name = keyof typeof contestants
 

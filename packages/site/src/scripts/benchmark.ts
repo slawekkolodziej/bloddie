@@ -9,9 +9,11 @@ interface Player { name: Name; title: string; note: string; load: number; ours?:
 const players: Record<Format, Player[]> = {
   lottie: [
     { name: 'built', title: 'Bloddie', note: 'with its build plugin', load: 82500, ours: true },
-    { name: 'bloddie', title: 'Bloddie', note: 'the same file as the others', load: 139352, ours: true },
+    { name: 'bloddie', title: 'Bloddie', note: 'the same file as the others', load: 112452, ours: true },
     { name: 'lottie-svg', title: 'lottie-web', note: 'SVG', load: 76318 },
     { name: 'lottie-canvas', title: 'lottie-web', note: 'canvas', load: 76318 },
+    { name: 'thorvg', title: 'ThorVG', note: 'its own player', load: 288355 },
+    { name: 'skottie', title: 'Skottie', note: 'CanvasKit, WebGL', load: 3352465 },
     { name: 'dotlottie', title: 'dotlottie-web', note: 'as it comes', load: 529995 },
     { name: 'dotlottie-worker', title: 'dotlottie-web', note: 'in a worker', load: 545551 },
   ],
@@ -117,7 +119,7 @@ async function race(format: Format) {
   const lock = await navigator.wakeLock?.request('screen').catch(() => undefined)
   try {
     const shown = (await getFilms())[format], hertz = await refresh()
-    if (hertz < SMOOTH) throw new Error(`Your browser draws only ${Math.round(hertz)} times a second. Turn off the low power mode and start again.`)
+    if (hertz < SMOOTH) throw new Error(`Your browser runs at only ${Math.round(hertz)} fps. Turn off the low power mode and start again.`)
     /** Whether that many are smooth. It has a second try. */
     const smooth = async (player: Result, n: number) => {
       for (const again of [false, true]) {
@@ -241,7 +243,7 @@ async function duel() {
     void (async () => {
       while (mine === round) {
         const { frames, page } = await contest.measure(1000)
-        if (mine === round) label.textContent = `${Math.round(id === 'ours' || rival.value.endsWith('worker') ? frames : Math.min(frames, page))} frames a second`
+        if (mine === round) label.textContent = `${Math.round(id === 'ours' || rival.value.endsWith('worker') ? frames : Math.min(frames, page))} fps`
       }
     })()
   }))

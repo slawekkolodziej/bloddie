@@ -6,7 +6,7 @@ import type { Contest, Name, Shown } from '../src/scripts/contestants.ts'
 import { serve } from './serve.ts'
 
 const { url, close } = await serve(), browser = await chromium.launch(), shown: Shown = await (await fetch(`${url}bench/files.json`)).json()
-for (const [format, names] of Object.entries({ lottie: ['built', 'bloddie', 'lottie-svg', 'dotlottie', 'dotlottie-worker'], rive: ['built', 'rive-canvas', 'rive-webgl2'] } satisfies Record<string, Name[]>)) for (const name of names) {
+for (const [format, names] of Object.entries({ lottie: ['built', 'bloddie', 'lottie-svg', 'thorvg', 'skottie', 'dotlottie', 'dotlottie-worker'], rive: ['built', 'rive-canvas', 'rive-webgl2'] } satisfies Record<string, Name[]>)) for (const name of names) {
   const films = shown[format as keyof Shown], sizes: number[] = []
   for (const film of films) {
     const context = await browser.newContext({ bypassCSP: true }), page = await context.newPage(), files = new Map<string, number>()
