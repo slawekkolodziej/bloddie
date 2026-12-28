@@ -200,6 +200,7 @@ test('a patch waits for the base only where something plays with the base alone'
   await open(page, await tag('b', 'line.json'))
   await moves(page, 'b')
   expect(times['lines.patch.wasm']![0]).toBeLessThan(times['base.wasm']![1])
+  expect(times['patch.js']![0]).toBeLessThan(times['base.wasm']![1])
 })
 
 test('a file plays with a larger player that the page has already, instead of one more', async ({ page }) => {

@@ -137,6 +137,10 @@ differ by under 30 ms):
 
 `levels/patch.js`, a worker of 0.5 KB that lives for one patch. `bloddie/optimized` and the script of the plugins both start it (`packages/tiny/src/patched.ts`). The page gives it the base and the patch, and gets the player.
 
+- **Start the worker while the base and patch download.** Waiting for both before asking for `patch.js` cost a round trip.
+  The player worker already starts independently. The page transfers the patch and copies the base, which other players may need.
+  In Chromium, first motion came after 690 instead of 863 ms at 9 Mbit/s and 170 ms round trip.
+  At 1.6 Mbit/s and 150 ms it came after 812 instead of 959 ms (empty cache, median of the five Lottie benchmark pages).
 - **The page's thread only passes bytes on.** Putting a player together takes 1 to 4 ms (run in Chromium, Firefox and WebKit).
 - **The page then has the player as the answer of a server.** It takes it in the place of the download of a finished build. So the page's script and
   the workers of the players are what they are without patches, and only pages with a patch load this code.
