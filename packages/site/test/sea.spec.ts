@@ -284,6 +284,15 @@ test('one can feed it all of the text, then it burps, and all of that comes back
   await page.context().close()
 })
 
+test('the sea is as deep as the text on it needs, or else the shark is cut off', async ({ page }) => {
+  await page.goto('/')
+  for (const width of [280, 320, 360, 402, 430, 560, 700, 779, 900, 1440, 3840]) {
+    await page.setViewportSize({ width, height: 800 })
+    const [end, deep] = await page.evaluate(() => ['footer', '#sea'].map((it) => document.querySelector(it)!.getBoundingClientRect().bottom))
+    expect(deep, `at ${width}`).toBeGreaterThanOrEqual(end! - 0.5)
+  }
+})
+
 test('of quick taps one is kept, and no more', async ({ browser, browserName, url }) => {
   const page = await phone(browser, browserName, url), { at, states } = await dive(page)
   for (let i = 0; i < 6; i++) { await page.touchscreen.tap(...at(0.2 + i * 0.1, 0.6)); await page.waitForTimeout(60) }

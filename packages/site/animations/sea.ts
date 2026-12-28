@@ -23,8 +23,8 @@ const FIN = 'M-46 60C-40 10 -20 -30 26 -52C14 -20 18 20 40 60Z', SHADE = 'M-14 2
 
 /** More sky, for jumps up to the text there. */
 export const SKY = 310
-/** More water, for the text on it: what one points at there is still in the picture. */
-export const DEEP = 225
+/** More water, for the text on it: what one points at there is still in the picture. On phones that needs all of this. */
+export const DEEP = 310
 export const sea = new Riv('sea', [W, H + SKY + DEEP])
 const MID = W / 2, { linear, soft, out, both, fall, rise } = ease
 const world = sea.add('Node', undefined, { y: SKY })

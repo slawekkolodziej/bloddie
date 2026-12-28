@@ -186,7 +186,7 @@ footer a { cursor: pointer }
 /* The shark has the pointer, wherever that would be now. Then it flies back. */
 .eaten, .eaten * { cursor: none !important }
 .spat { position: fixed; z-index: 9; top: 0; left: 0; width: 15px; height: 23px; overflow: visible; pointer-events: none; fill: var(--bone); stroke: var(--ink); stroke-width: 2; stroke-linejoin: round }
-#sea { position: absolute; top: 0; height: calc(var(--deep) * 875 / 650); width: 100%; pointer-events: none }
+#sea { position: absolute; top: 0; height: calc(var(--deep) * 960 / 650); width: 100%; pointer-events: none }
 .leaps .more { z-index: auto }
 .hole { color: transparent }
 /* Letters that fly. */

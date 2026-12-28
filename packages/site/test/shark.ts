@@ -31,8 +31,8 @@ export async function dive(page: Page, url = '/') {
   const { x, y, width, height } = (await page.locator('#sea').boundingBox())!
   return {
     /** By parts of the picture, without the sky on top that is only for letters, and without what is below the text. */
-    at: (part: number, down: number): Spot => [x + width * part, y + ((140 + 650 * down) * height) / 875],
-    unit: height / 875,
+    at: (part: number, down: number): Spot => [x + width * part, y + ((140 + 650 * down) * height) / 960],
+    unit: height / 960,
     /** What the shark has done since. */
     states: () => page.evaluate(() => (window as any).states as string[]),
   }

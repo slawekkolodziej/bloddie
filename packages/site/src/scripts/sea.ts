@@ -19,7 +19,7 @@ export interface Water {
 }
 
 /** From `animations/sea.ts`: the height of the picture, how much of that is sky for jumps only, how high the shark gets for a pointer and for letters, how wide its mouth is to each side, between where it comes through the water, and where the mouth is when it spits. */
-const HIGH = 875, SKY = 140, REACH = 355, LETTERS = 140, WIDE = 40, SURFACE = [610, 744] as const, MOUTH = { x: 30, y: -108 }
+const HIGH = 960, SKY = 140, REACH = 355, LETTERS = 140, WIDE = 40, SURFACE = [610, 744] as const, MOUTH = { x: 30, y: -108 }
 /** The same pointer as in the browser, with its tip at 0 0. */
 const POINTER = 'M0 0V19.5L4.7 15.2L7.9 22.6L11.4 21.1L8.3 13.9H14.6Z'
 /** If the shark never spits it out, the pointer is back after so many ms. */
