@@ -37,7 +37,7 @@ html:not(.js) :is(.trial, .tablist, #rhesus) { display: none }
 /* The top */
 .hero { max-width: 1360px; margin: auto; padding: 0 48px; display: grid; grid-template-columns: minmax(0, 660px) minmax(0, 1fr); column-gap: 24px; position: relative; overflow-x: clip }
 nav { grid-column: 1 / -1; display: flex; gap: 28px; justify-content: flex-end; padding: 22px 0; z-index: 2 }
-nav a { text-decoration: none }
+nav a { text-decoration: none; white-space: nowrap }
 /* It has 80 of its 700 above the letters, for jumps. */
 .mark { --wide: min(700px, 100% + 58px); margin: calc(-34px - 80 / 700 * var(--wide)) 0 0 -29px; width: var(--wide) }
 .lead { margin-top: 26px; line-height: 28px; font-size: 16px }
