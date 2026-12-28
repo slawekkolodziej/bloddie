@@ -170,7 +170,7 @@ function meter(now: number) {
 }
 requestAnimationFrame(meter)
 
-let count: () => number | Promise<number>, many = 0
+let count: () => number | Promise<number> = () => 0, many = 1
 
 const contest = {
   /** Fills the page with `n` animations, and says how long that took, until the last one has drawn. */

@@ -23,11 +23,13 @@ const players: Record<Format, Player[]> = {
     { name: 'rive-webgl2', title: 'Rive', note: 'WebGL2', load: 1367556 },
   ],
 }
-const STEPS = [9, 16, 25, 36, 49, 64, 81, 100, 144, 196, 256, 324, 400]
+const STEPS = [16, 25, 36, 49, 64, 81, 100, 144, 196, 256, 324, 400]
 /** Of 60, on every display. */
 const SMOOTH = 54
 /** Enough animations for each to have work, and few enough that most are smooth. */
 const TYPICAL = 9
+/** Each has so many turns with that many, and the median counts: the first ones after something else are often slow. */
+const ROUNDS = 5
 
 interface Result extends Player {
   /** The most animations that were smooth, or all that there are. */
@@ -67,11 +69,11 @@ const KEEP = 'bloddie-benchmark'
 const keep = () => notes ? sessionStorage.setItem(KEEP, JSON.stringify(notes)) : sessionStorage.removeItem(KEEP)
 
 /** One turn: `n` animations, in a page of its own. */
-async function turn(player: Player, films: Film[], n: number, again = false): Promise<Turn> {
-  const { signal } = running!, key = `${player.name} ${n}${again ? ' again' : ''}`, known = notes!.turns[key]
+async function turn(player: Player, films: Film[], n: number, round = 1): Promise<Turn> {
+  const { signal } = running!, key = `${player.name} ${n}${round > 1 ? ` #${round}` : ''}`, known = notes!.turns[key]
   if (typeof known === 'string') throw new Error(known)
   if (known) return known
-  say(n === 1 ? `Loading ${nameOf(player)}` : `${n} animations: ${nameOf(player)}${again ? ', once more' : ''}`)
+  say(round ? `${n} animations: ${nameOf(player)}${round > 1 ? `, turn ${round}` : ''}` : `Loading ${nameOf(player)}`)
   notes!.during = key
   keep()
   // Some players pause what is not in view, and would have it easier.
@@ -84,7 +86,7 @@ async function turn(player: Player, films: Film[], n: number, again = false): Pr
     // Until compilers and caches are done.
     await pause(500)
     signal.throwIfAborted()
-    it = { n, start, ...await contest.measure(1500), ...(n === TYPICAL && { blocked: await contest.block(1000) }) }
+    it = { n, start, ...await contest.measure(1500), ...(n === TYPICAL && round === 1 && { blocked: await contest.block(1000) }) }
   } catch (error) {
     it = 'failed'
     console.warn(key, error)
@@ -97,17 +99,13 @@ async function turn(player: Player, films: Film[], n: number, again = false): Pr
   return it
 }
 
-/** Times a second that an empty page is called. */
-async function refresh() {
-  await seat(by('stage'))
-  let calls = 0, on = true
-  const count = () => { calls++; if (on) requestAnimationFrame(count) }
-  requestAnimationFrame(count)
-  const from = performance.now()
-  await pause(1000)
-  on = false
-  return calls / (performance.now() - from) * 1000
+/** A page without a player: how often it is called, and what the meter and the browser take from it. */
+async function empty() {
+  const contest = await seat(by('stage'))
+  await pause(500)
+  return contest.measure(1500)
 }
+const median = (all: number[]) => [...all].sort((a, b) => a - b)[all.length >> 1]!
 
 async function race(format: Format) {
   if (notes?.format !== format) notes = { format, turns: {} }
@@ -118,28 +116,42 @@ async function race(format: Format) {
   // A phone goes dark after half a minute.
   const lock = await navigator.wakeLock?.request('screen').catch(() => undefined)
   try {
-    const shown = (await getFilms())[format], hertz = await refresh()
+    const shown = (await getFilms())[format], blank = [await empty()], hertz = blank[0]!.page
     if (hertz < SMOOTH) throw new Error(`Your browser runs at only ${Math.round(hertz)} fps. Turn off the low power mode and start again.`)
-    /** Whether that many are smooth. It has a second try. */
-    const smooth = async (player: Result, n: number) => {
-      for (const again of [false, true]) {
-        const it = await turn(player, shown, n, again).catch((error: Error) => { signal.throwIfAborted(); player.error = error.message })
-        if (!it) break
-        player.steps.push(it)
-        if (n === TYPICAL && !again) Object.assign(player, { start: it.start, busy: it.busy, blocked: it.blocked })
-        if (Math.min(it.frames, it.page) >= SMOOTH) { player.most = n; return true }
-      }
-      return false
+    const attempt = async (player: Result, n: number, round?: number) => {
+      const it = await turn(player, shown, n, round).catch((error: Error) => { signal.throwIfAborted(); player.error = error.message })
+      if (it) player.steps.push(it)
+      return it
     }
-    // Nobody waits for the network in what counts.
-    for (const player of all) await turn(player, shown, 1).catch(() => signal.throwIfAborted())
-    let left = all
+    const enough = (it: Turn | void) => !!it && Math.min(it.frames, it.page) >= SMOOTH
+    // One of each file, so that nobody waits for the network in what counts, and nobody downloads for the others.
+    for (const player of all) await turn(player, shown, shown.length, 0).catch(() => signal.throwIfAborted())
+    let left: Result[] = []
+    for (let round = 1; round <= ROUNDS; round++) {
+      blank.push(await empty())
+      for (const player of all) {
+        if (!player.error) await attempt(player, TYPICAL, round)
+        const turns = player.steps.filter((it) => it.n === TYPICAL)
+        if (!turns.length) continue
+        const of = (key: 'start' | 'busy') => median(turns.map((it) => it[key]))
+        Object.assign(player, { start: of('start'), busy: Math.max(0, of('busy') - median(blank.map((it) => it.busy))), blocked: turns[0]!.blocked })
+        if (turns.filter(enough).length > turns.length / 2) player.most = TYPICAL
+        show(all)
+      }
+    }
+    for (const player of all) {
+      if (player.most) left.push(player)
+      // Who cannot do so many may still do a few.
+      else for (const few of [4, 1]) if (enough(await attempt(player, few))) { player.most = few; break }
+    }
     for (const n of STEPS) {
       const next: Result[] = []
       for (const player of left) {
-        if (await smooth(player, n)) next.push(player)
-        // Who cannot do so many may still do a few.
-        else if (n === STEPS[0]) for (const few of [4, 1]) if (await smooth(player, few)) break
+        // Everybody has a second try.
+        if (enough(await attempt(player, n)) || (!player.error && enough(await attempt(player, n, 2)))) {
+          player.most = n
+          next.push(player)
+        }
         show(all)
       }
       left = next
@@ -149,7 +161,7 @@ async function race(format: Format) {
     say('Done.')
     notes = undefined
     keep()
-    return { format, hertz, agent: navigator.userAgent, screen: [innerWidth, innerHeight, devicePixelRatio], cores: navigator.hardwareConcurrency, all }
+    return { format, hertz, agent: navigator.userAgent, blank, screen: [innerWidth, innerHeight, devicePixelRatio], cores: navigator.hardwareConcurrency, all }
   } finally {
     document.removeEventListener('visibilitychange', gone)
     void lock?.release()
@@ -178,7 +190,7 @@ function bars(head: string, text: string, all: Result[], value: (it: Result) => 
 function show(all: Result[]) {
   by('results').replaceChildren(
     ...bars('Smooth animations at once', 'More is better.', all, (it) => it.most || (it.error ? undefined : 0), (n, it) => `${n}${it.all ? '+' : ''}`),
-    ...bars('Page time', `Milliseconds of each second that ${TYPICAL} animations take from your page. Less is better.`, all, (it) => it.busy, (n) => `${n < 10 ? n.toFixed(1) : Math.round(n)} ms`),
+    ...bars('Page time', `Milliseconds of each second that ${TYPICAL} animations take from your page, without what an empty page takes. Less is better.`, all, (it) => it.busy, (n) => `${n < 10 ? n.toFixed(1) : Math.round(n)} ms`),
     ...bars('While the page is busy', 'Frames that an animation still draws in a second in which the page works on something else. More is better.', all, (it) => it.blocked, (n) => `${Math.round(n)}`),
     ...bars('Start', `Until all of ${TYPICAL} animations have drawn, with everything in the cache. Less is better.`, all, (it) => it.start, (n) => `${Math.round(n)} ms`),
     ...bars('Download', 'The player, with gzip and without the animation. Less is better.', all, (it) => it.load, (n) => `${Math.round(n / 1024)} KB`),
