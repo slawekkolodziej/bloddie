@@ -28,7 +28,7 @@ node scripts/relative.ts FOLDER   # builds it for any folder, with relative URLs
   Try gives the compiler two minutes. Choosing another file stops it.
   The sizes compare one animation on an empty page. They include the scripts and wasm the build chooses, compressed with gzip.
   The Rive preview also counts the translator and the modules it used.
-  The comparison below the table follows the other player that the visitor has chosen: its `load` in `src/scripts/players.ts`, and the file.
+  The table "Competitor" below that follows the other player that the visitor has chosen: its `load` in `src/scripts/players.ts`, and the file.
 - `src/pages/inside.astro` is what visitors see if they hold the drop in the name. The page loads it into a frame only then, because a page can only have one kind of player for Lottie files.
 
 ## How to write the texts

@@ -325,7 +325,9 @@ test.describe('the page for own files', () => {
     await page.goto('/try.html')
     await expect(page.locator('#info')).toHaveText(/700/)
     const versus = page.locator('#versus'), rival = page.locator('#rival')
-    await expect(versus).toHaveText(/and lottie-web \(SVG, [\d.]+\sKB\)/)
+    const names = versus.locator('tbody th'), weights = versus.locator('tbody td:nth-child(2)')
+    await expect(names).toHaveText(['your file', 'lottie-web', 'SVG', 'in total'])
+    await expect(versus.locator('.share')).toHaveText(/^\d\.\d× Bloddie base$/)
     await page.waitForTimeout(500)
     expect(theirs).toEqual([])
     await rival.selectOption({ label: 'lottie-web (canvas)' })
@@ -334,11 +336,19 @@ test.describe('the page for own files', () => {
     await expect(page.locator('#left span')).toHaveText(/^\d+ of \d+ fps$/, { timeout: 15000 })
     expect(theirs.some((it) => it.includes('lottie.min.js'))).toBe(true)
     // The file and the player, as the list of the benchmark has it.
-    const [file, player, sum] = (await versus.textContent())!.match(/[\d.]+(?=\sKB)/g)!.map(Number) as [number, number, number]
+    const [file, player, sum] = (await weights.allTextContents()).map(parseFloat) as [number, number, number]
     expect(player).toBeCloseTo(76318 / 1024, 1)
     expect(sum).toBeCloseTo(file + player, 0)
     await rival.selectOption({ label: 'ThorVG (its own player)' })
-    await expect(versus).toHaveText(/and ThorVG \(its own player, 281\.6\sKB\)/)
+    await expect(names).toHaveText(['your file', 'ThorVG', 'its own player', 'in total'])
+    await expect(weights.nth(1)).toHaveText('281.6 KB')
+    // The longest name doesn't make the page wider than a phone.
+    const { width, height } = page.viewportSize()!
+    await page.setViewportSize({ width: 360, height: 800 })
+    await rival.selectOption('dotlottie')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+    await rival.selectOption('thorvg')
+    await page.setViewportSize({ width, height })
     // Its controls work on the other player, too.
     await page.locator('#toggle').click()
     const at = () => page.locator('#frame').evaluate((it: HTMLInputElement) => Number(it.value))
@@ -355,7 +365,7 @@ test.describe('the page for own files', () => {
     await expect(offered).toHaveCount(7)
     await page.locator('#file').setInputFiles({ name: 'slide.riv', mimeType: 'application/octet-stream', buffer: slide() })
     await expect(offered).toHaveText(['Rive (canvas)', 'Rive (WebGL2)'])
-    await expect(page.locator('#versus')).toHaveText(/and Rive \(canvas, [\d.]+\sKB\)/, { timeout: 15000 })
+    await expect(page.locator('#versus tbody th')).toHaveText(['your file', 'Rive', 'canvas', 'in total'], { timeout: 15000 })
     // Only dotlottie-web reads the archive.
     await page.locator('#file').setInputFiles(new URL('../src/anim/drop.lottie', import.meta.url).pathname)
     await expect(offered).toHaveText(['dotlottie-web (as it comes)', 'dotlottie-web (in a worker)'])
@@ -386,7 +396,8 @@ test.describe('the page for own files', () => {
       // The optimized one shows itself.
       await expect(optimized).toBeChecked({ timeout: 15000 })
       await expect(page.locator('#left b')).toHaveText('Bloddie, optimized')
-      await expect(page.locator('#versus')).toHaveText(new RegExp(`Your file \\([\\d.]+\\sKB\\) and ${rive ? 'Rive \\(canvas' : 'lottie-web \\(light, SVG'}, [\\d.]+\\sKB\\) weigh [\\d.]+ KB in total\\.$`))
+      await expect(page.locator('#versus tbody th')).toHaveText(['your file', ...(rive ? ['Rive', 'canvas'] : ['lottie-web', 'light, SVG']), 'in total'])
+      await expect(page.locator('#versus .share')).toHaveText(/^[\d.]+× Bloddie optimized$/)
       if (file === 'logo.json') {
         const sizes = ['page.js', 'raster.js', 'lines.wasm'].map((name) => gzipSync(readFileSync(new URL(`../../player/dist/plugins/compiled/${name}`, import.meta.url)), { level: 9 }).length)
         await expect(is).toHaveText([/KB/, kb(sizes[0]! + sizes[1]! + sizes[2]!), kb(sizes[0]!), kb(sizes[1]!), kb(sizes[2]!), /KB/])

@@ -41,25 +41,31 @@ function rows(before: Parts, after?: Parts) {
   ] as const
 }
 
+function line(name: string, kind: string, ...cells: (string | Node)[]) {
+  const row = document.createElement('tr')
+  row.className = kind
+  row.append(Object.assign(document.createElement('th'), { scope: 'row', textContent: name }), ...cells.map((it) => { const cell = document.createElement('td'); cell.append(it); return cell }))
+  return row
+}
+
 function panel() {
   const { original: { parts: before, note = '' }, optimized: { parts: after, note: more = '', first, save: file } } = versions, other = rival()
   by('sizes').hidden = !before
   by('parts').replaceChildren(...(before ? rows(before, after) : []).map(([name, was, is, kind]) => {
-    const row = document.createElement('tr'), old = document.createElement('td'), now = document.createElement('td')
-    row.className = kind
     const text = was ? kb(was) : '–', next = after && (is ? kb(is) : '–')
-    old.append(next && next !== text && was ? Object.assign(document.createElement('del'), { textContent: text }) : text)
-    now.append(next ?? '')
-    row.append(Object.assign(document.createElement('th'), { scope: 'row', textContent: name }), old, now)
-    return row
+    return line(name, kind, next && next !== text && was ? Object.assign(document.createElement('del'), { textContent: text }) : text, next ?? '')
   }))
   const share = before && after ? total(after) / total(before) : 1
   by('share').textContent = share < 0.995 ? `${Math.max(1, Math.round(share * 100))}% of the base${total(after!) < before![0]![1] ? ',\nless than your file alone' : ''}` : ''
   by('note').textContent = [more, note].filter(Boolean).join('\n').trim()
   by('versus').hidden = !other || !before
   if (other && before) {
-    by('versus').querySelector('span')!.textContent = `Your file (${kb(before[0]![1])}) and ${other.title} (${other.note}, ${kb(other.load)}) weigh `.replaceAll(' KB', '\u00a0KB')
-    by('versus').querySelector('strong')!.textContent = `${kb(before[0]![1] + other.load)} in total`
+    const file = before[0]![1], whole = file + other.load, times = whole / total(after ?? before)
+    const note = line(other.note, 'part')
+    // It has no numbers, and some are long.
+    note.querySelector('th')!.colSpan = 3
+    by('versus').querySelector('tbody')!.replaceChildren(line('your file', '', kb(file), ''), line(other.title, '', kb(other.load), ''), note, line('in total', 'total', kb(whole), ''))
+    by('versus').querySelector('.share')!.textContent = `${times.toFixed(times < 9.95 ? 1 : 0)}× Bloddie ${after ? 'optimized' : 'base'}`
   }
   by('first').hidden = !first
   if (first) {

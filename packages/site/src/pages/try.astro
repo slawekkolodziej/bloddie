@@ -26,13 +26,19 @@ import { workerFor } from '../../../core/src/program.ts'
       </dl>
     </Stage>
     <div id="build" data-sizes={JSON.stringify(playerSizes(workerOf, workerFor))} aria-live="polite">
-      <table id="sizes" hidden>
-        <caption>Bloddie stats:</caption>
+      <h2>stats</h2>
+      <table class="sizes" id="sizes" hidden>
+        <caption>Bloddie</caption>
         <thead><tr><td></td><th scope="col">base</th><th scope="col">optimized</th></tr></thead>
         <tbody id="parts"></tbody>
-        <tfoot><tr><td colspan="3" id="share"></td></tr></tfoot>
+        <tfoot><tr><td colspan="3" class="share" id="share"></td></tr></tfoot>
       </table>
-      <p id="versus" hidden>For comparison:<br /><span></span><strong></strong>.</p>
+      <table class="sizes" id="versus" hidden>
+        <caption>Competitor</caption>
+        <thead><tr><td></td><th scope="col">base</th><td></td></tr></thead>
+        <tbody></tbody>
+        <tfoot><tr><td colspan="3" class="share"></td></tr></tfoot>
+      </table>
       <p id="note"></p>
       <figure id="first" hidden>
         <img alt="The first frame of your animation" />
