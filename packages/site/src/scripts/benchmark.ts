@@ -1,6 +1,7 @@
 /** Lets the players take turns with more and more animations, each in a page of its own, and shows how far each gets. */
-import type { Contest, Film, First, Format, Measured, Name, Shown } from './contestants.ts'
+import type { Contest, Film, First, Format, Measured, Shown } from './contestants.ts'
 import { type Player, players } from './players.ts'
+import { clear, framed, inView, load, nameOf } from './stage.ts'
 
 const by = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
@@ -44,7 +45,6 @@ const within = <T>(work: Promise<T>, ms: number) => Promise.race([work, pause(ms
 
 let running: AbortController | undefined
 const say = (text: string) => (by('now').textContent = text)
-const nameOf = ({ title, note }: Player) => `${title} (${note})`
 
 type Turn = Measured & { n: number; start: number; blocked?: number }
 /** What has been measured so far. A player can take the whole page with it, and then the next visit goes on from here. */
@@ -211,8 +211,9 @@ for (const it of choices) it.onclick = () => {
   notes = undefined
   keep()
   go.textContent = 'start'
+  const asked = !block.disabled
   part()
-  rivals()
+  void watch(asked)
 }
 
 const go = by<HTMLButtonElement>('go'), copy = by('copy')
@@ -236,45 +237,28 @@ go.onclick = async () => {
 }
 copy.onclick = () => navigator.clipboard.writeText(last).then(() => (copy.textContent = 'copied'))
 
-// Two of them side by side.
-const rival = by<HTMLSelectElement>('rival'), many = by<HTMLInputElement>('many'), block = by<HTMLButtonElement>('block')
-function rivals() {
-  rival.replaceChildren(...players[format].filter((it) => !it.ours).map((it) => new Option(nameOf(it), it.name)))
+// The same files on the stage, for whoever wants to look at them.
+const many = by<HTMLInputElement>('many'), block = by<HTMLButtonElement>('block')
+/** Shows them, if the visitor has asked for that before. */
+async function watch(asked = !block.disabled) {
+  if (running || !asked) return
+  const films = (await getFilms())[format], n = Number(many.value) ** 2, [ours, same] = players[format].filter((it) => it.ours)
+  inView()
+  // For Rive there is only what the build makes.
+  load({ ...(same && { original: () => framed(same, films, n) }), optimized: () => framed(ours!, films, n), films, many: n, rivals: players[format].filter((it) => !it.ours), free: format === 'rive' })
+  block.disabled = false
 }
-let round = 0
 function part() {
-  round++
-  for (const id of ['ours', 'theirs']) {
-    by(id).replaceChildren()
-    by(id).nextElementSibling!.querySelector('span')!.textContent = ''
-  }
+  clear()
   block.disabled = true
 }
-async function duel() {
-  if (running) return
-  part()
-  const mine = round, shown = (await getFilms())[format], n = Number(many.value) ** 2
-  await Promise.all((['ours', 'theirs'] as const).map(async (id) => {
-    const contest = await seat(by(id)), label = by(id).nextElementSibling!.querySelector('span')!
-    await contest.start(id === 'ours' ? 'built' : rival.value as Name, shown, n).catch((error: Error) => (label.textContent = error.message))
-    void (async () => {
-      while (mine === round) {
-        const { frames, page } = await contest.measure(1000)
-        if (mine === round) label.textContent = `${Math.round(id === 'ours' || rival.value.endsWith('worker') ? frames : Math.min(frames, page))} fps`
-      }
-    })()
-  }))
-  if (mine === round) block.disabled = false
-}
-by('duel').onclick = duel
-rival.onchange = () => { if (round) void duel() }
+by('play').onclick = () => watch(true)
 many.oninput = () => (by('count').textContent = `${Number(many.value) ** 2}`)
-many.onchange = () => { if (!block.disabled) void duel() }
+many.onchange = () => watch()
 block.onclick = () => {
   const until = performance.now() + 2000
   while (performance.now() < until);
 }
-rivals()
 
 const died = sessionStorage.getItem(KEEP)
 if (died) {

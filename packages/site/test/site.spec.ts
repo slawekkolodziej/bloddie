@@ -15,7 +15,8 @@ const test = base.extend<{ said: string[] }, { url: string }>({
   /** Everything that went wrong, which nobody may cause. */
   said: [async ({ page }, use) => {
     const said: string[] = []
-    page.on('console', (message) => { if (/error|warning/.test(message.type()) && !message.text().includes(FORCED)) said.push(message.text()) })
+    // What the other players say in their frame is theirs.
+    page.on('console', (message) => { if (/error|warning/.test(message.type()) && !message.text().includes(FORCED) && !message.location().url.includes('/bench/npm/')) said.push(message.text()) })
     page.on('pageerror', (error) => said.push(`${error}`))
     page.on('response', (response) => { if (response.status() >= 400) said.push(`${response.status()} ${response.url()}`) })
     await use(said)
@@ -273,29 +274,85 @@ for (const width of [320, 360, 402, 600, 768, 861, 1024, 1241, 1280, 1760, 1920,
 }
 
 test.describe('the page for own files', () => {
-  test('a tab that is pressed before the optimized version is there opens as soon as it is, also for the logo', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 })
+  test('the switch waits for the optimized version and then turns itself on, and for the logo somebody has to ask', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 })
+    const builders: string[] = []
+    page.on('request', (request) => { if (/optimize-worker/.test(request.url())) builders.push(request.url()) })
     await page.goto('/try.html')
-    const compare = page.locator('#compare'), line = page.locator('#split')
+    const turned = page.locator('#built'), state = page.locator('#state')
     await expect(page.locator('#info')).toHaveText(/700/)
-    // The size of the logo is there without the builder, and the three names are on one line.
-    await expect(page.locator('#original small')).toHaveText(/KB/)
-    const tops = await page.locator('.versions small').evaluateAll((all) => all.map((it) => it.getBoundingClientRect().top))
-    expect(new Set(tops).size).toBe(1)
-    await compare.click()
-    await expect(compare).toHaveAttribute('aria-busy', 'true')
-    await expect(line).toBeVisible({ timeout: 20000 })
-    await expect(compare).toHaveAttribute('aria-pressed', 'true')
+    // Three tabs, a switch and a list fit on the smallest phone.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+    const tabs = await page.locator('.views > div').evaluateAll((all) => all.map((it) => it.getBoundingClientRect()).map(({ top, bottom }) => [top, bottom]))
+    expect(new Set(tabs.map(String)).size).toBe(1)
+    await expect(turned).toBeEnabled()
+    await expect(turned).not.toBeChecked()
+    expect(builders).toEqual([])
+    await turned.click()
+    await expect(state).toHaveText('preparing')
+    await expect(turned).toBeDisabled()
+    await expect(turned).toBeChecked({ timeout: 20000 })
+    await expect(state).toHaveText('optimized')
     await expect(page.locator('#share')).toHaveText(/% of the base/)
+    await expect(page.locator('#left b')).toHaveText('Bloddie, optimized')
     await page.locator('#file').setInputFiles(new URL('../src/anim/hop.json', import.meta.url).pathname)
-    await expect(line).toBeHidden()
-    await page.locator('#optimized').click()
-    await expect(page.locator('#bed iframe')).toBeVisible({ timeout: 20000 })
+    await expect(turned).toBeDisabled()
+    await expect(turned).not.toBeChecked()
+    await expect(page.locator('.switch')).toHaveAttribute('aria-busy', 'true')
+    await expect(turned).toBeChecked({ timeout: 20000 })
+    await expect(turned).toBeEnabled()
+    await expect(page.locator('#bed iframe')).toBeVisible()
+    // Who turns it off gets the original, and keeps it.
+    await turned.click()
+    await expect(page.locator('#bed iframe')).toBeHidden()
+    await expect(page.locator('#left b')).toHaveText('Bloddie, original')
     // Nothing waits for a file that nobody can play.
     await page.locator('#file').setInputFiles({ name: 'broken.riv', mimeType: '', buffer: Buffer.from('nothing') })
     await expect(page.locator('#said')).toHaveText('This is not a Rive file.')
-    await expect(page.locator('#optimized')).toBeDisabled()
-    await expect(compare).toBeDisabled()
+    await expect(turned).toBeDisabled()
+    await expect(turned).not.toBeChecked()
+  })
+
+  test('nothing of another player is loaded before somebody chooses it, and the comparison names the chosen one', async ({ page }) => {
+    const theirs: string[] = []
+    page.on('request', (request) => { if (/\/bench\//.test(request.url())) theirs.push(request.url()) })
+    await page.goto('/try.html')
+    await expect(page.locator('#info')).toHaveText(/700/)
+    const versus = page.locator('#versus'), rival = page.locator('#rival')
+    await expect(versus).toHaveText(/and lottie-web \(SVG, [\d.]+\sKB\)/)
+    await page.waitForTimeout(500)
+    expect(theirs).toEqual([])
+    await rival.selectOption({ label: 'lottie-web (canvas)' })
+    await expect(page.locator('#other')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#left b')).toHaveText('lottie-web (canvas)')
+    await expect(page.locator('#left span')).toHaveText(/^\d+ of \d+ fps$/, { timeout: 15000 })
+    expect(theirs.some((it) => it.includes('lottie.min.js'))).toBe(true)
+    // The file and the player, as the list of the benchmark has it.
+    const [file, player, sum] = (await versus.textContent())!.match(/[\d.]+(?=\sKB)/g)!.map(Number) as [number, number, number]
+    expect(player).toBeCloseTo(76318 / 1024, 1)
+    expect(sum).toBeCloseTo(file + player, 0)
+    await rival.selectOption({ label: 'ThorVG (its own player)' })
+    await expect(versus).toHaveText(/and ThorVG \(its own player, 281\.6\sKB\)/)
+    // Its controls work on the other player, too.
+    await page.locator('#toggle').click()
+    const at = () => page.locator('#frame').evaluate((it: HTMLInputElement) => Number(it.value))
+    await page.waitForTimeout(300)
+    const stood = await at()
+    await page.waitForTimeout(300)
+    expect(await at()).toBe(stood)
+  })
+
+  test('each file gets the players that can open it', async ({ page }) => {
+    await page.goto('/try.html')
+    await expect(page.locator('#info')).toHaveText(/700/)
+    const offered = page.locator('#rival option')
+    await expect(offered).toHaveCount(7)
+    await page.locator('#file').setInputFiles({ name: 'slide.riv', mimeType: 'application/octet-stream', buffer: slide() })
+    await expect(offered).toHaveText(['Rive (canvas)', 'Rive (WebGL2)'])
+    await expect(page.locator('#versus')).toHaveText(/and Rive \(canvas, [\d.]+\sKB\)/, { timeout: 15000 })
+    // Only dotlottie-web reads the archive.
+    await page.locator('#file').setInputFiles(new URL('../src/anim/drop.lottie', import.meta.url).pathname)
+    await expect(offered).toHaveText(['dotlottie-web (as it comes)', 'dotlottie-web (in a worker)'])
   })
 
   for (const width of [1280, 390]) test(`plays and saves results at ${width}px`, async ({ page, browserName }) => {
@@ -308,20 +365,20 @@ test.describe('the page for own files', () => {
     const bed = page.locator('#bed')
     const top = await bed.evaluate(it => it.getBoundingClientRect().top + scrollY)
     const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
-    const names = page.locator('#parts th'), was = page.locator('#parts td:nth-child(2)'), is = page.locator('#parts td:nth-child(3)'), original = page.locator('#original'), optimized = page.locator('#optimized')
+    const names = page.locator('#parts th'), was = page.locator('#parts td:nth-child(2)'), is = page.locator('#parts td:nth-child(3)'), optimized = page.locator('#built'), shown = page.locator('#left span')
     await expect(optimized).toBeEnabled()
+    const theirs = () => requests.filter((url) => url.includes('/bench/'))
     for (const file of ['logo.json', 'sea.riv', 'hop.json']) {
       const css = file === 'hop.json', rive = file === 'sea.riv'
       await page.locator('#file').setInputFiles(new URL(`../src/anim/${file}`, import.meta.url).pathname)
       // The original plays and says what it takes, before the other one is there.
-      await expect(original).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator('#left b')).toHaveText('Bloddie, original')
       await expect(names).toHaveText(['your file', 'Bloddie player', 'page script', 'worker script', ...(rive ? ['translator'] : []), 'engine', 'in total'])
       for (const it of await was.allTextContents()) expect(it).toMatch(/^[\d.]+ KB$/)
-      await expect(optimized).toContainText('KB', { timeout: 15000 })
-      await expect(page.locator('#versus')).toHaveText(new RegExp(`Your file \\([\\d.]+\\sKB\\) and ${rive ? 'Rive lite' : 'lottie-web light'} \\([\\d.]+\\sKB\\) weigh [\\d.]+ KB in total\\.$`))
-
-      await optimized.click()
-      await expect(optimized).toHaveAttribute('aria-pressed', 'true')
+      // The optimized one shows itself.
+      await expect(optimized).toBeChecked({ timeout: 15000 })
+      await expect(page.locator('#left b')).toHaveText('Bloddie, optimized')
+      await expect(page.locator('#versus')).toHaveText(new RegExp(`Your file \\([\\d.]+\\sKB\\) and ${rive ? 'Rive \\(canvas' : 'lottie-web \\(light, SVG'}, [\\d.]+\\sKB\\) weigh [\\d.]+ KB in total\\.$`))
       if (file === 'logo.json') {
         const sizes = ['page.js', 'raster.js', 'lines.wasm'].map((name) => gzipSync(readFileSync(new URL(`../../player/dist/plugins/compiled/${name}`, import.meta.url)), { level: 9 }).length)
         await expect(is).toHaveText([/KB/, kb(sizes[0]! + sizes[1]! + sizes[2]!), kb(sizes[0]!), kb(sizes[1]!), kb(sizes[2]!), /KB/])
@@ -334,8 +391,8 @@ test.describe('the page for own files', () => {
       if (css) {
         await expect(page.locator('#note')).toContainText('The browser plays it without a player.')
         await expect(is).toHaveText([/KB/, '–', '–', '–', '–', /KB/])
-        await expect(page.locator('#rate')).toHaveText('–')
-      } else if (!rive) await expect(page.locator('#rate')).toHaveText(/^\d+$/)
+        await expect(shown).toHaveText('–')
+      } else if (!rive) await expect(shown).toHaveText(/^\d+ of \d+ fps$/)
       await expect(page.locator('#build')).not.toContainText('NaN')
       if (css) await expect(page.locator('#first')).toBeHidden()
       else await expect.poll(() => page.locator('#first img').evaluate((it: HTMLImageElement) => it.complete && it.naturalWidth > 0)).toBe(true)
@@ -362,10 +419,14 @@ test.describe('the page for own files', () => {
         await page.evaluate(() => window.scrollTo(0, 0))
         await page.screenshot({ fullPage: true, path: `${process.env.SHOTS}/${file.split('.')[0]}-${width}.png` })
       }
-      // Both at the same moment, each on its side of the line, which a pointer and the keys move.
+      // Bloddie and another player at the same moment, each on its side of the line, which a pointer and the keys move.
+      if (file === 'logo.json') expect(theirs()).toEqual([])
       await page.locator('#compare').click()
-      const line = page.locator('#split'), other = page.locator(css ? '#bed iframe' : '#result')
+      const line = page.locator('#split'), other = page.locator('#bed .theirs')
       await expect(line).toBeVisible()
+      await expect(page.locator('#right b')).toHaveText(rive ? 'Rive (canvas)' : 'lottie-web (light, SVG)')
+      await expect(page.locator('#right span')).toHaveText(/^\d+ of \d+ fps$/, { timeout: 20000 })
+      expect(theirs().some((url) => url.endsWith('/bench/frame'))).toBe(true)
       await line.scrollIntoViewIfNeeded()
       const box = (await line.boundingBox())!, room = (await bed.boundingBox())!
       await page.mouse.move(box.x + box.width / 2, box.y + 20)
@@ -375,17 +436,17 @@ test.describe('the page for own files', () => {
       await expect(line).toHaveAttribute('aria-valuenow', '25')
       await page.keyboard.press('ArrowRight')
       await expect(line).toHaveAttribute('aria-valuenow', '27')
-      await expect(page.locator('#patient')).toHaveCSS('clip-path', /73%/)
       await expect(other).toHaveCSS('clip-path', /27%/)
       if (!rive) {
-        await expect(page.locator('#rate')).toHaveText(css ? /^\d+ \/ –$/ : /^\d+ \/ \d+$/)
         const at = () => page.locator('#frame').evaluate((it: HTMLInputElement) => Number(it.value)), was = await at()
         await expect.poll(at).not.toBe(was)
       }
       if (process.env.SHOTS && browserName === 'chromium') await page.screenshot({ path: `${process.env.SHOTS}/${file.split('.')[0]}-${width}-compare.png` })
-      await original.click()
+      await page.locator('#ours').click()
       await expect(line).toBeHidden()
       await expect(other).toBeHidden()
+      await optimized.click()
+      await expect(page.locator('#left b')).toHaveText('Bloddie, original')
       await page.waitForFunction(() => {
         const it = document.querySelector<HTMLElementTagNameMap['bloddie-player']>('#patient')!
         return it.src instanceof ArrayBuffer && !!it.player?.info
@@ -430,7 +491,7 @@ test.describe('the page for own files', () => {
     await expect(page.locator('#note')).toContainText('Large files take a while', { timeout: 7000 })
     await pick('hop.json')
     await expect(page.locator('body')).toHaveAttribute('data-stopped', 'yes', { timeout: 2000 })
-    await page.locator('#optimized').click({ timeout: 15000 })
+    await expect(page.locator('#built')).toBeChecked({ timeout: 15000 })
     await expect(page.locator('#note')).toContainText('HTML and CSS', { timeout: 15000 })
   })
   test('plays them with the engine', async ({ page }) => {
@@ -438,10 +499,12 @@ test.describe('the page for own files', () => {
     await page.locator('#file').setInputFiles(new URL('../src/anim/hop.json', import.meta.url).pathname)
     await expect(page.locator('#name')).toHaveText('hop.json')
     await expect(page.locator('#info')).toHaveText('320 × 200, 3.0 s, 60 fps')
-    expect(await moves(page, page.locator('#patient'))).toBe(true)
+    expect(await moves(page, page.locator('#bed'))).toBe(true)
+    // The optimized version takes its place, and stands still if the original did.
     await page.locator('#toggle').click()
+    await expect(page.locator('#built')).toBeChecked({ timeout: 15000 })
     await page.waitForTimeout(400)
-    expect(await moves(page, page.locator('#patient'), 700)).toBe(false)
+    expect(await moves(page, page.locator('#bed'), 700)).toBe(false)
   })
   test('loads the translator only for a Rive file and can return to Lottie', async ({ page }) => {
     const wasm: string[] = []
@@ -451,7 +514,7 @@ test.describe('the page for own files', () => {
     expect(wasm.some(url => url.includes('/riv-'))).toBe(false)
     await page.locator('#file').setInputFiles({ name: 'slide.riv', mimeType: 'application/octet-stream', buffer: slide() })
     await expect(page.locator('#info')).toHaveText('200 × 200, 1.0 s, 60 fps')
-    expect(await moves(page, page.locator('#patient'))).toBe(true)
+    expect(await moves(page, page.locator('#bed'))).toBe(true)
     expect(wasm.some(url => url.includes('reel-shapes-core'))).toBe(true)
     await page.locator('#file').setInputFiles(new URL('../src/anim/hop.json', import.meta.url).pathname)
     await expect(page.locator('#info')).toHaveText('320 × 200, 3.0 s, 60 fps')
@@ -520,6 +583,40 @@ test('neither the runner in the air nor the swimmer is cut off at the top, howev
     const [text, column] = await page.evaluate(() => ['.sea p', '#plays'].map((it) => document.querySelector(it)!.getBoundingClientRect().left))
     expect(text).toBeCloseTo(column!, 0)
   }
+})
+
+test('the benchmark shows its files with Bloddie, with another player and with both, and loads nothing before', async ({ page }) => {
+  const players: string[] = []
+  page.on('request', (request) => { if (/\/bench\//.test(request.url())) players.push(request.url()) })
+  await page.goto('/benchmark.html')
+  const left = page.locator('#left'), right = page.locator('#right'), fps = /^\d+ of \d+ fps$/
+  await page.locator('#compare').click()
+  await page.waitForTimeout(300)
+  expect(players).toEqual([])
+  await expect(page.locator('#block')).toBeDisabled()
+  await page.locator('#play').click()
+  await expect(left.locator('b')).toHaveText('Bloddie, optimized')
+  await expect(right.locator('b')).toHaveText('lottie-web (SVG)')
+  await expect(left.locator('span')).toHaveText(fps, { timeout: 20000 })
+  await expect(right.locator('span')).toHaveText(fps, { timeout: 20000 })
+  await expect(page.locator('#split')).toBeVisible()
+  await expect(page.locator('#block')).toBeEnabled()
+  expect(await page.frameLocator('#bed .theirs').locator('body > div').count()).toBe(9)
+  // The same file as the others, without the build.
+  await page.locator('#built').click()
+  await expect(left.locator('b')).toHaveText('Bloddie, original')
+  await expect(left.locator('span')).toHaveText(fps, { timeout: 20000 })
+  await page.locator('#many').fill('2')
+  await expect(page.locator('#count')).toHaveText('4')
+  await expect.poll(() => page.frameLocator('#bed .theirs').locator('body > div').count()).toBe(4)
+  // Rive files have Rive's players, and Bloddie has only what its build makes of them.
+  await page.locator('[data-format=rive]').click()
+  await expect(page.locator('#rival option')).toHaveText(['Rive (canvas)', 'Rive (WebGL2)'])
+  await expect(page.locator('#built')).toBeChecked()
+  await expect(page.locator('#built')).toBeDisabled()
+  await expect(right.locator('span')).toHaveText(fps, { timeout: 30000 })
+  await expect(left.locator('span')).toHaveText(fps, { timeout: 20000 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()!.width)
 })
 
 test('the button for the background says what it would do', async ({ page }) => {

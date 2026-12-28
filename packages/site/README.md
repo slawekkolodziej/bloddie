@@ -28,6 +28,7 @@ node scripts/relative.ts FOLDER   # builds it for any folder, with relative URLs
   Try gives the compiler two minutes. Choosing another file stops it.
   The sizes compare one animation on an empty page. They include the scripts and wasm the build chooses, compressed with gzip.
   The Rive preview also counts the translator and the modules it used.
+  The comparison below the table follows the other player that the visitor has chosen: its `load` in `src/scripts/players.ts`, and the file.
 - `src/pages/inside.astro` is what visitors see if they hold the drop in the name. The page loads it into a frame only then, because a page can only have one kind of player for Lottie files.
 
 ## How to write the texts
@@ -55,10 +56,33 @@ downloads them only after a visitor presses "start".
 
 - `src/scripts/players.ts` lists the players. `src/scripts/contestants.ts` starts them, in a frame of their own.
 - `benchmark/` has the files. All are examples of LottieFiles and Rive. Don't add our own, and don't choose files because Bloddie is good at them.
+- Under "see it yourself", the same files play on [the stage](#the-stage), as many as the visitor chooses. That part measures nothing for the results.
 - A page can't see everything: a worker looks free there, although it uses the processor. `scripts/bench-lab.ts` measures the same pages from the outside. It counts all threads, all bytes, and what is
   on the screen.
 - Each result has the best player first. Another player begins in each round.
 - After you update a player, run `node scripts/bench-loads.ts` and write the sizes into `players.ts`.
+
+## The stage
+
+Try and the benchmark show animations on the same stage: `src/components/Stage.astro` with `src/scripts/stage.ts`. It has three tabs.
+
+- *bloddie* plays the file with Bloddie. The switch chooses between the original file and what the build makes of it. It turns itself on when the optimized version is ready.
+- *other player* plays the same file with the player from the list, in the frame `/bench/frame`. Nothing of another player loads before a visitor opens this tab or *compare*.
+- *compare* plays both at the same place. The other player lies on top, right of the line. Both start at the same frame. Nothing corrects them later.
+
+A page gives the stage a `Show`: how to make Bloddie's sides, the files for the other players, and the players that can open them. A file of a visitor stays in the browser: the
+frame gets it as a `blob:` address.
+
+- lottie-web, ThorVG and Skottie can't open `.lottie` archives, so these files only offer dotlottie-web. A `.tgs` file is unpacked for the other players.
+- Rive has no way to seek, and nobody can seek in a state machine. The slider is disabled then.
+- Bloddie's tags don't load what is out of view. So the page scrolls the stage into view when a visitor chooses something on it.
+
+The label below the stage says how many new pictures a second a visitor sees, and how many the display can show: `71 of 120 fps`.
+
+- For a player that draws on the page, it is the frames of each animation, but not more than the times the display called the page.
+- For Bloddie and for dotlottie-web in a worker, it is the frames of each animation. Bloddie counts only animations in view, and only frames in which something changed.
+- The number of the display comes from the time between two calls of the page. The highest one counts, because a busy page finds too little.
+- `node scripts/fps.ts` compares what the players say with what the display got, from a trace of Chromium. Needs an idle machine.
 
 ## The trial
 
