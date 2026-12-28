@@ -50,6 +50,8 @@ let playing = true
 let clock = 0
 /** Each arrangement has a number, so that one which waited knows if it is still wanted. */
 let turns = 0
+/** The visitor has turned the optimized version off. Files that have both versions from the start, as in the benchmark, begin with the original then. */
+let off = false
 /** Called when the visitor has chosen another player. */
 let chose = () => {}
 export const onRival = (call: () => void) => (chose = call)
@@ -156,7 +158,7 @@ export const inView = () => bed.scrollIntoView({ block: 'nearest', behavior: 'in
 export function load(next: Show, busy = false) {
   clear()
   show = next
-  built.checked = !!next.optimized
+  built.checked = !!next.optimized && !(off && next.original)
   wait(busy)
   const last = rival.value
   rival.replaceChildren(...next.rivals.map((it) => new Option(nameOf(it), it.name, false, it.name === last)))
@@ -198,6 +200,7 @@ built.onchange = () => {
     wait(true)
     return show?.prepare?.()
   }
+  off = !built.checked
   go(view === 'other' ? 'ours' : view)
 }
 rival.onchange = () => {

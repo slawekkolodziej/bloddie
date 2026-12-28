@@ -356,6 +356,8 @@ test.describe('the page for own files', () => {
   })
 
   for (const width of [1280, 390]) test(`plays and saves results at ${width}px`, async ({ page, browserName }) => {
+    // Three files, and another player for each.
+    test.setTimeout(90_000)
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
     const requests: string[] = []
     page.on('request', request => requests.push(request.url()))
@@ -503,7 +505,8 @@ test.describe('the page for own files', () => {
     // The optimized version takes its place, and stands still if the original did.
     await page.locator('#toggle').click()
     await expect(page.locator('#built')).toBeChecked({ timeout: 15000 })
-    await page.waitForTimeout(400)
+    await expect(page.locator('#bed iframe')).toBeVisible()
+    await page.waitForTimeout(800)
     expect(await moves(page, page.locator('#bed'), 700)).toBe(false)
   })
   test('loads the translator only for a Rive file and can return to Lottie', async ({ page }) => {
