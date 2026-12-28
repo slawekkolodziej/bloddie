@@ -3,6 +3,7 @@ import Bloddie from 'bloddie/astro/Bloddie.astro'
 import mark from '../anim/logo.json?bloddie'
 import logo from '../../../../docs/logo/logo-moves.svg?url'
 import Page from '../components/Page.astro'
+import Stage from '../components/Stage.astro'
 import { playerSizes } from '../../scripts/player-sizes.ts'
 import { workerOf } from '../../../tiny/parts.ts'
 import { workerFor } from '../../../core/src/program.ts'
@@ -15,31 +16,17 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
     <div class="about">
       <h1>your file, please</h1>
       <p>Drop a <code>.json</code>, <code>.lottie</code>, <code>.tgs</code> or <code>.riv</code> file here. It stays in your browser.</p>
-      <p>The original plays at once. Bloddie prepares the version for your visitors in the meantime.</p>
+      <p>The original plays at once. Bloddie prepares the version for your visitors in the meantime, and shows it when it is ready.</p>
       <p><label class="push pick"><input type="file" id="file" accept=".json,.lottie,.tgs,.riv,application/json" />Pick a file</label></p>
       <p id="said" role="status"></p>
     </div>
-    <div class="preview">
-      <div class="versions" role="group" aria-label="Version">
-        <button type="button" id="original" aria-pressed="true">original <small>–</small></button>
-        <button type="button" id="optimized" aria-pressed="false" disabled>optimized <small>–</small></button>
-        <button type="button" id="compare" aria-pressed="false" disabled>compare <small>both</small></button>
-      </div>
-      <div class="bed" id="bed"><Bloddie src={mark} render="engine" id="patient" autoplay loop role="img" aria-label="Your animation" width={700} height={420} />
-        <div id="split" role="slider" tabindex="0" aria-label="Where the original ends and the optimized version begins" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden></div>
-      </div>
-      <div class="controls">
-        <button type="button" class="push" id="toggle">pause</button>
-        <input type="range" id="frame" min="0" max="1" step="0.5" value="0" aria-label="frame" />
-        <button type="button" class="push quiet" id="paper">on white</button>
-      </div>
-      <dl>
+    <Stage>
+      <Bloddie src={mark} render="engine" id="patient" autoplay loop role="img" aria-label="Your animation" width={700} height={420} />
+      <dl slot="more">
         <div><dt>patient</dt><dd id="name">our logo, for practice</dd></div>
         <div><dt>size, length</dt><dd id="info">–</dd></div>
-        <div><dt>ms per frame</dt><dd id="busy">–</dd></div>
-        <div><dt>frames per second</dt><dd id="rate">–</dd></div>
       </dl>
-    </div>
+    </Stage>
     <div id="build" data-sizes={JSON.stringify(playerSizes(workerOf, workerFor))} aria-live="polite">
       <table id="sizes" hidden>
         <caption>Bloddie stats:</caption>

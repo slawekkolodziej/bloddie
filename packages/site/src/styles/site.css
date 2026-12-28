@@ -283,16 +283,20 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .bed > :is(bloddie-player, iframe) { position: absolute; inset: 0 }
 /* Both play in full, and each shows its half. That costs no drawing. */
 .bed.compare { --at: 50% }
-.bed.compare #patient { clip-path: inset(0 calc(100% - var(--at)) 0 0) }
-.bed.compare > :is(#result, iframe) { clip-path: inset(0 0 0 var(--at)) }
-.bed.compare::before, .bed.compare::after { position: absolute; top: 10px; z-index: 1; font-size: 13px; color: var(--grey); pointer-events: none }
-.bed.compare::before { content: "original"; left: 14px }
-.bed.compare::after { content: "optimized"; right: 14px }
+/* The other player lies on top, from the line on, with the color of the bed. Bloddie is whole below it: what it has out of view, it would not load. */
+.bed.compare > .theirs { clip-path: inset(0 0 0 var(--at)); background: inherit }
+/* Who is on which side of the line, and how many new pictures a second each shows. Three lines are always there, so nothing below moves. */
+.who { display: flex; justify-content: space-between; gap: 16px; height: 63px; margin-top: 8px; font-size: 13px; line-height: 21px; font-variant-numeric: tabular-nums }
+.who p { margin: 0; min-width: 0 }
+.who p + p { text-align: right }
+.who :is(b, span, small) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.who b { font-weight: 400; color: var(--grey) }
+.who span { color: var(--red); font-weight: 600 }
 #split { position: absolute; z-index: 2; inset: 0 auto 0 var(--at); width: 44px; margin-left: -22px; cursor: ew-resize; touch-action: none; background: linear-gradient(var(--red), var(--red)) 50% 0 / 2px 100% no-repeat }
 #split:focus-visible { outline: none }
 #split:focus-visible::after { outline: 2px solid var(--bone); outline-offset: 2px }
 #split::after { content: "↔"; position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: 34px; line-height: 34px; border-radius: 50%; background: var(--red); color: var(--ink); text-align: center; font-size: 22px; font-weight: 700 }
-.controls { display: flex; align-items: center; gap: 22px; margin-top: 16px }
+.controls { display: flex; align-items: center; gap: 22px; margin-top: 8px }
 .controls input { flex: 1; min-width: 80px; accent-color: var(--red); height: 24px }
 .pick { display: inline-block; cursor: pointer }
 .pick input { position: absolute; opacity: 0; width: 1px; height: 1px }
@@ -300,13 +304,30 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .ward [role=status] { color: var(--red); height: 50px; overflow: auto; overflow-wrap: anywhere }
 .ward .preview { grid-column: 2; grid-row: 2 / span 2 }
 .ward .about { align-self: start }
-.ward .versions { display: flex; gap: 2px }
-.versions button { padding: 11px 18px; font-size: 14px; line-height: 24px; text-transform: uppercase; letter-spacing: .06em; color: var(--grey); border-top: 2px solid transparent }
-.versions [aria-busy=true] { color: var(--red) }
-.versions [aria-pressed=true] { background: var(--box); color: var(--bone); border-color: var(--red) }
-.versions button:not([disabled]):hover { color: var(--bone) }
-.versions [disabled] { cursor: default; opacity: .7 }
-.versions small { display: inline-block; min-width: 9ch; height: 24px; vertical-align: top; margin-left: 1ch; font-size: 13px; text-transform: none; letter-spacing: 0; text-align: left }
+/* Three tabs. Two of them have something to choose below their name, which is not a part of the button. */
+.views { display: flex; gap: 2px }
+.views > div { flex: 1 1 0; display: flex; flex-direction: column; gap: 0 12px; padding: 0 10px 8px; border-top: 2px solid transparent; color: var(--grey); min-width: 0 }
+.views > div:last-child { flex: 0 0 auto }
+.views > div:has([aria-pressed=true]) { background: var(--box); color: var(--bone); border-color: var(--red) }
+.views button { padding: 8px 0 0; font-size: 13px; line-height: 24px; text-transform: uppercase; text-align: left; color: inherit; white-space: nowrap }
+.views button:hover { color: var(--bone) }
+.views button:last-child { padding-bottom: 32px }
+.views select { font: inherit; font-size: 13px; color: inherit; background: var(--ink); border: 1px solid var(--line); border-radius: 0; height: 28px; margin-top: 4px; padding: 0 4px; min-width: 0; width: 100% }
+.views .switch { height: 32px }
+.switch { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 24px; cursor: pointer }
+.switch span { min-width: 9ch }
+.switch span:first-child { min-width: 0; display: none }
+@media (min-width: 700px) { .race .switch span:first-child { display: inline } }
+.switch input { appearance: none; flex: none; width: 36px; height: 20px; margin: 0; border-radius: 10px; background: var(--line); position: relative; cursor: inherit; transition: background .15s }
+.switch input::before { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--bone); transition: translate .15s }
+.switch input:checked { background: var(--red) }
+.switch input:checked::before { translate: 16px }
+.switch:has(:disabled) { cursor: default }
+.switch :disabled { opacity: .5 }
+.switch[aria-busy=true] span:last-child { color: var(--red) }
+.switch input:not(:checked) ~ span, .switch:has(:checked) span:first-child { color: var(--grey) }
+.switch:has(:checked) span:last-child { color: var(--bone) }
+@media (prefers-reduced-motion: reduce) { .switch input, .switch input::before { transition: none } }
 .ward #build { min-height: 560px; overflow-wrap: anywhere }
 .ward #sizes { width: 100%; margin: 0; border-collapse: collapse; color: var(--grey); font-size: 14px; line-height: 26px }
 .ward #sizes :is(th, td) { padding: 0; font-weight: 400; text-align: left; white-space: nowrap }
@@ -332,13 +353,19 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
   .ward { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; padding: 0 20px; margin-top: 0; gap: 14px }
   .ward dl { order: 1; margin-top: 6px }
   .ward .controls { margin: 0 0 12px; gap: 12px }
-  .ward .versions { margin-bottom: -14px }
-  .versions button { flex: 1 }
-  .versions small { display: block; margin-left: 0 }
+  .ward .views { margin-bottom: -14px }
+  .ward .who { margin: -6px 0 -8px }
   .ward .bed { height: min(42vh, 65vw) }
   .ward .about { position: relative; padding-bottom: 36px }
   .ward #said { position: absolute; bottom: 0; margin: 0; font-size: 13px; line-height: 16px }
 }
 
-@media (max-width: 420px) { .versions button { padding-inline: 8px; letter-spacing: 0 } }
+/* Where there is room, all are in one line. */
+@media (min-width: 1280px) {
+  .ward .views > div { flex: none; flex-direction: row; align-items: center; padding: 0 16px 0 0 }
+  .ward .views button { padding: 11px 0 11px 16px; font-size: 14px; letter-spacing: .06em }
+  .ward .views button:last-child { margin-right: -16px; padding-right: 16px }
+  .ward .views select { width: 29ch; margin: 0 }
+  .ward .switch span:first-child { display: inline }
+}
 @media (max-width: 600px) { .sea > div, .sea > div > div { display: grid; gap: 14px } }

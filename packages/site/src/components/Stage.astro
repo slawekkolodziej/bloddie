@@ -1,0 +1,29 @@
+---
+/**
+ * Where an animation plays: with Bloddie, with another player, or with both and a line between them. `src/scripts/stage.ts` belongs to it.
+ * The slot is what plays before a script has run, and `more` is for what a page adds to the controls.
+ */
+---
+<div class="preview">
+  <div class="views" role="group" aria-label="Who plays">
+    <div>
+      <button type="button" id="ours" aria-pressed="true">bloddie</button>
+      <label class="switch"><span>original</span><input type="checkbox" role="switch" id="built" aria-label="Play the optimized file" disabled /><span id="state">optimized</span></label>
+    </div>
+    <div>
+      <button type="button" id="other" aria-pressed="false">other player</button>
+      <select id="rival" aria-label="Other player"></select>
+    </div>
+    <div><button type="button" id="compare" aria-pressed="false">compare</button></div>
+  </div>
+  <div class="bed" id="bed"><slot />
+    <div id="split" role="slider" tabindex="0" aria-label="Where Bloddie ends and the other player begins" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden></div>
+  </div>
+  <div class="who" aria-live="off"><p id="left"><b></b><span>–</span><small></small></p><p id="right" hidden><b></b><span>–</span><small></small></p></div>
+  <div class="controls">
+    <button type="button" class="push" id="toggle">pause</button>
+    <input type="range" id="frame" min="0" max="1" step="0.001" value="0" aria-label="Position in the animation" />
+    <button type="button" class="push quiet" id="paper">on white</button>
+  </div>
+  <slot name="more" />
+</div>

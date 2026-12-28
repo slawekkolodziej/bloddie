@@ -7,8 +7,12 @@ export type Format = 'lottie' | 'rive'
 export interface Film { name: string; file: string; tag: string }
 export type Shown = Record<Format, Film[]>
 
-/** Starts one animation in each cell. Ends when all have loaded, with a counter of the frames that all of them have drawn so far. */
-type Start = (cells: HTMLElement[], films: Film[]) => Promise<() => number | Promise<number>>
+/** What the stage needs to steer a player, where the player has it. `part` is 0 at the first frame and 1 at the last. */
+export interface Steer { run?(on: boolean): void; seek?(part: number): void; at?(): number }
+/** `drawn` counts the frames that all of them have drawn so far. `among` is there if not all of them draw: Bloddie leaves out what is not in view. */
+type Running = Steer & { drawn(): number | Promise<number>; among?(): Promise<number> }
+/** Starts one animation in each cell. Ends when all have loaded. */
+type Start = (cells: HTMLElement[], films: Film[]) => Promise<Running>
 
 /** No player gets more than this: three pixels for one would triple the work of those that take all they can get. */
 const ratio = Math.min(devicePixelRatio, 2)
@@ -19,14 +23,29 @@ const load = (url: string) => import(/* @vite-ignore */ url)
 const script = (src: string) => new Promise<void>((done, lost) => document.head.append(Object.assign(document.createElement('script'), { src, onload: () => done(), onerror: () => lost(new Error(`${src} cannot be loaded`)) })))
 const each = <T>(cells: HTMLElement[], films: Film[], one: (cell: HTMLElement, film: Film) => Promise<T> | T) => Promise.all(cells.map((cell, i) => one(cell, films[i % films.length]!)))
 
+type Ours = import('bloddie').Player
+function ours(all: Ours[]): Steer {
+  const span = ({ info }: Ours) => [info!.firstFrame, info!.lastFrame - info!.firstFrame || 1] as const
+  let frame: number | undefined
+  return {
+    run: (on) => all.forEach((it) => on ? it.play() : it.pause()),
+    seek: (part) => all.forEach((it) => it.seek(span(it)[0] + part * span(it)[1])),
+    at() {
+      // The worker only reports its frames to somebody who asks.
+      if (frame === undefined) all[0]!.on('frame', (now) => (frame = now))
+      return ((frame ??= span(all[0]!)[0]) - span(all[0]!)[0]) / span(all[0]!)[1]
+    },
+  }
+}
+
 const bloddie: Start = async (cells, films) => {
   const { Player, stats } = await load(`${home}bloddie/index.js`)
-  await each(cells, films, (cell, { file }) => new Promise<void>((done, lost) => {
+  const all = await each(cells, films, (cell, { file }) => new Promise<Ours>((done, lost) => {
     const player = new Player(canvasIn(cell), { src: file, autoplay: true, loop: true, adaptiveResolution: false, reducedMotion: 'ignore' })
-    player.on('ready', () => done())
+    player.on('ready', () => done(player))
     player.on('error', lost)
   }))
-  return async () => (await stats()).renders
+  return { drawn: async () => (await stats()).renders, among: async () => (await stats()).playing, ...ours(all) }
 }
 
 const built: Start = async (cells, films) => {
@@ -39,19 +58,24 @@ const built: Start = async (cells, films) => {
   })
   const { stats } = await load(`${home}bloddie/optimized.js`)
   await all
-  return async () => (await stats()).renders
+  return { drawn: async () => (await stats()).renders, among: async () => (await stats()).playing, ...ours(cells.map((cell) => (cell.firstElementChild as unknown as { player: Ours }).player)) }
 }
 
 const lottieWeb = (renderer: 'svg' | 'canvas', file = 'lottie.min.js'): Start => async (cells, films) => {
   await script(`${home}npm/lottie-web/${file}`)
   let drawn = 0
-  await each(cells, films, (container, { file: path }) => new Promise<void>((done, lost) => {
+  const all = await each(cells, films, (container, { file: path }) => new Promise<any>((done, lost) => {
     const it = (window as any).lottie.loadAnimation({ container, renderer, path, loop: true, autoplay: true, ...(renderer === 'canvas' && { rendererSettings: { dpr: ratio } }) })
-    it.addEventListener('DOMLoaded', () => done())
+    it.addEventListener('DOMLoaded', () => done(it))
     it.addEventListener('data_failed', () => lost(new Error(`${path} cannot be loaded`)))
     it.addEventListener('enterFrame', () => void drawn++)
   }))
-  return () => drawn
+  return {
+    drawn: () => drawn,
+    run: (on) => all.forEach((it) => on ? it.play() : it.pause()),
+    seek: (part) => all.forEach((it) => it.goToAndStop(part * (it.totalFrames - 1), true)),
+    at: () => all[0].currentFrame / (all[0].totalFrames - 1 || 1),
+  }
 }
 
 const dotLottie = (name: 'DotLottie' | 'DotLottieWorker'): Start => async (cells, films) => {
@@ -60,13 +84,18 @@ const dotLottie = (name: 'DotLottie' | 'DotLottieWorker'): Start => async (cells
   Player.setWasmUrl(at('dotlottie-player.simd.wasm'))
   if (name === 'DotLottieWorker') Player.setWorkerUrl(at('dotlottie.worker.js'))
   let drawn = 0
-  await each(cells, films, (cell, { file }) => new Promise<void>((done, lost) => {
+  const all = await each(cells, films, (cell, { file }) => new Promise<any>((done, lost) => {
     const player = new Player({ canvas: canvasIn(cell), src: new URL(file, location.href).href, autoplay: true, loop: true, renderConfig: { autoResize: true, devicePixelRatio: ratio } })
-    player.addEventListener('load', () => done())
+    player.addEventListener('load', () => done(player))
     player.addEventListener('loadError', ({ error }: { error: Error }) => lost(error))
     player.addEventListener('render', () => void drawn++)
   }))
-  return () => drawn
+  return {
+    drawn: () => drawn,
+    run: (on) => all.forEach((it) => on ? it.play() : it.pause()),
+    seek: (part) => all.forEach((it) => it.setFrame(part * (it.totalFrames - 1))),
+    at: () => all[0].currentFrame / (all[0].totalFrames - 1 || 1),
+  }
 }
 
 /** Its own player, whose engine dotlottie-web has, too. */
@@ -76,14 +105,19 @@ const thorvg: Start = async (cells, films) => {
   Object.defineProperty(window, 'devicePixelRatio', { value: 1 + (ratio - 1) / 0.75 })
   await load(at('lottie-player.esm.js'))
   let drawn = 0
-  await each(cells, films, (cell, { file: src }) => new Promise<void>((done, lost) => {
+  const all = await each(cells, films, (cell, { file: src }) => new Promise<any>((done, lost) => {
     const player = Object.assign(document.createElement('lottie-player'), { wasmUrl: at('thorvg.wasm'), src, autoPlay: true, loop: true })
-    player.addEventListener('load', () => done())
+    player.addEventListener('load', () => done(player))
     player.addEventListener('error', () => lost(new Error(`${src} cannot be loaded`)))
     player.addEventListener('frame', () => void drawn++)
     cell.append(player)
   }))
-  return () => drawn
+  return {
+    drawn: () => drawn,
+    run: (on) => all.forEach((it) => on ? it.play() : it.pause()),
+    seek: (part) => all.forEach((it) => it.seek(part * it.totalFrame)),
+    at: () => all[0].currentFrame / (all[0].totalFrame || 1),
+  }
 }
 
 /** It has no player for the web, only what draws a frame. So the clock is ours. */
@@ -94,14 +128,15 @@ const skottie: Start = async (cells, films) => {
   // Browsers allow about 16 canvases with WebGL, so all are drawn in one and copied from there, as Rive's player does it.
   const { clientWidth, clientHeight } = cells[0]!, room = Object.assign(document.createElement('canvas'), { width: Math.round(clientWidth * ratio), height: Math.round(clientHeight * ratio) }), { width, height } = room
   const surface = kit.MakeWebGLCanvasSurface(room), to = surface.getCanvas()
-  let drawn = 0
+  let drawn = 0, time = 0, from = 0, last = 0, on = true, stale = false, length = 1
   const draws = await each(cells, films, async (cell, { file }) => {
     const animation = kit.MakeManagedAnimation(await (await fetch(file)).text()), context = Object.assign(canvasIn(cell), { width, height }).getContext('2d')!
     const [wide, high] = animation.size(), scale = Math.min(width / wide, height / high), x = (width - wide * scale) / 2, y = (height - high * scale) / 2
-    const box = kit.LTRBRect(x, y, width - x, height - y), from = performance.now()
-    return (now: number) => {
+    const box = kit.LTRBRect(x, y, width - x, height - y)
+    length = animation.duration()
+    return () => {
       to.clear(kit.TRANSPARENT)
-      animation.seek(((Math.max(0, now - from) / 1000) / animation.duration()) % 1)
+      animation.seek((from + time / 1000 / animation.duration()) % 1)
       animation.render(to, box)
       surface.flush()
       context.clearRect(0, 0, width, height)
@@ -111,10 +146,19 @@ const skottie: Start = async (cells, films) => {
   })
   const step = (now: number) => {
     requestAnimationFrame(step)
-    for (const draw of draws) draw(now)
+    if (on) time += now - (last || now)
+    last = now
+    if (!on && !stale) return
+    stale = false
+    for (const draw of draws) draw()
   }
   requestAnimationFrame(step)
-  return () => drawn
+  return {
+    drawn: () => drawn,
+    run: (now) => void (on = now),
+    seek: (part) => void (from = part, time = 0, stale = true),
+    at: () => (from + time / 1000 / length) % 1,
+  }
 }
 
 const rive = (build: 'canvas' | 'webgl2'): Start => async (cells, films) => {
@@ -124,18 +168,23 @@ const rive = (build: 'canvas' | 'webgl2'): Start => async (cells, films) => {
   RuntimeLoader.setWasmUrl(at('rive.wasm'))
   RuntimeLoader.setWasmFallbackUrl(at('rive_fallback.wasm'))
   let drawn = 0
-  await each(cells, films, (cell, { name, file: src }) => new Promise<void>((done, lost) => {
+  const all = await each(cells, films, (cell, { name, file: src }) => new Promise<any>((done, lost) => {
     const it = new Rive({
       src, canvas: canvasIn(cell), autoplay: true, autoBind: true, layout: new Layout({ fit: Fit.Contain, alignment: Alignment.Center }),
       // Browsers allow about 16 canvases with WebGL. With this, Rive's own answer to that, all share one.
       useOffscreenRenderer: true,
       ...(machines[name] && { stateMachines: machines[name] }),
-      onLoad: () => (it.resizeDrawingSurfaceToCanvas(ratio), done()),
+      onLoad: () => {
+        it.resizeDrawingSurfaceToCanvas(ratio)
+        // A file of a visitor has no name here. Without one, Rive plays a timeline and leaves the state machine alone.
+        if (!machines[name] && it.stateMachineNames[0]) (it.stop(), it.play(it.stateMachineNames[0]))
+        done(it)
+      },
       onLoadError: () => lost(new Error(`${src} cannot be loaded`)),
       onAdvance: () => void drawn++,
     })
   }))
-  return () => drawn
+  return { drawn: () => drawn, run: (on) => all.forEach((it) => on ? it.play() : it.pause()) }
 }
 /** Rive only starts a state machine if one names it. Bloddie takes the first by itself. */
 const machines: Record<string, string> = { truck: 'drive', birb: 'birb', apple: 'Apple', jigsaw: 'State Machine 1' }
@@ -159,27 +208,28 @@ export interface Measured {
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 /** What comes after the browser has drawn: the first message that the page gets. */
 const { port1, port2 } = new MessageChannel()
-let began = 0, spent = 0, calls = 0, last = 0, gap = 0
+let began = 0, spent = 0, calls = 0, ticks = 0, last = 0, gap = 0
 port1.onmessage = () => { spent += performance.now() - began }
 /** Asked first, before any player, so it is also called first each time. */
 function meter(now: number) {
   requestAnimationFrame(meter)
   began = performance.now()
   calls++
+  ticks++
   gap = Math.max(gap, now - last)
   last = now
   port2.postMessage(0)
 }
 requestAnimationFrame(meter)
 
-let count: () => number | Promise<number> = () => 0, many = 1
+let running: Running = { drawn: () => 0 }, many = 1
 
 /** In ms, from when the page was asked for. */
 export interface First { seen: number; moves: number }
 /** For a page that has its one animation already. */
 async function first(name: Name, film: Film): Promise<First> {
   const started = await contestants[name]([document.querySelector<HTMLElement>('body > div')!], [{ ...film, file: film.file.replace('/bench/', home) }])
-  while (!await started()) await new Promise(requestAnimationFrame)
+  while (!await started.drawn()) await new Promise(requestAnimationFrame)
   await new Promise(requestAnimationFrame)
   const moves = performance.now()
   // There is nothing else on the page, so this is the picture in the HTML. What draws on a canvas is not always in it.
@@ -191,29 +241,34 @@ const contest = {
   first: player ? first(player as Name, JSON.parse(film!)) : undefined,
   /** Fills the page with `n` animations, and says how long that took, until the last one has drawn. */
   async start(name: Name, films: Film[], n: number): Promise<number> {
-    const across = Math.ceil(Math.sqrt(n * innerWidth / innerHeight)), down = Math.ceil(n / across), from = performance.now()
+    // As many across as leaves the least room empty. In the square of the benchmark that is the root of `n`.
+    const across = Math.round(Math.sqrt(n * innerWidth / innerHeight)) || 1, down = Math.ceil(n / across), from = performance.now()
     document.body.style.cssText = `grid-template:repeat(${down},minmax(0,1fr))/repeat(${across},minmax(0,1fr))`
     const cells = Array.from({ length: n }, () => document.body.appendChild(document.createElement('div')))
     many = n
-    count = await contestants[name](cells, films)
-    while (await count() < n) await new Promise(requestAnimationFrame)
+    running = await contestants[name](cells, films)
+    while (await running.drawn() < n) await new Promise(requestAnimationFrame)
     return performance.now() - from
   },
   async measure(ms: number): Promise<Measured> {
-    const drawn = await count(), from = performance.now()
+    const drawn = await running.drawn(), from = performance.now()
     spent = calls = gap = 0
     last = from
     await pause(ms)
     const seconds = (performance.now() - from) / 1000, page = calls / seconds, busy = spent / seconds
-    return { page, busy, gap, frames: (await count() - drawn) / many / seconds }
+    return { page, busy, gap, frames: (await running.drawn() - drawn) / many / seconds }
   },
+  /** For the stage, which shows what the visitor chooses and never measures like the benchmark. */
+  steer: () => running,
+  /** Times that the display has called this page so far. */
+  ticks: () => ticks,
   /** How many frames each animation draws while the page works for so long. */
   async block(ms: number): Promise<number> {
-    const drawn = await count(), until = performance.now() + ms
+    const drawn = await running.drawn(), until = performance.now() + ms
     while (performance.now() < until);
     // What a worker has said in the meantime is still on its way.
     for (let i = 0; i < 3; i++) await pause(0)
-    return (await count() - drawn) / many
+    return (await running.drawn() - drawn) / many
   },
 }
 export type Contest = typeof contest
