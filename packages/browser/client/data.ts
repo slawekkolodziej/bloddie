@@ -1,5 +1,6 @@
 /** The list of files, and what the server says about them. */
-import { nameOf, type FileInfo, type Layers, type Listing, type Made, type Mark, type Setup, type Way } from '../server/files.ts'
+import { nameOf, type FileInfo, type Listing, type Made, type Mark, type Setup, type Way } from '../server/files.ts'
+import type { Layers } from './riv.ts'
 
 export type { FileInfo, Made, Mark, Setup, Verdict, Way } from '../server/files.ts'
 export { VERDICTS } from '../server/files.ts'

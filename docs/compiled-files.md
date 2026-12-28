@@ -2,8 +2,6 @@
 
 The build and `optimize()` turn most animations into something smaller: CSS where that fits, and a compiled file otherwise. This page is about the compiled file, which ends in `.bin`.
 
-To look into one, open your animation on [the page for your own files](https://bloddie.pages.dev/try) and choose "what's inside the optimized file".
-
 A Lottie file describes layers, shapes and effects. The player has to work out the picture from them in each frame. A compiled file has the result of that work: a list of drawings,
 from back to front, and when each of them changes. So its player only has to draw. It is smaller, and for simple files less than half as large. [Why we do this](decisions/0003-flat-files.md), with measurements.
 

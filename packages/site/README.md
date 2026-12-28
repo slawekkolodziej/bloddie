@@ -71,13 +71,13 @@ Try and the benchmark show animations on the same stage: `src/components/Stage.a
 - *competitor* plays the same file with the player from the list, in the frame `/bench/frame`. Nothing of another player loads before a visitor opens this tab or *compare*.
 - *compare* plays both at the same place. The other player lies on top, right of the line. Both start at the same frame. Nothing corrects them later.
 
-Below the stage, Try shows what the optimized file has in it (`src/scripts/xray.ts`). It reads the same file that visitors would get. Nothing of this loads before somebody opens it.
-If [the format](../../docs/compiled-files.md) changes, change it too.
-
 A page gives the stage a `Show`: how to make Bloddie's sides, the files for the other players, and the players that can open them. A file of a visitor stays in the browser: the
 frame gets it as a `blob:` address.
 
-- lottie-web, ThorVG and Skottie can't open `.lottie` archives, so these files only offer dotlottie-web. A `.tgs` file is unpacked for the other players.
+- lottie-web, ThorVG and Skottie can't open `.lottie` archives, so they get the first animation in it, with its images and without its sounds. A `.tgs` file is unpacked for the other players.
+- If a file has state machines, Try lists them with their states and inputs. All players that know state machines get the same file and the same inputs. In a `.lottie` file, only dotlottie-web does.
+- No player can go to a state by itself. So `src/scripts/machines.ts` makes a copy of the file that begins in the chosen state, with inputs that keep it there. This copy can't be downloaded.
+  The readers are those of the [corpus browser](../browser).
 - Rive has no way to seek, and nobody can seek in a state machine. The slider is disabled then.
 - Bloddie's tags don't load what is out of view. So the page scrolls the stage into view when a visitor chooses something on it.
 

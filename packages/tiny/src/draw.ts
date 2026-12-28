@@ -73,7 +73,7 @@ const hold = (yes: boolean) => {
 }
 
 /** What is written there, unpacked. */
-export function unpack(bytes: Uint8Array, at: number[], end: number) {
+function unpack(bytes: Uint8Array, at: number[], end: number) {
   const tape: number[] = []
   const open: number[] = []
   const named = [0, 0]

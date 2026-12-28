@@ -3,9 +3,9 @@ import { stats, type AnimationInfo, type Stats } from 'bloddie'
 import 'bloddie/element'
 import type { Report } from 'bloddie/optimize/browser'
 import type { Parts } from '../../scripts/player-sizes.ts'
-import { players as contenders } from './players.ts'
-import type { Inside } from './xray.ts'
-import { chosen as rival, load, onRival, ready, suggest, type Show, type Side } from './stage.ts'
+import { players as contenders, type Player } from './players.ts'
+import type { Machines, Value } from './machines.ts'
+import { chosen as rival, load, onRival, ready, rivals, suggest, tell as steer, type Show, type Side } from './stage.ts'
 
 const by = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 type Tag = HTMLElementTagNameMap['bloddie-player']
@@ -16,12 +16,21 @@ const bed = by('bed'), said = by('said'), save = by<HTMLAnchorElement>('save')
 type Read = () => Promise<Stats | undefined>
 let job: AbortController | undefined
 const total = (parts: Parts) => parts.reduce((sum, [, bytes]) => sum + bytes, 0)
+/** Whether a player can open a file as it is. Only dotlottie-web reads the archive. */
+const opens = ({ name }: Player, file: string) => !/\.lottie$/i.test(file) || name.startsWith('dotlottie')
+/** Those that can show a file, and for a state machine in an archive only those that know what that is. */
+const rivalsFor = (name: string, acts = false) => contenders[/\.riv$/i.test(name) ? 'rive' : 'lottie'].filter((it) => !it.ours && (!acts || opens(it, name)))
 const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`
 const attributes = { autoplay: true, loop: true }
+/** The state machine that the visitor has chosen, or empty for none. Without a choice, it is as the file says. */
+let acting: string | undefined
+/** The file is not as the visitor has it: it begins in another state. */
+let moved = false
+const asked = () => (acting === undefined ? {} : { 'state-machine': acting || 'false' })
 const { players, modules, preview: translator, previewModules, zip, rich } = JSON.parse(by('build').dataset.sizes!) as ReturnType<typeof import('../../scripts/player-sizes.ts').playerSizes>
 
 /** The file as a visitor would get it, with all that it takes to play it. */
-interface Version { parts?: Parts; note?: string; first?: { src: string; bytes: number }; save?: { url: string; name: string }; inside?: Inside }
+interface Version { parts?: Parts; note?: string; first?: { src: string; bytes: number }; save?: { url: string; name: string } }
 type Name = 'original' | 'optimized'
 let versions: Record<Name, Version> = { original: {}, optimized: {} }
 
@@ -42,6 +51,9 @@ function rows(before: Parts, after?: Parts) {
   ] as const
 }
 
+/** Bytes of what a player gets that cannot open the file as it is, if that is another one. */
+let loose: number | undefined
+
 function line(name: string, kind: string, ...cells: (string | Node)[]) {
   const row = document.createElement('tr')
   row.className = kind
@@ -50,7 +62,7 @@ function line(name: string, kind: string, ...cells: (string | Node)[]) {
 }
 
 function panel() {
-  const { original: { parts: before, note = '' }, optimized: { parts: after, note: more = '', first, save: file } } = versions, other = rival()
+  const { original: { parts: before, note = '' }, optimized: { parts: after, note: more = '', first, save: file } } = versions, others = rivals()
   by('sizes').hidden = !before
   by('parts').replaceChildren(...(before ? rows(before, after) : []).map(([name, was, is, kind]) => {
     const text = was ? kb(was) : '–', next = after && (is ? kb(is) : '–')
@@ -59,38 +71,22 @@ function panel() {
   const share = before && after ? total(after) / total(before) : 1
   by('share').textContent = share < 0.995 ? `${Math.max(1, Math.round(share * 100))}% of the base${total(after!) < before![0]![1] ? ',\nless than your file alone' : ''}` : ''
   by('note').textContent = [more, note].filter(Boolean).join('\n').trim()
-  by('versus').hidden = !other || !before
-  if (other && before) {
-    const file = before[0]![1], whole = file + other.load, times = whole / total(after ?? before)
-    const note = line(other.note, 'part')
-    // It has no numbers, and some are long.
-    note.querySelector('th')!.colSpan = 3
-    by('versus').querySelector('tbody')!.replaceChildren(line('your file', '', kb(file), ''), line(other.title, '', kb(other.load), ''), note, line('in total', 'total', kb(whole), ''))
-    by('versus').querySelector('.share')!.textContent = `${times.toFixed(times < 9.95 ? 1 : 0)}× Bloddie ${after ? 'optimized' : 'base'}`
-  }
+  by('versus').hidden = !others.length || !before
+  if (before) by('versus').querySelector('tbody')!.replaceChildren(...others.map((it) => {
+    const whole = (loose === undefined || opens(it, '.lottie') ? before[0]![1] : loose) + it.load, times = whole / total(after ?? before)
+    const row = line(it.title, it === rival() ? 'chosen' : '', kb(whole), `${times.toFixed(times < 9.95 ? 1 : 0)}×`)
+    row.querySelector('th')!.append(Object.assign(document.createElement('small'), { textContent: it.note }))
+    return row
+  }))
   by('first').hidden = !first
   if (first) {
     by('first').querySelector('img')!.src = first.src
     by('first').querySelector('span')!.textContent = kb(first.bytes)
   }
-  look()
   save.hidden = !file
   if (file) Object.assign(save, { href: file.url, download: file.name })
 }
 onRival(panel)
-
-/** What the page shows of the optimized file, and what ends that. Nothing of it loads before a visitor opens it. */
-const box = by<HTMLDetailsElement>('inside')
-let seen: Inside | undefined, leave: Promise<() => void> | undefined
-function look() {
-  const { inside } = versions.optimized, wanted = box.open ? inside : undefined
-  box.hidden = !inside
-  if (wanted === seen) return
-  seen = wanted
-  leave?.then((end) => end())
-  leave = wanted && import('./xray.ts').then(({ xray }) => xray(wanted, box.querySelector('.xray')!, by<HTMLInputElement>('frame')))
-}
-box.ontoggle = look
 
 /** Where the file begins, how many frames it has after that, and how many of them pass in a second. */
 let time = { first: 0, frames: 1, rate: 60 }
@@ -110,6 +106,7 @@ function seated(node: Tag, read: Read): Side {
     seek: (part) => node.player?.seek(time.first + part * time.frames),
     run: (on) => on ? node.play() : node.pause(),
     at: () => (now - time.first) / time.frames,
+    set: (name, value) => value === undefined ? node.player?.stateMachineFireEvent(name) : node.player?.stateMachineSetInput(name, value),
   }
 }
 const blank = patient.cloneNode(false) as Tag
@@ -120,6 +117,8 @@ function seatedNew(id: 'patient' | 'result', src: string | ArrayBuffer, read: Re
   const node = blank.cloneNode(false) as Tag
   node.id = id
   node.addEventListener('error', (event) => { said.textContent = `No luck: ${(event as CustomEvent<Error>).detail.message}` })
+  for (const [name, value] of Object.entries(asked())) node.setAttribute(name, value)
+  hear(node)
   node.src = src
   return seated(node, read)
 }
@@ -208,7 +207,7 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   let report!: Report
   const files = new Map<string, Blob>()
   const result = await optimize(original, {
-    attributes, signal, seconds: 120, report: value => { report = value },
+    attributes: { ...attributes, ...asked() }, signal, seconds: 120, report: value => { report = value },
     put(name, data, type) {
       const blob = new Blob([data.slice().buffer], { type })
       files.set(name, blob)
@@ -245,12 +244,11 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   signal.addEventListener('abort', () => URL.revokeObjectURL(url), { once: true })
   const readOptimized = html || player === 'engine' ? stats : (await import('bloddie/optimized')).stats
   signal.throwIfAborted()
-  show.free = !!preview?.build.startsWith('acts')
+  show.free ||= !!preview?.build.startsWith('acts')
   tell('optimized', {
     parts: [['your file', after], ...now],
     note: [html ? 'The optimized version is HTML and CSS. The browser plays it without a player.' : '', explain(result.problem)].filter(Boolean).join(' '),
-    inside: html ? { code: html.slice(html.indexOf('<bloddie-player')) } : player === 'engine' ? undefined : { file: blob, build: variant },
-    first, save: { url, name: file.name.replace(/\.[^.]+$/, '') + ext },
+    first, save: moved ? undefined : { url, name: file.name.replace(/\.[^.]+$/, '') + ext },
   })
   ready(() => html ? sheet(html) : seatedNew('result', url + '#' + ext, readOptimized))
 }
@@ -282,26 +280,91 @@ async function practise() {
   }
 }
 
-const lottie = contenders.lottie.filter((it) => !it.ours)
-/** Those that can open the file as it is. Only dotlottie-web reads the archive. */
-const rivalsFor = (name: string) => /\.riv$/i.test(name) ? contenders.rive.filter((it) => !it.ours) : /\.lottie$/i.test(name) ? lottie.filter((it) => it.name.startsWith('dotlottie')) : lottie
 
-async function admit(file: File) {
+/** The machines of the file that plays, and what the visitor has chosen of them. */
+let machines: Machines | undefined
+interface Pick { machine: string; layer?: number; state?: string }
+const which = by<HTMLSelectElement>('machine'), goto = by<HTMLSelectElement>('goto')
+
+/** Everything that one can choose is in the file. */
+function offer(file: File, { machine, layer: on, state: now }: Pick, values?: ReadonlyMap<string, Value>) {
+  by('acts').hidden = !machines
+  if (!machines) return
+  which.replaceChildren(...['', ...machines.names].map((name) => new Option(name || 'none', name, false, name === machine)))
+  which.onchange = () => admit(file, { machine: which.value })
+  const layers = machine ? machines.layers(machine) : []
+  goto.parentElement!.hidden = !layers.length
+  goto.replaceChildren(...layers.flatMap(({ id, states, initial }, layer) => {
+    // Nobody can stay in those that Rive's editor adds.
+    const all = states.filter(({ says, global, final }) => !says || !(global || final || says === 'entry')).map(({ name }) => new Option(name, `${layer} ${name}`, false, layers.length === 1 ? name === (now ?? initial) : layer === on && name === now))
+    if (layers.length === 1) return all
+    const group = Object.assign(document.createElement('optgroup'), { label: id })
+    group.append(...all)
+    return group
+  }))
+  // Its layers are all somewhere, or it has not said yet where it is.
+  if (now === undefined && (layers.length > 1 || layers[0]?.layer)) goto.prepend(new Option('choose one', '', true, true))
+  goto.onchange = () => { const [, layer, state] = /^(\d+) (.*)$/s.exec(goto.value)!; void admit(file, { machine, layer: Number(layer), state }) }
+  by('inputs').replaceChildren(...(layers[0]?.inputs ?? []).map(({ name, type, value }) => {
+    if (type === 'Event') return Object.assign(document.createElement('button'), { type: 'button', className: 'push quiet', textContent: name, onclick: () => steer(name) })
+    const input = document.createElement('input'), label = document.createElement('label'), is = values?.get(name) ?? value!
+    Object.assign(input, { type: { Boolean: 'checkbox', Numeric: 'number' }[type as string] ?? 'text', name, step: 'any' })
+    enter(input, is)
+    input.onchange = () => steer(name, type === 'Boolean' ? input.checked : type === 'Numeric' ? input.valueAsNumber || 0 : input.value)
+    label.append(name, input)
+    return label
+  }))
+}
+const enter = (input: HTMLInputElement, value: Value) => { if (typeof value === 'boolean') input.checked = value; else input.value = `${value}` }
+
+/** The pointer and time change a machine, too. */
+function hear(node: Tag) {
+  const on = <T>(name: string, call: (detail: T) => void) => node.addEventListener(`stateMachine${name}`, (event) => { if (node.style.visibility !== 'hidden') call((event as CustomEvent<T>).detail) })
+  // The states of several layers can have the same name, so nobody knows which one it was.
+  on<{ state: string }>('StateEntered', ({ state }) => { const it = goto.querySelector('optgroup') ? undefined : [...goto.options].find(({ value }) => value === `0 ${state}`); if (it) it.selected = true })
+  for (const type of ['Boolean', 'Numeric', 'String']) on<{ inputName: string; newValue: Value }>(`${type}InputValueChange`, ({ inputName, newValue }) => {
+    const input = [...by('inputs').querySelectorAll('input')].find(({ name }) => name === inputName)
+    if (input && input !== document.activeElement) enter(input, newValue)
+  })
+}
+
+/** `pick`: the same file with another state machine, or in another state. */
+async function admit(file: File, pick?: Pick) {
   job?.abort()
   const { signal } = job = new AbortController()
   versions = { original: {}, optimized: {} }
+  acting = pick?.machine
+  moved = pick?.state !== undefined
+  loose = undefined
+  if (!pick) {
+    machines = undefined
+    by('acts').hidden = true
+  }
   for (const name of ['original', 'optimized'] as const) tell(name, {})
   said.textContent = ''
   const refuse = (why: string) => { none(' '); said.textContent = why }
   if (file.size > 60e6) return refuse('Please choose a file of up to 60 MB.')
   const rive = /\.riv$/i.test(file.name)
-  let bytes: ArrayBuffer, read: Read, plain: Blob
+  let bytes: ArrayBuffer, read: Read, plain: Blob, machine = pick?.machine ?? '', other: Blob | undefined
+  const archive = /\.lottie$/i.test(file.name)
   try {
     bytes = await file.arrayBuffer()
     if (rive && new TextDecoder().decode(bytes.slice(0, 4)) !== 'RIVE') throw new Error('This is not a Rive file.')
     read = rive ? (await import('bloddie/riv')).stats : stats
+    if (rive || archive) {
+      const { machinesIn, animationIn } = await import('./machines.ts')
+      // Whatever is wrong with them, the file may still play.
+      if (!pick) machines = await machinesIn(bytes, rive).catch(() => undefined)
+      if (signal.aborted) return
+      machine = pick?.machine ?? machines?.starts ?? ''
+      const copy = pick?.state === undefined ? undefined : machines!.copy(machine, pick.layer!, pick.state)
+      if (copy) bytes = copy.bytes
+      offer(file, { ...pick, machine }, copy?.values)
+      if (archive && !machine) other = await animationIn(bytes).catch(() => undefined)
+      if (other) loose = await packed(other)
+    }
     // A sticker of Telegram is JSON with gzip, which only we open.
-    plain = /\.tgs$/i.test(file.name) ? await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).blob() : file
+    plain = /\.tgs$/i.test(file.name) ? await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).blob() : new Blob([bytes])
     if (signal.aborted) return
   } catch (error) {
     if (!signal.aborted) refuse((error as Error).message)
@@ -309,8 +372,12 @@ async function admit(file: File) {
   }
   by('name').textContent = file.name
   // The file stays here: the other players get an address that only this browser knows.
-  const address = URL.createObjectURL(new Blob([plain], { type: rive ? 'application/octet-stream' : /\.lottie$/i.test(file.name) ? 'application/zip' : 'application/json' }))
-  signal.addEventListener('abort', () => URL.revokeObjectURL(address), { once: true })
+  const addressOf = (blob: Blob, type = 'application/json') => {
+    const url = URL.createObjectURL(new Blob([blob], { type }))
+    signal.addEventListener('abort', () => URL.revokeObjectURL(url), { once: true })
+    return url
+  }
+  const address = addressOf(plain, rive ? 'application/octet-stream' : archive ? 'application/zip' : undefined), second = other && addressOf(other)
   let begun = false
   show = {
     original() {
@@ -325,7 +392,8 @@ async function admit(file: File) {
       side.node.addEventListener('error', () => { if (!versions.original.parts) none(' ') }, { once: true, signal })
       return side
     },
-    films: [{ name: file.name, file: address, tag: '' }], many: 1, rivals: rivalsFor(file.name),
+    films: (it) => [{ name: file.name, file: second && !opens(it, file.name) ? second : address, tag: '', machine }], many: 1, free: !!machine,
+    rivals: rivalsFor(file.name, !!machine).filter((it) => second || opens(it, file.name)),
   }
   load(show, true)
 }
@@ -345,7 +413,7 @@ patient.addEventListener('ready', async (event) => {
   const size = await packed(await logo())
   if (!job) tell('original', { parts: [['your file', size], ...players.engine!] })
 }, { once: true })
-show = { original: () => seated(patient, stats), prepare: practise, films: [{ name: 'logo', file: patient.src as string, tag: '' }], many: 1, rivals: rivalsFor('logo.json') }
+show = { original: () => seated(patient, stats), prepare: practise, films: () => [{ name: 'logo', file: patient.src as string, tag: '' }], many: 1, rivals: rivalsFor('logo.json') }
 load(show)
 
 by<HTMLInputElement>('file').onchange = ({ target }) => { const file = (target as HTMLInputElement).files?.[0]; if (file) admit(file) }

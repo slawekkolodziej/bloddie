@@ -236,7 +236,7 @@ export function planOf({ guards }: Way, { inputs, layer }: Machine, values: Valu
   const plan: Plan = { sets: [], fires: [], waits: undefined }
   const now = new Map(values)
   const other = (to: unknown) => (typeof to === 'string' && to[0] === '$' ? now.get(to.slice(1)) : to)
-  const holds = ({ input, how, to }: Guard, value: Value | undefined) => compares[how]?.(value, other(to)) ?? false
+  const holds = ({ how, to }: Guard, value: Value | undefined) => compares[how]?.(value, other(to)) ?? false
   for (const { type, input } of guards) {
     if (input === TIME || type === 'Wait') continue
     if (type === 'Data') return 'It asks for the data of the page, which cannot be set here.'

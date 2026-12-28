@@ -3,12 +3,18 @@
  * says, with its own clock, at the same size and with the same number of pixels.
  */
 export type Format = 'lottie' | 'rive'
-/** A file as it is, and the tag that Bloddie's build makes of it. */
-export interface Film { name: string; file: string; tag: string }
+/** A file as it is, and the tag that Bloddie's build makes of it. `machine` is its state machine that plays it, or empty if none does. */
+export interface Film { name: string; file: string; tag: string; machine?: string }
 export type Shown = Record<Format, Film[]>
 
 /** What the stage needs to steer a player, where the player has it. `part` is 0 at the first frame and 1 at the last. */
-export interface Steer { run?(on: boolean): void; seek?(part: number): void; at?(): number }
+export interface Steer {
+  run?(on: boolean): void
+  seek?(part: number): void
+  at?(): number
+  /** An input of a state machine. A trigger or an event has no value. */
+  set?(name: string, value?: boolean | number | string): void
+}
 /** `drawn` counts the frames that all of them have drawn so far. `among` is there if not all of them draw: Bloddie leaves out what is not in view. */
 type Running = Steer & { drawn(): number | Promise<number>; among?(): Promise<number> }
 /** Starts one animation in each cell. Ends when all have loaded. */
@@ -66,6 +72,8 @@ const lottieWeb = (renderer: 'svg' | 'canvas', file = 'lottie.min.js'): Start =>
   let drawn = 0
   const all = await each(cells, films, (container, { file: path }) => new Promise<any>((done, lost) => {
     const it = (window as any).lottie.loadAnimation({ container, renderer, path, loop: true, autoplay: true, ...(renderer === 'canvas' && { rendererSettings: { dpr: ratio } }) })
+    // Without a library for sounds it fails at the first one, so it gets silent ones.
+    it.audioController?.setAudioFactory(() => ({ play() {}, pause() {}, seek() {}, rate() {}, volume() {}, setVolume() {}, playing: () => true }))
     it.addEventListener('DOMLoaded', () => done(it))
     it.addEventListener('data_failed', () => lost(new Error(`${path} cannot be loaded`)))
     it.addEventListener('enterFrame', () => void drawn++)
@@ -84,8 +92,8 @@ const dotLottie = (name: 'DotLottie' | 'DotLottieWorker'): Start => async (cells
   Player.setWasmUrl(at('dotlottie-player.simd.wasm'))
   if (name === 'DotLottieWorker') Player.setWorkerUrl(at('dotlottie.worker.js'))
   let drawn = 0
-  const all = await each(cells, films, (cell, { file }) => new Promise<any>((done, lost) => {
-    const player = new Player({ canvas: canvasIn(cell), src: new URL(file, location.href).href, autoplay: true, loop: true, renderConfig: { autoResize: true, devicePixelRatio: ratio } })
+  const all = await each(cells, films, (cell, { file, machine }) => new Promise<any>((done, lost) => {
+    const player = new Player({ canvas: canvasIn(cell), src: new URL(file, location.href).href, autoplay: true, loop: true, ...(machine && { stateMachineId: machine }), renderConfig: { autoResize: true, devicePixelRatio: ratio } })
     player.addEventListener('load', () => done(player))
     player.addEventListener('loadError', ({ error }: { error: Error }) => lost(error))
     player.addEventListener('render', () => void drawn++)
@@ -94,6 +102,7 @@ const dotLottie = (name: 'DotLottie' | 'DotLottieWorker'): Start => async (cells
     drawn: () => drawn,
     run: (on) => all.forEach((it) => on ? it.play() : it.pause()),
     seek: (part) => all.forEach((it) => it.setFrame(part * (it.totalFrames - 1))),
+    set: (name, value) => all.forEach((it) => value === undefined ? it.stateMachineFireEvent(name) : it[`stateMachineSet${({ boolean: 'Boolean', number: 'Numeric' } as Record<string, string>)[typeof value] ?? 'String'}Input`](name, value)),
     at: () => all[0].currentFrame / (all[0].totalFrames - 1 || 1),
   }
 }
@@ -168,23 +177,26 @@ const rive = (build: 'canvas' | 'webgl2'): Start => async (cells, films) => {
   RuntimeLoader.setWasmUrl(at('rive.wasm'))
   RuntimeLoader.setWasmFallbackUrl(at('rive_fallback.wasm'))
   let drawn = 0
-  const all = await each(cells, films, (cell, { name, file: src }) => new Promise<any>((done, lost) => {
+  const all = await each(cells, films, (cell, { name, file: src, machine = machines[name] }) => new Promise<any>((done, lost) => {
     const it = new Rive({
       src, canvas: canvasIn(cell), autoplay: true, autoBind: true, layout: new Layout({ fit: Fit.Contain, alignment: Alignment.Center }),
       // Browsers allow about 16 canvases with WebGL. With this, Rive's own answer to that, all share one.
       useOffscreenRenderer: true,
-      ...(machines[name] && { stateMachines: machines[name] }),
+      ...(machine && { stateMachine: machine }),
       onLoad: () => {
         it.resizeDrawingSurfaceToCanvas(ratio)
-        // A file of a visitor has no name here. Without one, Rive plays a timeline and leaves the state machine alone.
-        if (!machines[name] && it.stateMachineNames[0]) (it.stop(), it.play(it.stateMachineNames[0]))
         done(it)
       },
       onLoadError: () => lost(new Error(`${src} cannot be loaded`)),
       onAdvance: () => void drawn++,
     })
   }))
-  return { drawn: () => drawn, run: (on) => all.forEach((it) => on ? it.play() : it.pause()) }
+  const inputs = (it: any): any[] => it.playingStateMachineNames.concat(it.pausedStateMachineNames).flatMap((name: string) => it.stateMachineInputs(name))
+  return {
+    drawn: () => drawn,
+    run: (on) => all.forEach((it) => on ? it.play() : it.pause()),
+    set: (name, value) => all.flatMap(inputs).filter((it) => it.name === name).forEach((it) => value === undefined ? it.fire() : (it.value = value)),
+  }
 }
 /** Rive only starts a state machine if one names it. Bloddie takes the first by itself. */
 const machines: Record<string, string> = { truck: 'drive', birb: 'birb', apple: 'Apple', jigsaw: 'State Machine 1' }

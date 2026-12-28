@@ -32,8 +32,8 @@ export interface Show {
   optimized?: () => Side
   /** For a visitor who asks for an optimized version that nobody makes yet. */
   prepare?: () => void
-  /** What the other players get, and how many they play at once. */
-  films: Film[]
+  /** What each of the other players gets, and how many they play at once. */
+  films: (player: Player) => Film[]
   many: number
   /** Those that can play these files. */
   rivals: Player[]
@@ -55,7 +55,8 @@ let off = false
 /** Called when the visitor has chosen another player. */
 let chose = () => {}
 export const onRival = (call: () => void) => (chose = call)
-export const chosen = () => show?.rivals.find((it) => it.name === rival.value)
+export const rivals = () => show?.rivals ?? []
+export const chosen = () => rivals().find((it) => it.name === rival.value)
 
 /** Another player, in a page of its own. Nothing of it is loaded before. */
 export function framed(player: Player, films: Film[], many: number): Side {
@@ -79,13 +80,25 @@ export function framed(player: Player, films: Film[], many: number): Side {
     get run() { return steer?.run },
     get seek() { return steer?.seek },
     get at() { return steer?.at },
+    get set() { return steer?.set },
   }
 }
 
 const mine = (): Name => built.checked && show?.optimized ? 'optimized' : 'original'
 const seen = (): Name[] => view === 'compare' ? [mine(), 'other'] : [view === 'ours' ? mine() : 'other']
+/** What the visitor has set in the state machine. Who plays later hears of it, too. */
+const told = new Map<string, boolean | number | string>()
+export function tell(name: string, value?: boolean | number | string) {
+  if (value !== undefined) told.set(name, value)
+  for (const it of seen()) sides[it]?.set?.(name, value)
+}
+function make(name: Name) {
+  const side = name === 'other' ? framed(chosen()!, show!.films(chosen()!), show!.many) : show![name]!()
+  void side.ready.then(() => told.forEach((value, input) => side.set?.(input, value)), () => {})
+  return side
+}
 function seat(name: Name) {
-  const side = sides[name] ??= name === 'other' ? framed(chosen()!, show!.films, show!.many) : show![name]!()
+  const side = sides[name] ??= make(name)
   side.node.classList.toggle('theirs', name === 'other')
   if (side.node.parentNode !== bed) bed.append(side.node)
   return side
@@ -165,6 +178,7 @@ export function load(next: Show, busy = false) {
   const last = rival.value
   rival.replaceChildren(...next.rivals.map((it) => new Option(nameOf(it), it.name, false, it.name === last)))
   frame.value = '0'
+  told.clear()
   void arrange()
 }
 /** The optimized version is there, and plays by itself. Without one, there will be none. */

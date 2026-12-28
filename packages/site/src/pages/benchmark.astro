@@ -8,7 +8,7 @@ import { players } from '../scripts/players.ts'
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
 /** What scripts/bench-lab.ts has written. */
-const columns = ['loaded', 'first picture', 'moves', 'processor', 'graphics', 'memory']
+const columns = ['player size', 'first frame', 'animation starts', 'CPU', 'GPU', 'memory']
 const outside = (['lottie', 'rive'] as const).map((format) => {
   const rows = lab.results[format].map(({ name, kb, lines, cpu, gpu, mb }) => ({ ...players[format].find((it) => it.name === name)!, values: [kb, lines['4g'].seen, lines['4g'].moves, cpu, gpu, mb].map(Math.round) })).sort((a, b) => a.values[1]! - b.values[1]!)
   return { format, rows, best: columns.map((_, i) => Math.min(...rows.map(({ values }) => values[i]!))) }
@@ -41,7 +41,7 @@ const units = ['KB', 'ms', 'ms', 'ms', 'ms', 'MB'], { kbit, rtt } = lab.lines['4
 
     <h2>measured from the outside</h2>
     <p>Your browser can't see all that a player costs. So a script on our computer opens the same pages and watches the whole browser: what is on the screen, what comes over the line, and how much work all of its processes do. No player reports anything about itself here, and a worker is not free.</p>
-    <p>Bloddie shows the first picture sooner than the others, and needs the least of everything for Rive files. But for Lottie files, <span class="whole">lottie-web</span> light is smaller, moves a little sooner, and needs as little of the processor.</p>
+    <p>Bloddie shows the first frame sooner than the others, and needs the least of everything for Rive files. But for Lottie files, <span class="whole">lottie-web</span> light is smaller, starts to move a little sooner, and needs as little of the CPU.</p>
     {outside.map(({ format, rows, best }) => (
       <div class="wide-table" tabindex="0" role="region" aria-label={`${format === 'rive' ? 'Rive' : 'Lottie'} players, measured from the outside`}>
         <table class="list">
@@ -50,7 +50,7 @@ const units = ['KB', 'ms', 'ms', 'ms', 'ms', 'MB'], { kbit, rtt } = lab.lines['4
         </table>
       </div>
     ))}
-    <p class="fine">Less is better everywhere, and the best of each column is underlined. Loaded, first picture and moves: a first visit to a page with one animation, over {kbit / 1000} Mbit/s with {rtt} ms for each round trip, the median of all files. Processor and graphics: milliseconds of work in each second while 9 animations play at 60 fps. They and the memory are without what an empty page needs. {lab.date}, Chromium {lab.browser.split('.')[0]}, {lab.machine.replace(/ \d+-Core Processor/, '')}, Linux. <a class="out" href={`${repository}/blob/main/packages/site/scripts/bench-lab.ts`}>The script</a></p>
+    <p class="fine">Less is better everywhere, and the best of each column is underlined. Player size, first frame and animation starts: a first visit to a page with one animation, over {kbit / 1000} Mbit/s with {rtt} ms for each round trip, the median of all files. The player size is all that such a page downloads, so the animation is in it, too. CPU and GPU: milliseconds of work in each second while 9 animations play at 60 fps. They and the memory are without what an empty page needs. {lab.date}, Chromium {lab.browser.split('.')[0]}, {lab.machine.replace(/ \d+-Core Processor/, '')}, Linux. <a class="out" href={`${repository}/blob/main/packages/site/scripts/bench-lab.ts`}>The script</a></p>
 
     <h2>how it measures</h2>
     <ul class="fine">
@@ -58,7 +58,7 @@ const units = ['KB', 'ms', 'ms', 'ms', 'ms', 'MB'], { kbit, rtt } = lab.lines['4
       <li>Players are the latest from npm, with the settings of their documentation. All draw at most 2 pixels for one CSS pixel. Bloddie may not reduce its resolution here.</li>
       <li>They take turns, and somebody else begins each time, so a warm device slows down all of them. Each turn is a new page.</li>
       <li>Smooth means at least 54 fps in every animation. If there are fewer, the player gets a second try.</li>
-      <li>For the first picture, every file gets a new address, so your browser has to download all of it. It is the median of three visits, each with another file. Bloddie's build puts the first frame into the HTML, so it doesn't wait for a player.</li>
+      <li>For the first frame, every file gets a new address, so your browser has to download all of it. It is the median of three visits, each with another file. Bloddie's build puts the first frame into the HTML, so it doesn't wait for a player.</li>
       <li>Before the other tests, each player loads and plays all files once. Page time and start are the median of five turns.</li>
       <li>Page time is what one page can't use for something else: scripts, styles, layout and painting.</li>
       <li>Bloddie and dotlottie-web can draw in a worker. That doesn't take page time, but it does take power, and a web page can't measure that.</li>

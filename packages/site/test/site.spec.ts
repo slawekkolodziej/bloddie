@@ -332,9 +332,10 @@ test.describe('the page for own files', () => {
     await page.goto('/try.html')
     await expect(page.locator('#info')).toHaveText(/700/)
     const versus = page.locator('#versus'), rival = page.locator('#rival')
-    const names = versus.locator('tbody th'), weights = versus.locator('tbody td:nth-child(2)')
-    await expect(names).toHaveText(['your file', 'lottie-web', 'SVG', 'in total'])
-    await expect(versus.locator('.share')).toHaveText(/^\d\.\d× Bloddie base$/)
+    const names = versus.locator('tbody th'), weights = versus.locator('tbody td:nth-child(2)'), picked = versus.locator('.chosen')
+    // All of them are in the table, and the chosen one stands out.
+    await expect(names).toHaveCount(7)
+    await expect(picked).toHaveText(/^lottie-webSVG[\d.]+ KB\d\.\d×$/)
     await page.waitForTimeout(500)
     expect(theirs).toEqual([])
     await page.locator('#other').click()
@@ -344,12 +345,10 @@ test.describe('the page for own files', () => {
     await expect(page.locator('#left span')).toHaveText(/^\d+ of \d+ fps$/, { timeout: 15000 })
     expect(theirs.some((it) => it.includes('lottie.min.js'))).toBe(true)
     // The file and the player, as the list of the benchmark has it.
-    const [file, player, sum] = (await weights.allTextContents()).map(parseFloat) as [number, number, number]
-    expect(player).toBeCloseTo(76318 / 1024, 1)
-    expect(sum).toBeCloseTo(file + player, 0)
+    const file = parseFloat((await page.locator('#parts td').first().textContent())!)
+    expect(parseFloat((await weights.nth(2).textContent())!)).toBeCloseTo(file + 76318 / 1024, 0)
     await rival.selectOption({ label: 'ThorVG (its own player)' })
-    await expect(names).toHaveText(['your file', 'ThorVG', 'its own player', 'in total'])
-    await expect(weights.nth(1)).toHaveText('281.6 KB')
+    await expect(picked).toHaveText(/^ThorVGits own player/)
     // The longest name doesn't make the page wider than a phone.
     const { width, height } = page.viewportSize()!
     await page.setViewportSize({ width: 360, height: 800 })
@@ -366,6 +365,45 @@ test.describe('the page for own files', () => {
     expect(await at()).toBe(stood)
   })
 
+  test('a state machine of the file can be chosen, and the state that it begins in', async ({ page }) => {
+    await page.goto('/try.html')
+    await expect(page.locator('#info')).toHaveText(/700/)
+    const pick = (name: string) => page.locator('#file').setInputFiles(new URL(`../src/anim/${name}`, import.meta.url).pathname)
+    const machine = page.locator('#machine'), state = page.locator('#goto'), offered = page.locator('#rival option'), save = page.locator('#save')
+    await expect(page.locator('#acts')).toBeHidden()
+    await pick('inside.lottie')
+    await expect(machine.locator('option')).toHaveText(['none', 'inside'])
+    // Without it, the animation is unpacked for the players that open no archives.
+    await expect(offered).toHaveCount(7)
+    await expect(state).toBeHidden()
+    await machine.selectOption('inside')
+    await expect(offered).toHaveText(['dotlottie-web (as it comes)', 'dotlottie-web (in a worker)'])
+    await expect(state.locator(':checked')).toHaveText('empty')
+    await expect(save).toBeVisible({ timeout: 30000 })
+    // It would leave this one at once, if nobody held it.
+    const hold = page.getByRole('checkbox', { name: 'hold' })
+    await expect(hold).not.toBeChecked()
+    await state.selectOption({ label: 'charge' })
+    await expect(hold).toBeChecked()
+    await expect(page.locator('#built')).toBeChecked({ timeout: 30000 })
+    await expect(state.locator(':checked')).toHaveText('charge')
+    // The file is not as it was.
+    await expect(save).toBeHidden()
+    await hold.uncheck()
+    await expect(state.locator(':checked')).toHaveText('empty')
+    // Rive's machines have layers, and one plays by itself.
+    await pick('sea.riv')
+    await expect(machine.locator(':checked')).toHaveText('sea')
+    await expect(state.locator('optgroup')).not.toHaveCount(0)
+    await expect(page.locator('#built')).toBeChecked({ timeout: 30000 })
+    await state.selectOption({ label: 'lurk' })
+    await expect(page.locator('#built')).toBeChecked({ timeout: 30000 })
+    await expect(state.locator(':checked')).toHaveText('lurk')
+    await expect(page.locator('#said')).toBeEmpty()
+    await pick('hop.json')
+    await expect(page.locator('#acts')).toBeHidden()
+  })
+
   test('each file gets the players that can open it', async ({ page }) => {
     await page.goto('/try.html')
     await expect(page.locator('#info')).toHaveText(/700/)
@@ -373,10 +411,13 @@ test.describe('the page for own files', () => {
     await expect(offered).toHaveCount(7)
     await page.locator('#file').setInputFiles({ name: 'slide.riv', mimeType: 'application/octet-stream', buffer: slide() })
     await expect(offered).toHaveText(['Rive (canvas)', 'Rive (WebGL2)'])
-    await expect(page.locator('#versus tbody th')).toHaveText(['your file', 'Rive', 'canvas', 'in total'], { timeout: 15000 })
-    // Only dotlottie-web reads the archive.
+    await expect(page.locator('#versus tbody th')).toHaveText(['Rivecanvas', 'RiveWebGL2'], { timeout: 15000 })
+    // Only dotlottie-web reads the archive, so the others get what is in it.
     await page.locator('#file').setInputFiles(new URL('../src/anim/drop.lottie', import.meta.url).pathname)
-    await expect(offered).toHaveText(['dotlottie-web (as it comes)', 'dotlottie-web (in a worker)'])
+    await expect(offered).toHaveCount(7)
+    await page.locator('#other').click()
+    await page.locator('#rival').selectOption('lottie-svg')
+    await expect(page.locator('#left span')).toHaveText(/^\d+ of \d+ fps$/, { timeout: 15000 })
   })
 
   for (const width of [1280, 390]) test(`plays and saves results at ${width}px`, async ({ page, browserName }) => {
@@ -404,8 +445,8 @@ test.describe('the page for own files', () => {
       // The optimized one shows itself.
       await expect(optimized).toBeChecked({ timeout: 30000 })
       await expect(page.locator('#left b')).toHaveText('Bloddie, optimized')
-      await expect(page.locator('#versus tbody th')).toHaveText(['your file', ...(rive ? ['Rive', 'canvas'] : ['lottie-web', 'light, SVG']), 'in total'])
-      await expect(page.locator('#versus .share')).toHaveText(/^[\d.]+× Bloddie optimized$/)
+      await expect(page.locator('#versus .chosen th')).toHaveText(rive ? 'Rivecanvas' : 'lottie-weblight, SVG')
+      await expect(page.locator('#versus .chosen td').last()).toHaveText(/^[\d.]+×$/)
       if (file === 'logo.json') {
         const sizes = ['page.js', 'raster.js', 'lines.wasm'].map((name) => gzipSync(readFileSync(new URL(`../../player/dist/plugins/compiled/${name}`, import.meta.url)), { level: 9 }).length)
         await expect(is).toHaveText([/KB/, kb(sizes[0]! + sizes[1]! + sizes[2]!), kb(sizes[0]!), kb(sizes[1]!), kb(sizes[2]!), /KB/])
@@ -425,15 +466,6 @@ test.describe('the page for own files', () => {
       else await expect.poll(() => page.locator('#first img').evaluate((it: HTMLImageElement) => it.complete && it.naturalWidth > 0)).toBe(true)
       expect(await bed.evaluate(it => it.getBoundingClientRect().top + scrollY)).toBeCloseTo(top, 0)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-      // What is inside of it only loads for whoever wants to see it, and changes with the file.
-      const look = page.locator('.xray')
-      if (file === 'logo.json') {
-        expect(requests.some((url) => /xray/.test(url))).toBe(false)
-        await page.locator('#inside summary').click()
-        await expect.poll(() => look.locator('li').count()).toBeGreaterThan(5)
-        await expect(look.locator('.marks').nth(1)).toHaveAttribute('d', /^M/)
-      } else await expect(look).toContainText(css ? '@keyframes' : 'the state machine')
-      if (!css) await expect(look.locator('tr').last()).toHaveText(`as it is sent${(await is.first().textContent())!}`)
       const saved = page.waitForEvent('download')
       await page.locator('#save').click()
       const download = await saved

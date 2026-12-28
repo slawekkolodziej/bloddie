@@ -46,24 +46,25 @@ export class Zip {
 
   /** The text of a file, or `undefined` if there is none. */
   async text(path: string, most: number): Promise<string | undefined> {
+    const data = await this.data(path, most)
+    return data && new TextDecoder().decode(data)
+  }
+
+  async data(path: string, most: number): Promise<Uint8Array<ArrayBuffer> | undefined> {
     const it = this.#files.get(path)
     if (!it) return
     const start = it.header + 30 + this.#view.getUint16(it.header + 26, true) + this.#view.getUint16(it.header + 28, true)
     const data = this.#bytes.subarray(start, start + it.packed)
-    if (it.method === 0) return new TextDecoder().decode(data)
+    if (it.method === 0) return data
     if (it.method !== 8) throw new Error(`${path} is packed with method ${it.method}`)
-    const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader()
-    const decoder = new TextDecoder()
-    let [text, size] = ['', 0]
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) return text + decoder.decode()
-      if ((size += value.length) > most) {
-        void reader.cancel()
-        throw new Error(`${path} is too large`)
-      }
-      text += decoder.decode(value, { stream: true })
-    }
+    let size = 0
+    const all = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform(part, to) {
+        if ((size += part.length) > most) throw new Error(`${path} is too large`)
+        to.enqueue(part)
+      },
+    }))
+    return new Uint8Array(await new Response(all).arrayBuffer())
   }
 
   /** The same archive with other text in one of its files. That goes to the end, and all else stays where it is. */

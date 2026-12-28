@@ -193,7 +193,7 @@ function bars(head: string, text: string, best: 'most' | 'least', all: Result[],
 function show(all: Result[]) {
   const visits = (key: keyof First) => ({ visits }: Result) => visits.length ? median(visits.map((it) => it[key])) : undefined
   by('results').replaceChildren(
-    ...bars('First picture', 'A first visit to a page with one animation, over your connection and with nothing in the cache: until you see it, then until it moves. Less is better.', 'least', all, visits('seen'), (n, it) => { const then = visits('moves')(it)!; return `${Math.round(n)}${then > n * 1.02 ? ` / ${Math.round(then)}` : ''} ms` }, visits('moves')),
+    ...bars('First frame', 'A first visit to a page with one animation, over your connection and with nothing in the cache: until you see it, then until it moves. Less is better.', 'least', all, visits('seen'), (n, it) => { const then = visits('moves')(it)!; return `${Math.round(n)}${then > n * 1.02 ? ` / ${Math.round(then)}` : ''} ms` }, visits('moves')),
     ...bars('Smooth animations at once', 'More is better.', 'most', all, (it) => it.most || (it.error ? undefined : 0), (n, it) => `${n}${it.all ? '+' : ''}`),
     ...bars('Page time', `Milliseconds of each second that ${TYPICAL} animations take from your page, without what an empty page takes. Less is better.`, 'least', all, (it) => it.busy, (n) => `${n < 10 ? n.toFixed(1) : Math.round(n)} ms`),
     ...bars('While the page is busy', 'Frames that an animation still draws in a second in which the page works on something else. More is better.', 'most', all, (it) => it.blocked, (n) => `${Math.round(n)}`),
@@ -247,7 +247,7 @@ async function watch() {
   block.disabled = false
   const films = (await getFilms())[format], n = Number(many.value) ** 2, [ours, same] = players[format].filter((it) => it.ours)
   // For Rive there is only what the build makes. The smallest of the others comes first.
-  load({ ...(same && { original: () => framed(same, films, n) }), optimized: () => framed(ours!, films, n), films, many: n, rivals: players[format].filter((it) => !it.ours).sort((a, b) => a.load - b.load), free: format === 'rive' })
+  load({ ...(same && { original: () => framed(same, films, n) }), optimized: () => framed(ours!, films, n), films: () => films, many: n, rivals: players[format].filter((it) => !it.ours).sort((a, b) => a.load - b.load), free: format === 'rive' })
 }
 function part() {
   clear()
