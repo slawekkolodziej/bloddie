@@ -36,8 +36,13 @@ html:not(.js) :is(.trial, .tablist, #rhesus) { display: none }
 
 /* The top */
 .hero { max-width: 1360px; margin: auto; padding: 0 48px; display: grid; grid-template-columns: minmax(0, 660px) minmax(0, 1fr); column-gap: 24px; position: relative; overflow-x: clip }
-nav { grid-column: 1 / -1; display: flex; gap: 28px; justify-content: flex-end; padding: 22px 0; z-index: 2 }
+nav { max-width: 1360px; height: 68px; margin: auto; padding: 0 48px; display: flex; gap: 28px; align-items: center; justify-content: flex-end; position: relative; z-index: 2 }
 nav a { text-decoration: none; white-space: nowrap }
+nav [aria-current] { color: var(--bone) }
+nav .home { margin: 0 auto 0 -3px }
+nav .home img { display: block; height: 44px; width: auto }
+#links { display: flex; gap: 28px }
+#menu, #puddle { display: none }
 /* It has 80 of its 700 above the letters, for jumps. */
 .mark { --wide: min(700px, 100% + 58px); margin: calc(-34px - 80 / 700 * var(--wide)) 0 0 -29px; width: var(--wide) }
 .lead { margin-top: 26px; line-height: 28px; font-size: 16px }
@@ -226,10 +231,10 @@ footer a { cursor: pointer }
 }
 @media (max-width: 860px) {
   .hero, section, .run figcaption { padding-left: 20px; padding-right: 20px }
-  nav { gap: clamp(10px, 5vw, 22px); padding: 14px 0 }
+  nav { height: 53px; padding: 0 20px }
+  nav .home img { height: 36px }
   .mark { --wide: calc(100% + 28px); margin: calc(-10px - 80 / 700 * var(--wide)) -14px 0 }
   .lead { margin-top: 18px; font-size: 15px }
-  .wide { display: none }
   .eyepiece { margin-top: 44px }
   .run { margin-top: 20px }
   .run bloddie-player { height: 250px }
@@ -266,14 +271,11 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .visit { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 10; opacity: 0; color-scheme: dark; pointer-events: none }
 .visit.open { opacity: 1 }
 .visit.open:not(.done) { pointer-events: auto }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } .js .egg, .js .trial, .js .about .hint { display: none } .calm { display: block } }
+@media (prefers-reduced-motion: reduce) { .js .open #links a { transition: none } html { scroll-behavior: auto } .js .egg, .js .trial, .js .about .hint { display: none } .calm { display: block } }
 
 /* The other page */
-.ward { max-width: 1360px; margin: 60px auto 90px; padding: 0 48px; display: grid; grid-template-columns: 330px minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 24px 56px }
+.ward { max-width: 1360px; margin: 34px auto 90px; padding: 0 48px; display: grid; grid-template-columns: 330px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 24px 56px }
 .ward h1 { font-size: 19px; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 14px }
-.ward .home { width: 130px; margin: 0 auto 0 -4px }
-.ward .home img { display: block; width: 100%; height: auto }
-.ward nav { grid-column: 1 / -1; align-items: center }
 .ward dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(270px, 34%), 1fr)); gap: 0 24px; margin-top: 26px }
 .ward dd { font-size: 17px; line-height: 24px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
 .bed { height: min(620px, 70vh); background: var(--box); position: relative }
@@ -298,7 +300,7 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .pick input { position: absolute; opacity: 0; width: 1px; height: 1px }
 .pick:focus-within { outline: 2px solid var(--bone); outline-offset: 4px }
 .ward [role=status] { color: var(--red); height: 50px; overflow: auto; overflow-wrap: anywhere }
-.ward .preview { grid-column: 2; grid-row: 2 / span 2 }
+.ward .preview { grid-column: 2; grid-row: 1 / span 2 }
 .ward .about { align-self: start }
 .ward .versions { display: flex; gap: 2px }
 .versions button { padding: 11px 18px; font-size: 14px; line-height: 24px; text-transform: uppercase; letter-spacing: .06em; color: var(--grey); border-top: 2px solid transparent }
@@ -340,5 +342,24 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
   .ward #said { position: absolute; bottom: 0; margin: 0; font-size: 13px; line-height: 16px }
 }
 
+/* The menu: the button lies on the drop of animations/menu.ts, and the links lie on what becomes of it. */
+@media (max-width: 600px) {
+  #links { gap: clamp(8px, 3vw, 18px) }
+  .js nav { z-index: 3 }
+  .js #puddle { display: block; position: absolute; top: 0; right: 0; width: 320px; height: 300px; pointer-events: none }
+  .js #menu { display: block; position: absolute; z-index: 1; top: 3px; right: 3px; width: 48px; height: 48px; outline-offset: -3px; border-radius: 8px; -webkit-tap-highlight-color: transparent }
+  .js #links { position: absolute; top: 36px; right: 60px; width: 230px; display: grid; gap: 2px; visibility: hidden }
+  .js #links a { padding: 8px 0; font-size: 21px; line-height: 30px; font-weight: 600; color: var(--bone); opacity: 0; translate: 0 -8px }
+  .js #links [aria-current] { color: var(--ink) }
+  .js .open #links { visibility: visible }
+  .js .open #links a { opacity: 1; translate: none; transition: opacity .18s, translate .3s; transition-delay: calc(.28s + var(--nth) * .045s) }
+  #links a:nth-child(1) { --nth: 0 }
+  #links a:nth-child(2) { --nth: 1 }
+  #links a:nth-child(3) { --nth: 2 }
+  #links a:nth-child(4) { --nth: 3 }
+  /* Before its player is there. */
+  .js .plain #links { background: var(--red); outline: 18px solid var(--red) }
+}
+@media (max-width: 350px) { nav a.out::after { content: none } }
 @media (max-width: 420px) { .versions button { padding-inline: 8px; letter-spacing: 0 } }
 @media (max-width: 600px) { .sea > div, .sea > div > div { display: grid; gap: 14px } }

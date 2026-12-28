@@ -1,0 +1,28 @@
+---
+/** The top of every page: the same links at the same place, and the name on the left where the page does not have it itself. */
+import drop from '../../../../docs/logo/drop.svg?url'
+import still from '../../../../docs/logo/logo.svg?url'
+import logo from '../../../../docs/logo/logo-moves.svg?url'
+import Bloddie from 'bloddie/astro/Bloddie.astro'
+import menu from '../anim/menu.json?bloddie'
+import { npm, repository } from '../data/links.ts'
+
+interface Props { here?: 'front' | 'try' | 'benchmark' }
+const { here } = Astro.props
+const base = import.meta.env.BASE_URL.replace(/\/$/, ''), html = import.meta.env.DEV ? '' : '.html'
+// On the benchmark it stands still, since one that moves would take time from every player.
+const name = here === 'benchmark' ? `${still}#svgView(viewBox(-16,-232,670,236))` : logo
+---
+<nav aria-label="Pages">
+  {here !== 'front' && <a class="home" href={`${base}/`}><picture><source media="(max-width: 560px)" srcset={drop} width={160} height={160} /><img src={name} width={670} height={236} alt="bloddie, the front page" /></picture></a>}
+  {/* On phones: the button is where the drop is, which is flattened then, and the links are on it. */}
+  <button type="button" id="menu" aria-expanded="false" aria-controls="links" aria-label="menu"></button>
+  <Bloddie src={menu} id="puddle" loop={false} aria-hidden="true" width={320} height={300} />
+  <div id="links">
+    <a href={`${base}/try${html}`} aria-current={here === 'try' ? 'page' : undefined}>try your file</a>
+    <a href={`${base}/benchmark${html}`} aria-current={here === 'benchmark' ? 'page' : undefined}>benchmark</a>
+    <a class="out" href={repository}>source</a>
+    <a class="out" href={npm}>npm</a>
+  </div>
+</nav>
+<script>import '../scripts/menu.ts'</script>

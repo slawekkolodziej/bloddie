@@ -6,7 +6,7 @@ import type { Parts } from '../../scripts/player-sizes.ts'
 
 const by = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 type Tag = HTMLElementTagNameMap['bloddie-player']
-const patient = document.querySelector<Tag>('bloddie-player')!
+const patient = document.querySelector<Tag>('main bloddie-player')!
 const bed = by('bed'), said = by('said'), frame = by<HTMLInputElement>('frame'), toggle = by('toggle'), paper = by('paper')
 
 type Read = () => Promise<Stats | undefined>

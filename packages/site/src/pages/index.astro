@@ -18,9 +18,10 @@ import pulse from '../anim/pulse.json?bloddie'
 import sea from '../anim/sea.riv?bloddie'
 import Bars from '../components/Bars.astro'
 import Code from '../components/Code.astro'
+import Nav from '../components/Nav.astro'
 import Page from '../components/Page.astro'
 import Tabs from '../components/Tabs.astro'
-import { blood, repository } from '../data/links.ts'
+import { blood } from '../data/links.ts'
 import { best, cost, faithful, frame, large, over, phone, player, websites } from '../data/numbers.ts'
 import { how } from '../data/snippets.ts'
 
@@ -54,13 +55,8 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
 ---
 <Page title="Bloddie: a Lottie player that stays off the main thread" description="A small, fast Lottie player. The first frame is in your HTML, a worker draws the rest, and the engine is written in Blood.">
   <a class="skip" href="#main">skip to the text</a>
+  <Nav here="front" />
   <header class="hero">
-    <nav aria-label="Pages">
-      <a href={`${base}/try${import.meta.env.DEV ? '' : '.html'}`}>try<span class="wide"> your file</span></a>
-      <a href={`${base}/benchmark${import.meta.env.DEV ? '' : '.html'}`}>benchmark</a>
-      {repository && <a class="out" href={repository}>source</a>}
-      <a class="out" href={blood}>blood</a>
-    </nav>
     <div class="intro">
       <h1>
         <Bloddie src={mark} data-name="mark" segment="0,540" data-inside={`${base}/inside${import.meta.env.DEV ? '' : '.html'}`} autoplay loop role="img" aria-label="bloddie" class="mark" width={700} height={420} />
@@ -99,8 +95,9 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         <p>Your animation may still be on its way. Nobody will notice.</p>
       </div>
       <div class="visits" id="visits">
+        {/* What comes less than a frame after the text comes with it. */}
         {visits.map(({ name, ours, text, seen, ms }) => (
-          <figure class:list={['visit-of', ours && 'ours']} data-text={text} data-seen={seen} data-moves={ms}>
+          <figure class:list={['visit-of', ours && 'ours']} data-text={text} data-seen={seen - text < 17 ? text : seen} data-moves={ms}>
             <div class="screen" aria-hidden="true">
               <i></i><i></i><i></i>
               <div><Bloddie src={drop} still={40} class="first" autoplay loop fit="contain" width={320} height={200} /></div>
