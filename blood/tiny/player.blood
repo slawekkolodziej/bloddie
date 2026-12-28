@@ -63,12 +63,19 @@ pub fn Player.effort(p: Player) -> (f32, f32) {
     (area / size_of(all), layers)
 }
 
-/// Which images are in a picture of this size at `t`, for the compiler.
-pub fn Player.images_at(mut p: Player, t: f32, width: u32, height: u32) -> Vec<u32> {
+/// Which images are visible at `t`, and the longest each side has been, in animation units.
+pub fn Player.images_at(mut p: Player, t: f32, width: u32, height: u32, mut largest: Vec<geom.Vec2>) -> Vec<u32> {
     frame(mut p, t, geom.IDENTITY, width, height)
     let all = geom.Rect { x0: 0.0, y0: 0.0, x1: width.to_f32(), y1: height.to_f32() }
     let out: Vec<u32> = []
-    for op in p.list.ops { if op is .Image { image, bounds, .. } && !bounds.intersect(all).is_empty() { out.push(image) } }
+    for op in p.list.ops {
+        if op is .Image { image, mat, bounds, .. } && image.to_u64() < largest.len() {
+            let size = p.sizes[image]
+            largest[image].x = largest[image].x.max(size.x * geom.vec2(mat.a, mat.b).len())
+            largest[image].y = largest[image].y.max(size.y * geom.vec2(mat.c, mat.d).len())
+            if !bounds.intersect(all).is_empty() { out.push(image) }
+        }
+    }
     out
 }
 

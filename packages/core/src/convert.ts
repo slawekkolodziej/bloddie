@@ -205,7 +205,7 @@ const MOST_AGAIN = 40_000
  * last, in the order in which they are needed, and `more` says which one is from when on, and how long. Behind the words
  * at the start, where blood/flat/write.blood has their lengths, is that of `more`: see packages/tiny/src/images.ts.
  */
-async function finished({ x, bytes, text }: ReturnType<typeof start>, h: bigint, film: Uint8Array, more: object, firsts: [index: number, first: number][], paint: Paint | undefined) {
+async function finished({ x, bytes, text }: ReturnType<typeof start>, h: bigint, film: Uint8Array, more: object, firsts: Arrival[], paint: Paint | undefined) {
   const [count, ...streams] = new Uint32Array(film.slice(0, 20).buffer) as unknown as [number, ...number[]]
   const words = 40 + count * 4
   const end = streams.reduce((sum, n) => sum + n, words)
@@ -229,12 +229,25 @@ async function finished({ x, bytes, text }: ReturnType<typeof start>, h: bigint,
 }
 
 /** Puts `more` and the images behind the streams of a film or a program, and says in its first free word how long `more` is. */
-export function closed(streams: Buffer, more: object, images: Uint8Array[], firsts: [index: number, first: number][]) {
-  const order = firsts.sort(([, a], [, b]) => a - b).map(([index, first]) => [index, Math.floor(first * 100) / 100, images[index]!.length] as const)
+export function closed(streams: Buffer, more: object, images: Uint8Array[], firsts: Arrival[]) {
+  const order = firsts.sort(([, a], [, b]) => a - b).map(([index, first, ...size]) => [index, Math.floor(first * 100) / 100, images[index]!.length, ...size] as const)
   const all = { ...more, ...(order.length && { images: order }) }
   const tail = Buffer.from(Object.keys(all).length ? JSON.stringify(all) : '')
   if (order.length) streams.writeUInt32LE(tail.length, 40)
   return Buffer.concat([streams, tail, ...order.map(([index]) => images[index]!)])
+}
+
+type Arrival = [index: number, first: number, ...size: number[]]
+
+/** A film knows how large it shows each image. A program can change with user input. */
+export function arrivals(facts: [string, string | number][]): Arrival[] {
+  const all = Object.fromEntries(facts)
+  return facts.filter(([name]) => /^@\d/.test(name)).map(([name, first]) => {
+    const i = Number(name.slice(1))
+    const w = Math.ceil(Number(all[`@w${i}`]))
+    const h = Math.ceil(Number(all[`@h${i}`]))
+    return [i, Number(first), ...(w && h ? [w, h] : [])]
+  })
 }
 
 /**
@@ -291,7 +304,7 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, read
       ...(background && { background: `#${background.toString(16).padStart(8, '0')}` }),
     }
     const facts = text(all.subarray(0, start)).trim().split(' ').filter(Boolean).map((fact) => [fact.split('=')[0]!, Number(fact.split('=')[1])] as [string, number])
-    const firsts = facts.filter(([name]) => name[0] === '@').map(([name, first]) => [Number(name.slice(1)), first] as [number, number])
+    const firsts = arrivals(facts)
     const data = length < 0 ? text(all) : wanted === 'listing' ? all : await finished(own, h, all.subarray(start), more, firsts, paint)
     if (typeof data === 'string') filmProblem = data
     else film = { ...(stiff && { stiff }), data, facts: Object.fromEntries([...(named ? [['slots', 1]] : []), ...(acts ? [['acts', 1]] : []), ...facts.filter(([name]) => name[0] !== '@')]) }

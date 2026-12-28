@@ -118,3 +118,8 @@ GIF and SVG are never touched. Nor are images next to a file that the engine pla
 
 The last column is with WebP 90. It is worth it for few files, but much for those, and saves memory while they play. For such a rule, the engine would have to keep two sizes: the
 size of an asset, and the size of its image. Now it crops the image to the size of the asset. The rule would also have to know every place that shows an image.
+
+**Compiled files, 2026-12-28.** The compiler now records the largest drawn sides. We keep the original resolution in the file.
+A page can enlarge a canvas or use `cover`, so the size of the animation gives no safe upper bound.
+The [worker](../architecture.md#compiled-files) halves the bitmap for the actual canvas. Copies share that work while it runs.
+Sharing the resulting raster pixels would also require moving them between independent Wasm handles on each draw.

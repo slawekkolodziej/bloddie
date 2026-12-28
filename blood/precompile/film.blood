@@ -94,8 +94,11 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
             let s = "images=$total off=$off rounds=${round + 1} area=${pair.area / pair.shown} layers=${pair.layers / pair.shown}"
             let c = flat.count(scene)
             for name in c.keys_view() { s.push(" $name=${c.get_cloned(name) ?? 0}") }
-            j.arrivals = pair.arrivals(flat.times_of(scene), shown_in(scene, pictures.len()))
-            for i in 0..j.arrivals.len() { if j.arrivals[i] is .Some(first) { s.push(" @$i=$first") } }
+            let largest = Vec.filled<geom.Vec2>(pictures.len(), geom.ORIGIN)
+            j.arrivals = pair.arrivals(flat.times_of(scene), shown_in(scene, pictures.len()), mut largest)
+            for i in 0..j.arrivals.len() {
+                if j.arrivals[i] is .Some(first) { s.push(" @$i=$first @w$i=${largest[i].x} @h$i=${largest[i].y}") }
+            }
             s.push("\n")
             let all = std.slice.to_vec(std.bytes.of_str(s))
             all.append_copy(if slots { opened(mut j, scene, pictures, known, care, mut tints) } else { file })

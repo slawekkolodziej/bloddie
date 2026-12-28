@@ -158,15 +158,18 @@ priv fn arrivals(p: prog.Program, album: Vec<flat.Picture>, file: [u8]) -> str {
     let player = tiny.Player.new(file)
     for i in 0..album.len() { if album[i].width > 0.0 { player.set_image(i.to_u32(), 1, 1, [0, 0, 0, 0]) } }
     let frames = (c.end - c.start).ceil().to_u32()
+    let largest = Vec.filled<geom.Vec2>(album.len(), geom.ORIGIN)
     // From the last to the first.
     for back in 1..=frames {
         if album.is_empty() { break }
         let at = (frames - back).to_f32()
         // It may have come at any time since the frame before.
-        for i in player.images_at(c.start + at, p.width.ceil().to_u32(), p.height.ceil().to_u32()) { if i.to_u64() < when.len() { when[i] = .Some(geom.max(at - 1.0, 0.0)) } }
+        for i in player.images_at(c.start + at, p.width.ceil().to_u32(), p.height.ceil().to_u32(), mut largest) { if i.to_u64() < when.len() { when[i] = .Some(geom.max(at - 1.0, 0.0)) } }
     }
     let s = ""
-    for i in 0..when.len() { if when[i] is .Some(first) { s.push(" @$i=$first") } }
+    for i in 0..when.len() {
+        if when[i] is .Some(first) { s.push(" @$i=$first @w$i=${largest[i].x} @h$i=${largest[i].y}") }
+    }
     s
 }
 

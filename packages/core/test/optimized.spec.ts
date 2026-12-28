@@ -133,6 +133,32 @@ const SMALL = ['optimized.js', 'plugins/compiled/raster-images-slots.js', 'plugi
 const patch = (level: string) => [`plugins/levels/${level}.patch.wasm`, 'plugins/levels/patch.js']
 const ENGINE = ['engine.wasm', 'optimized.js', 'worker.js']
 
+test('a paused compiled image gets sharper on growth and releases the larger size on shrink', async ({ page }) => {
+  const uri = `data:image/png;base64,${photo.toString('base64')}`
+  files['resize.json'] = JSON.stringify({ w: 300, h: 300, fr: 30, ip: 0, op: 30, v: '5.9.0',
+    layers: [{ ty: 2, ip: 0, op: 30, st: 0, ks: {}, refId: 'image' }],
+    assets: [{ id: 'image', w: 300, h: 300, e: 1, p: uri }] })
+  const built = await get('resize.json', { attributes: { render: 'compiled' } })
+  expect(built.player).toBe('compiled')
+  spoiled = { 'raster-images-slots.js': data => Buffer.concat([data, Buffer.from(`
+    ;{
+      const prototype = OffscreenCanvasRenderingContext2D.prototype
+      const draw = prototype.drawImage
+      const sizes = new BroadcastChannel('sizes')
+      prototype.drawImage = function(image, ...args) {
+        sizes.postMessage(image.width)
+        return draw.call(this, image, ...args)
+      }
+    }`)]) }
+  await page.addInitScript(() => new BroadcastChannel('sizes').onmessage = ({ data }) => document.title = String(data))
+  const { wrong } = await open(page, markup(built, { id: 'resize', style: 'width:100px;height:100px' }))
+  for (const [side, pixels] of [[100, 150], [240, 300], [50, 75]] as const) {
+    await page.locator('#resize').evaluate((it, size) => { it.style.width = it.style.height = `${size}px` }, side)
+    await expect(page).toHaveTitle(`${pixels}`, { timeout: 15_000 })
+  }
+  expect(wrong).toEqual([])
+})
+
 test('a .riv loop uses the same worker as a compiled Lottie animation', async ({ page }) => {
   const { wrong, dist } = await open(page, await tag('a', 'slide.riv'))
   await moves(page, 'a')
