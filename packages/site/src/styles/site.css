@@ -165,9 +165,10 @@ thead th { color: var(--grey); font-size: 13px; padding-bottom: 12px }
 .screen i { flex: none; height: 2.4%; width: 92%; background: #57504c }
 .screen i:first-child { height: 5%; width: 58%; background: #8b827c }
 .screen i:nth-child(3), .screen i:last-child { width: 74% }
-.screen bloddie-player { flex: none; width: 100%; aspect-ratio: 8 / 5; margin: 3% 0 }
-.screen.blank i, .screen.waits bloddie-player > * { opacity: 0 }
-.screen.waits:not(.blank) bloddie-player { outline: 1px dashed var(--grey); outline-offset: -1px }
+.screen div { flex: none; aspect-ratio: 8 / 5; margin: 3% 0 }
+.first { width: 100%; height: 100% }
+.screen.blank i, .waits .first { opacity: 0 }
+.waits:not(.blank) div { outline: 1px dashed var(--grey); outline-offset: -1px }
 .visits figcaption { padding-top: 12px }
 .visits figcaption b { font-weight: 600 }
 .visits .ours b, .visits .ours .key dd { color: var(--red) }
