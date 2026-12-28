@@ -590,13 +590,16 @@ test('the benchmark shows its files with Bloddie, with another player and with b
   page.on('request', (request) => { if (/\/bench\//.test(request.url())) players.push(request.url()) })
   await page.goto('/benchmark.html')
   const left = page.locator('#left'), right = page.locator('#right'), fps = /^\d+ of \d+ fps$/
-  await page.locator('#compare').click()
   await page.waitForTimeout(300)
   expect(players).toEqual([])
   await expect(page.locator('#block')).toBeDisabled()
-  await page.locator('#play').click()
+  // It begins when somebody gets there, with Bloddie alone.
+  await page.locator('#bed').scrollIntoViewIfNeeded()
+  await expect(left.locator('span')).toHaveText(fps, { timeout: 20000 })
+  expect(players.filter((url) => /npm/.test(url))).toEqual([])
+  await page.locator('#compare').click()
   await expect(left.locator('b')).toHaveText('Bloddie, optimized')
-  await expect(right.locator('b')).toHaveText('lottie-web (SVG)')
+  await expect(right.locator('b')).toHaveText('lottie-web (light, SVG)')
   await expect(left.locator('span')).toHaveText(fps, { timeout: 20000 })
   await expect(right.locator('span')).toHaveText(fps, { timeout: 20000 })
   await expect(page.locator('#split')).toBeVisible()
@@ -611,6 +614,7 @@ test('the benchmark shows its files with Bloddie, with another player and with b
   await expect.poll(() => page.frameLocator('#bed .theirs').locator('body > div').count()).toBe(4)
   // Rive files have Rive's players, and Bloddie has only what its build makes of them.
   await page.locator('[data-format=rive]').click()
+  await page.locator('#bed').scrollIntoViewIfNeeded()
   await expect(page.locator('#rival option')).toHaveText(['Rive (canvas)', 'Rive (WebGL2)'])
   await expect(page.locator('#built')).toBeChecked()
   await expect(page.locator('#built')).toBeDisabled()

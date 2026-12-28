@@ -24,7 +24,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
     <Stage>
       <Fragment slot="more">
         <label class="many">animations: <b id="count">9</b><input type="range" id="many" min="1" max="20" step="1" value="3" aria-describedby="count" /></label>
-        <div class="actions"><button type="button" class="push" id="play">show the animations</button><button type="button" class="push quiet" id="block" disabled>keep the page busy for 2 seconds</button></div>
+        <div class="actions"><button type="button" class="push" id="block" disabled>keep the page busy for 2 seconds</button></div>
         <p class="fine">The number says how many new pictures a second you see, and how many your display can show. A player that draws on the page shows nothing new while the page is busy.</p>
       </Fragment>
     </Stage>

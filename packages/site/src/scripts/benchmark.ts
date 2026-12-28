@@ -1,7 +1,7 @@
 /** Lets the players take turns with more and more animations, each in a page of its own, and shows how far each gets. */
 import type { Contest, Film, First, Format, Measured, Shown } from './contestants.ts'
 import { type Player, players } from './players.ts'
-import { clear, framed, inView, load, nameOf } from './stage.ts'
+import { clear, framed, load, nameOf } from './stage.ts'
 
 const by = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
@@ -211,9 +211,8 @@ for (const it of choices) it.onclick = () => {
   notes = undefined
   keep()
   go.textContent = 'start'
-  const asked = !block.disabled
   part()
-  void watch(asked)
+  void watch()
 }
 
 const go = by<HTMLButtonElement>('go'), copy = by('copy')
@@ -234,25 +233,30 @@ go.onclick = async () => {
     keep()
   }
   go.textContent = 'start again'
+  void watch()
 }
 copy.onclick = () => navigator.clipboard.writeText(last).then(() => (copy.textContent = 'copied'))
 
 // The same files on the stage, for whoever wants to look at them.
 const many = by<HTMLInputElement>('many'), block = by<HTMLButtonElement>('block')
-/** Shows them, if the visitor has asked for that before. */
-async function watch(asked = !block.disabled) {
-  if (running || !asked) return
-  const films = (await getFilms())[format], n = Number(many.value) ** 2, [ours, same] = players[format].filter((it) => it.ours)
-  inView()
-  // For Rive there is only what the build makes.
-  load({ ...(same && { original: () => framed(same, films, n) }), optimized: () => framed(ours!, films, n), films, many: n, rivals: players[format].filter((it) => !it.ours), free: format === 'rive' })
+let near = false
+/** Shows them, as soon as somebody gets there and nothing is measured. */
+async function watch() {
+  if (running || !near) return
+  // Two may ask before the files are there.
   block.disabled = false
+  const films = (await getFilms())[format], n = Number(many.value) ** 2, [ours, same] = players[format].filter((it) => it.ours)
+  // For Rive there is only what the build makes. The smallest of the others comes first.
+  load({ ...(same && { original: () => framed(same, films, n) }), optimized: () => framed(ours!, films, n), films, many: n, rivals: players[format].filter((it) => !it.ours).sort((a, b) => a.load - b.load), free: format === 'rive' })
 }
 function part() {
   clear()
   block.disabled = true
 }
-by('play').onclick = () => watch(true)
+new IntersectionObserver(([entry]) => {
+  near = entry!.isIntersecting
+  if (near && block.disabled) void watch()
+}, { threshold: 0.4 }).observe(by('bed'))
 many.oninput = () => (by('count').textContent = `${Number(many.value) ** 2}`)
 many.onchange = () => watch()
 block.onclick = () => {
