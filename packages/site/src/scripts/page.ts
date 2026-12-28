@@ -55,6 +55,40 @@ addEventListener('scroll', () => {
   calming ||= setInterval(calm, 250) as unknown as number
 }, { passive: true })
 
+// Two pages that load again, four times slower than they did.
+const visits = by('visits'), again = by<HTMLButtonElement>('visit'), clock = by('page-clock')
+const pages = [...visits.querySelectorAll<HTMLElement>('figure')].map((page) => ({ screen: page.querySelector('.screen')!, drop: page.querySelector<Element>('.first')!, text: Number(page.dataset.text), seen: Number(page.dataset.seen), moves: Number(page.dataset.moves) }))
+const SLOW = 4, end = Math.max(...pages.map(({ moves }) => moves))
+again.onclick = () => {
+  again.disabled = true
+  const held = new Set<Element>()
+  let from: number | undefined
+  const step = (now: number) => {
+    const ms = Math.min((now - (from ??= now)) / SLOW, end)
+    clock.textContent = `${(ms / 1000).toFixed(2)} s`
+    for (const { screen, drop, text, seen, moves } of pages) {
+      screen.classList.toggle('blank', ms < text)
+      screen.classList.toggle('waits', ms < seen)
+      if (ms >= moves) { if (held.delete(drop)) drop.play() }
+      // Its real player may arrive in the middle of this.
+      else if (drop.player && !held.has(drop)) {
+        drop.player.pause()
+        drop.player.seek(40)
+        held.add(drop)
+      }
+    }
+    if (ms < end) requestAnimationFrame(step)
+    else again.disabled = false
+  }
+  requestAnimationFrame(step)
+}
+// Once by itself, as soon as somebody sees it.
+new IntersectionObserver(([entry], it) => {
+  if (!entry!.isIntersecting) return
+  it.disconnect()
+  if (!still.matches) again.click()
+}, { threshold: 0.6 }).observe(visits)
+
 // The dish. Each germ lives up to frame 180; what comes after that is its end, and a new one.
 const dish = by('dish'), germs = [...dish.querySelectorAll<Element>('.germ')], gone = new Set<Element>()
 function squash(germ: Element | undefined) {

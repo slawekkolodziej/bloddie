@@ -157,6 +157,25 @@ thead th { color: var(--grey); font-size: 13px; padding-bottom: 12px }
 .list td:last-child, .list th:last-child { padding-right: 0; text-align: right }
 .list .ours { color: var(--red) }
 
+/* Two pages that load. Everything has its place from the start, as on the pages that were measured. */
+.visits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 40px; max-width: 760px }
+.visits > p { grid-column: 1 / -1; margin: 0 }
+.visits figure { margin: 0 }
+.screen { background: var(--box); aspect-ratio: 5 / 6; padding: 9% 9% 0; display: flex; flex-direction: column; gap: 3.5%; overflow: hidden }
+.screen i { flex: none; height: 2.4%; width: 92%; background: #57504c }
+.screen i:first-child { height: 5%; width: 58%; background: #8b827c }
+.screen i:nth-child(3), .screen i:last-child { width: 74% }
+.screen bloddie-player { flex: none; width: 100%; aspect-ratio: 8 / 5; margin: 3% 0 }
+.screen.blank i, .screen.waits bloddie-player > * { opacity: 0 }
+.screen.waits:not(.blank) bloddie-player { outline: 1px dashed var(--grey); outline-offset: -1px }
+.visits figcaption { padding-top: 12px }
+.visits figcaption b { font-weight: 600 }
+.visits .ours b, .visits .ours .key dd { color: var(--red) }
+.visits dl { display: block; margin: 8px 0 0 }
+.visits dl div { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding: 5px 0 }
+.visits dt, .visits dd { font-size: 14px; line-height: 22px; margin: 0; font-weight: 400; color: var(--grey) }
+.visits .key :is(dt, dd) { color: var(--bone); font-weight: 600 }
+
 /* Blood types */
 .types { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 44px 24px }
 .types h3 { font-size: 40px; line-height: 44px; font-weight: 600; color: var(--red) }
@@ -223,6 +242,7 @@ footer a { cursor: pointer }
   .grid td, .grid tbody th { padding-right: 12px }
   .grid th:first-child { width: 28% }
   .plays { grid-template-columns: 1fr }
+  .visits { gap: 22px 16px }
   .bat { margin-inline: auto }
   .types { gap: 34px 16px }
   .list td, .list tbody th { padding-right: 12px }
@@ -319,13 +339,5 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
   .ward #said { position: absolute; bottom: 0; margin: 0; font-size: 13px; line-height: 16px }
 }
 
-/* A page that loads: its text as lines, and the drop as soon as it is seen. */
-.film { table-layout: fixed; margin-top: 40px }
-.film caption { text-align: left; padding-bottom: 12px }
-.film th:first-child, .film td:first-child { width: 30% }
-.film th, .film td { padding: 6px 12px 6px 0; text-align: left }
-.film td span { display: block; aspect-ratio: 1; max-width: 110px; border: 1px solid #3a3330; background: no-repeat }
-.film .text { background-image: linear-gradient(#8b827c, #8b827c), linear-gradient(#57504c, #57504c), linear-gradient(#57504c, #57504c); background-size: 46% 5%, 78% 3%, 64% 3%; background-position: 20% 10%, 50% 22%, 31% 30% }
-.film .seen { background-image: linear-gradient(#8b827c, #8b827c), linear-gradient(#57504c, #57504c), linear-gradient(#57504c, #57504c), var(--drop); background-size: 46% 5%, 78% 3%, 64% 3%, auto 62%; background-position: 20% 10%, 50% 22%, 31% 30%, 50% 92% }
 @media (max-width: 420px) { .versions button { padding-inline: 8px; letter-spacing: 0 } }
 @media (max-width: 600px) { .sea > div, .sea > div > div { display: grid; gap: 14px } }
