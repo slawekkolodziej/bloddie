@@ -5,11 +5,10 @@
   "type": "module",
   "scripts": {
     "animations": "node animations/make.ts",
-    "build": "astro build",
+    "build": "node scripts/bench-files.ts && astro build",
     "dev": "astro dev",
     "types": "tsrs --noEmit",
     "test": "playwright test",
-    "bench-files": "node scripts/bench-files.ts",
     "lighthouse": "node scripts/lighthouse.ts"
   },
   "devDependencies": {

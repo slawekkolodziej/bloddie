@@ -9,7 +9,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
   <main id="main" class="race">
     <nav aria-label="Pages"><a class="home" href={`${base}/`}><img src={logo} width={670} height={236} alt="bloddie" /></a><a href={`${base}/`}>back to the front</a></nav>
     <h1>benchmark</h1>
-    <p>Your device plays the same animations in each player, and more of them each time, until they are not smooth any more. Nothing is loaded before you press start.</p>
+    <p>Don't take our word for it. Your device plays the same animations in each player, and more of them each time, until they are not smooth any more. Nothing is loaded before you press start.</p>
     <div class="groups" role="group" aria-label="What to compare">
       <button type="button" data-format="lottie" aria-pressed="true"><b>Lottie</b>9 ways to play, about 5 minutes</button>
       <button type="button" data-format="rive" aria-pressed="false"><b>Rive</b>3 ways to play, about 2 minutes</button>
@@ -30,7 +30,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
 
     <h2>how it measures</h2>
     <ul class="fine">
-      <li>The files are examples from the public repositories of LottieFiles and Rive. None is ours.</li>
+      <li>The files are examples from the public repositories of LottieFiles and Rive. None is ours. <a href={`${base}/bench/LICENSES.txt`}>Licences</a></li>
       <li>Players are the latest from npm, with the settings of their documentation. All draw at most 2 pixels for one CSS pixel. Bloddie may not reduce its resolution here.</li>
       <li>They take turns, and somebody else begins each time, so a warm device slows down all of them. Each turn is a new page.</li>
       <li>Smooth means at least 54 fps in every animation. If there are fewer, the player gets a second try.</li>

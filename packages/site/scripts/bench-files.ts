@@ -44,4 +44,5 @@ for (const [format, names] of Object.entries(files) as [keyof typeof files, stri
   shown[format].push({ name, file: `/bench/files/${file}`, tag: markup(it, attributes) })
   console.log(file, it.player, gzipSync(bytes).length, 'bytes, built', it.src.length)
 }
+cpSync(join(here, 'benchmark/LICENSES.txt'), join(to, 'LICENSES.txt'))
 writeFileSync(join(to, 'files.json'), JSON.stringify(shown))

@@ -6,7 +6,7 @@ import { players } from '../../../scripts/players.ts'
 import type { Shown } from '../../../scripts/contestants.ts'
 
 export function getStaticPaths() {
-  // From `pnpm bench-files`.
+  // From `pnpm build`.
   const from = 'public/bench/files.json', shown: Partial<Shown> = existsSync(from) ? JSON.parse(readFileSync(from, 'utf8')) : {}
   return Object.entries(shown).flatMap(([format, films]) => films.flatMap(({ name, file, tag }) => players[format as keyof Shown].map((player) => ({
     params: { page: `${player.name}-${name}` },

@@ -1,7 +1,7 @@
 /**
  * The benchmark from the outside, where no player can say anything about itself:
  *
- *     pnpm bench-files && pnpm build && node scripts/bench-lab.ts [lottie|rive]
+ *     pnpm build && node scripts/bench-lab.ts [lottie|rive]
  *
  * A browser on the GPU opens the same pages as the benchmark on the site. What counts is what comes over a line of a fixed speed, what
  * is on the screen, and how long all threads of all processes of the browser use the processor and the graphics chip. So a worker is not free here.

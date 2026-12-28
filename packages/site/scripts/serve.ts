@@ -19,7 +19,7 @@ export const headers = {
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 }
 /** The other players need more: Rive reads images from blob:, lottie-web has eval for expressions, and Bloddie takes small animations from data:. */
-const loose = { ...headers, 'content-security-policy': headers['content-security-policy'].replace("'wasm-unsafe-eval'", "'wasm-unsafe-eval' 'unsafe-eval'").replace("connect-src 'self'", "connect-src 'self' data:").replace("img-src 'self'", "img-src 'self' blob:") }
+export const loose = { ...headers, 'content-security-policy': headers['content-security-policy'].replace("'wasm-unsafe-eval'", "'wasm-unsafe-eval' 'unsafe-eval'").replace("connect-src 'self'", "connect-src 'self' data:").replace("img-src 'self'", "img-src 'self' blob:") }
 /** A first visit in the benchmark has a path of its own, so that no cache knows it. */
 const FRESH = /^\/bench\/fresh\/\w+\//
 /** Files with a hash in their name never change. */

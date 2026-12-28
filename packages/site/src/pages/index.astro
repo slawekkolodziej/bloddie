@@ -57,6 +57,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
   <header class="hero">
     <nav aria-label="Pages">
       <a href={`${base}/try${import.meta.env.DEV ? '' : '.html'}`}>try your file</a>
+      <a href={`${base}/benchmark${import.meta.env.DEV ? '' : '.html'}`}>benchmark</a>
       {repository && <a class="out" href={repository}>source</a>}
       <a class="out" href={blood}>blood</a>
     </nav>
@@ -160,6 +161,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         <p>A small animation keeps the main thread busy for <em>{cost.raster.busy || 'less than 1'} ms</em> per second. With <span class="whole">lottie-web</span> it is {cost.lottie.busy} ms.</p>
         <p>If CSS can play it, the page is {times(cost.light.kb, css.kb)}× smaller than with <span class="whole">lottie-web</span> light.</p>
         <p>We also show where we lose.</p>
+        <p>Don't take our word for it. <a href={`${base}/benchmark${import.meta.env.DEV ? '' : '.html'}`}>Run the benchmark</a> on your own device, next to other players.</p>
       </div>
       <Tabs id="numbers" label="Measurements" tabs={{ work: 'work', size: 'size', start: 'start', phone: 'phone', frame: 'frame', looks: 'looks' }}>
         <div slot="work">

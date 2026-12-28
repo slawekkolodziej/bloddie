@@ -10,6 +10,7 @@ pnpm build                  # into dist
 pnpm dev
 pnpm test                   # the built page in Chromium, Firefox and WebKit
 pnpm lighthouse [RUNS]      # the built page against a budget: 100 four times, and no layout shift. Needs an idle machine
+node scripts/bench-lab.ts   # the benchmark from the outside. Linux only, and it needs an idle machine
 node scripts/measure.ts     # what the page says about sizes, times and looks. Needs an idle machine
 node scripts/relative.ts FOLDER   # builds it for any folder, with relative URLs only
 ```
@@ -46,6 +47,18 @@ Each picture means one thing everywhere:
 
 We measure ourselves when visitors see the first frame (`seen` in `src/data/measured.json`). FCP and LCP would say that there is no difference between the players. FCP depends on the text, and
 LCP ignores SVG inside a page, which is what lottie-web draws.
+
+## The benchmark
+
+`src/pages/benchmark.astro` lets Lottie and Rive players take turns on the visitor's device. `scripts/bench-files.ts` copies the players and compiles the files, as a part of `pnpm build`. The browser
+downloads them only after a visitor presses "start".
+
+- `src/scripts/players.ts` lists the players. `src/scripts/contestants.ts` starts them, in a frame of their own.
+- `benchmark/` has the files. All are examples of LottieFiles and Rive. Don't add our own, and don't choose files because Bloddie is good at them.
+- A page can't see everything: a worker looks free there, although it uses the processor. `scripts/bench-lab.ts` measures the same pages from the outside. It counts all threads, all bytes, and what is
+  on the screen.
+- Each result has the best player first. Another player begins in each round.
+- After you update a player, run `node scripts/bench-loads.ts` and write the sizes into `players.ts`.
 
 ## The trial
 
