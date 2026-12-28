@@ -1,6 +1,6 @@
 /** What a .riv file can become: a picture, elements that CSS moves, a file for packages/tiny, or a program for packages/rive. The counterpart of `convertHere`, which knows Lottie files. */
 import { createHash } from 'node:crypto'
-import { closed, instance, type ConvertOptions, type Converted, type Film } from './convert.ts'
+import { arrivals, closed, instance, type ConvertOptions, type Converted, type Film } from './convert.ts'
 
 /** Those of blood/rive_compile. */
 interface Exports {
@@ -34,7 +34,7 @@ function filmIn(all: Uint8Array, more: object, source?: Uint8Array): Film {
   const streams = Buffer.from(film.subarray(0, end))
   if (!source && words) streams.fill(0, 40, 40 + words * 4)
   // Nobody knows what somebody does to a program, so it waits for all of them.
-  const data = closed(streams, { ...(source && end < film.length && JSON.parse(film.toString('utf8', end))), ...more }, images, named.map(([index, it]) => [index, source ? 0 : Number(it)]))
+  const data = closed(streams, { ...(source && end < film.length && JSON.parse(film.toString('utf8', end))), ...more }, images, source ? named.map(([index]) => [index, 0]) : arrivals(facts))
   return { data, facts: Object.fromEntries(facts.filter(([name]) => name[0] !== '@').map(([name, it]) => [name, Number(it)])) }
 }
 

@@ -99,6 +99,11 @@ Otherwise it doesn't count at all.
 
 ## Images
 
+For compiled files, `more.images` lists `[index, first frame offset, byte length, width, height]` in download order.
+The last two fields are optional. They give the largest drawn sides in animation units.
+Older players ignore them. Without them, decode at full size. This keeps format 1 compatible in both directions.
+After a size change, use `tn_view`'s matrix to choose the next size. Supply the new pixels with `tn_image` and draw a fresh frame.
+
 The host decodes images. The engine says which ones, when, and how large. This needs the module `images`. Without it, images are left out.
 
 Call `bl_image_want` until it returns 0 or 2. Do this after `bl_view` on a new animation, when `bl_render` returns bit 4, and after each `bl_image`. Each 1

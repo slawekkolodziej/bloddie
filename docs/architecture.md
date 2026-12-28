@@ -70,6 +70,11 @@ them too.
   sound. The methods of `Player` stay, and `stateMachineStart()` tells the developer what to write instead.
 - Files with images get a worker that also plays them before all images have arrived
   ([0006](decisions/0006-images-while-playing.md)).
+  The compiler records the largest width and height it sees for each image as it checks frames.
+  The worker applies the canvas scale and halves the bitmap as in [Images](#images).
+  It keeps the old pixels until the new ones arrive after a resize. Both drawing backends use the same sizes.
+  Copies of a URL at the same scale share a decode in progress. Each raster surface owns its pixels after that.
+  Rive programs can change with user input, so they keep the full resolution.
 - `bloddie/optimized` creates a player for each kind of compiled file, program or engine that the page needs. The components without
   a plugin load it ([0010](decisions/0010-optimize.md)).
 - It can't know which files come. So it starts with a base, the player for solid shapes, and makes each larger player of the base and a patch

@@ -30,7 +30,7 @@ const common = {
   outdir,
   logLevel: 'warning',
   // The plugin says where the files are. Bundlers must not look for those of the live player.
-  define: { 'import.meta.url': '""', ENGINE: 'false', MAIN: 'false' },
+  define: { 'import.meta.url': '""', ENGINE: 'false', MAIN: 'false', PROGRAMS: 'false' },
 } satisfies BuildOptions
 
 /** The player's own worker, with some of its files replaced by those here. */

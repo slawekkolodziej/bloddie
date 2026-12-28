@@ -35,7 +35,7 @@ if (!live) for (const [name, [reel, acts]] of Object.entries(CORE)) {
 const common = {
   absWorkingDir: here('.'), bundle: true, format: 'esm', target: 'es2022', minify: true, outdir, logLevel: 'warning',
   define: {
-    ENGINE: 'true', MAIN: 'false', LIVE: `${live}`,
+    ENGINE: 'true', MAIN: 'false', LIVE: `${live}`, PROGRAMS: 'true',
     // The plugin says where the files are. Bundlers must not look for others.
     ...(!live && { 'import.meta.url': '""' }),
     // Those who share a page with another player have a head start of their own.

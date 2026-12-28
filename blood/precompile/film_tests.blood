@@ -60,6 +60,17 @@ test "a rare effect is left out, which the comparison notices if anybody could s
     assert noise.1 && noise.0 > 1.0
 }
 
+test "the same image can be widest on its first frame and tallest later" {
+    let json = "{\"w\":100,\"h\":100,\"fr\":30,\"ip\":0,\"op\":10,\"assets\":[{\"id\":\"a\",\"u\":\"\",\"p\":\"a.png\",\"w\":100,\"h\":80}],\"layers\":[{\"ty\":2,\"refId\":\"a\",\"ip\":0,\"op\":5,\"st\":0,\"ks\":{\"s\":{\"a\":0,\"k\":[100,25]}}},{\"ty\":2,\"refId\":\"a\",\"ip\":5,\"op\":10,\"st\":0,\"ks\":{\"s\":{\"a\":0,\"k\":[25,100]}}}]}"
+    let comp = parse.load(std.bytes.of_str(json))?.comp
+    let file = flat.write(compiled(json)?, [flat.Picture { width: 100.0, height: 80.0, data: [] }])
+    let pair = Pair.new(comp, file, [], Tints.new(comp, []))
+    let largest: Vec<geom.Vec2> = [geom.ORIGIN]
+    let when = pair.arrivals([], [true], mut largest)
+    assert when[0] == .Some(0.0)
+    assert largest[0] == geom.vec2(100.0, 80.0)
+}
+
 test "where an image is missing, the reason says which one, and what helps if it is on another server" {
     for (src, reason) in [
         ("images/a.png", "it has the image images/a.png, and there is no such file")
