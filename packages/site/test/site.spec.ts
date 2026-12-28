@@ -287,6 +287,12 @@ test.describe('the page for own files', () => {
     expect(new Set(tabs.map(String)).size).toBe(1)
     await expect(turned).toBeEnabled()
     await expect(turned).not.toBeChecked()
+    // Only the switch itself turns it on. What is around it, also its name, belongs to the tab.
+    await page.locator('#other').click()
+    const name = (await state.boundingBox())!
+    await page.mouse.click(name.x + name.width / 2, name.y + name.height / 2)
+    await expect(page.locator('#ours')).toHaveAttribute('aria-pressed', 'true')
+    await expect(turned).not.toBeChecked()
     expect(builders).toEqual([])
     await turned.click()
     await expect(state).toHaveText('preparing')

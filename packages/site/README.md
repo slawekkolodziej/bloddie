@@ -66,7 +66,7 @@ downloads them only after a visitor presses "start".
 
 Try and the benchmark show animations on the same stage: `src/components/Stage.astro` with `src/scripts/stage.ts`. It has three tabs.
 
-- *bloddie* plays the file with Bloddie. The switch chooses between the original file and what the build makes of it. It turns itself on when the optimized version is ready.
+- *bloddie* plays the file with Bloddie. The switch "optimized" chooses between the original file and what the build makes of it. Only the switch itself turns it on or off: a click on the rest of the tab opens the tab. It turns itself on when the optimized version is ready.
 - *other player* plays the same file with the player from the list, in the frame `/bench/frame`. Nothing of another player loads before a visitor opens this tab or *compare*.
 - *compare* plays both at the same place. The other player lies on top, right of the line. Both start at the same frame. Nothing corrects them later.
 
