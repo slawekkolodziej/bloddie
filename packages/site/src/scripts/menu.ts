@@ -1,8 +1,10 @@
-/** The menu on phones. Its animation opens it, and closes it by playing backwards. */
+/** The menu on phones. Its animation opens it, drips as long as it is open, and closes it by playing backwards. */
 import type { Player } from 'bloddie'
+import { MENU_END as END, MENU_OPEN as OPEN } from '../../animations/menu-times.ts'
 
 const button = document.getElementById('menu')!, nav = button.parentElement!, blood = document.getElementById('blood') as HTMLElement & { player?: Player }
 const still = matchMedia('(prefers-reduced-motion: reduce)')
+let drips = false
 
 function show(open: boolean) {
   const { player } = blood
@@ -11,11 +13,20 @@ function show(open: boolean) {
   nav.classList.toggle('open', open)
   // Without its file, it has nothing to draw yet.
   nav.classList.toggle('plain', open && !player?.info)
-  if (still.matches) return player?.seek(open ? 77 : 0)
-  player?.set({ direction: open ? 1 : -1, speed: open ? 1.15 : 2 })
+  if (still.matches) return player?.seek(open ? OPEN : 0)
+  player?.set({ segment: [0, OPEN], loop: false, direction: open ? 1 : -1, speed: open ? 1 : 2 })
+  // It may be somewhere behind that.
+  if (drips) player?.seek(OPEN)
+  drips = false
   player?.play()
 }
 const isOpen = () => nav.classList.contains('open')
+blood.addEventListener('complete', () => {
+  if (!isOpen() || still.matches) return
+  drips = true
+  blood.player!.set({ segment: [OPEN, END], loop: true })
+  blood.player!.play()
+})
 button.onclick = () => show(!isOpen())
 addEventListener('keydown', ({ key }) => {
   if (key !== 'Escape' || !isOpen()) return

@@ -271,7 +271,7 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .visit { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 10; opacity: 0; color-scheme: dark; pointer-events: none }
 .visit.open { opacity: 1 }
 .visit.open:not(.done) { pointer-events: auto }
-@media (prefers-reduced-motion: reduce) { .js .open #links a, #menu i, #menu i::before, #menu i::after { transition: none } html { scroll-behavior: auto } .js .egg, .js .trial, .js .about .hint { display: none } .calm { display: block } }
+@media (prefers-reduced-motion: reduce) { .js .open #links a, #menu i, #menu i::before, #menu i::after, .js nav::before { transition: none } html { scroll-behavior: auto } .js .egg, .js .trial, .js .about .hint { display: none } .calm { display: block } }
 
 /* The other page */
 .ward { max-width: 1360px; margin: 34px auto 90px; padding: 0 48px; display: grid; grid-template-columns: 330px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 24px 56px }
@@ -363,7 +363,10 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 @media (max-width: 600px) {
   #links { gap: clamp(8px, 3vw, 18px) }
   .js nav { z-index: 3 }
-  .js .rested #blood { display: block; position: absolute; top: 0; left: 0; width: 100%; height: 400px; pointer-events: none }
+  .js .rested #blood { display: block; position: absolute; top: 0; left: 0; width: 100%; height: 580px; pointer-events: none }
+  /* It takes the page back, or the blood runs into everything that is red there. */
+  .js nav::before { content: ""; position: fixed; z-index: -1; inset: 0; background: var(--ink); opacity: 0; pointer-events: none; transition: opacity .3s }
+  .js nav.open::before { opacity: .82; pointer-events: auto }
   .js #menu { display: grid; place-items: center; position: absolute; z-index: 1; top: 3px; right: 6px; width: 48px; height: 48px; outline-offset: -3px; border-radius: 8px; -webkit-tap-highlight-color: transparent }
   #menu i, #menu i::before, #menu i::after { grid-area: 1 / 1; width: 22px; height: 3px; border-radius: 2px; background: var(--bone); transition: translate .2s, rotate .25s, background .2s }
   #menu i { display: grid }
