@@ -132,7 +132,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         </div>
         <div class="trial" id="trial">
           <h3>a small clinical trial</h3>
-          <p class="what">Every page has one main thread, and a heavy script can block it. When this happens, nothing scrolls, nothing answers. This button is such a script. It clogs the main thread of this page for <strong>two seconds</strong>, then the flow is back. Watch the germs: do they keep moving?</p>
+          <p class="what">Every page has one main thread, and a heavy script can block it. When this happens, buttons don't answer and most animations freeze. This button is such a script. It clogs the main thread of this page for <strong>two seconds</strong>, then the flow is back. Watch the germs: do they keep moving?</p>
           <div class="groups" role="group" aria-label="Which player draws the germs">
             <button type="button" aria-pressed="true" value="medicine"><b>medicine</b> bloddie</button>
             <button type="button" aria-pressed="false" value="placebo"><b>placebo</b> {control}</button>
@@ -146,7 +146,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
               <tr data-group="placebo"><th scope="row">lottie-web</th><td>–</td><td>–</td><td>–</td></tr>
             </tbody>
           </table>
-          <p class="fine">FPS means frames per second, counted live in your browser. Both players draw the same germs at the same size. <span class="whole">lottie-web</span> draws on the main thread, so it stops when the thread does. <span class="fox">In Firefox, the germs may freeze with Bloddie, too: its worker keeps drawing, but Firefox does not show it.</span></p>
+          <p class="fine">FPS means frames per second, counted live in your browser. Many displays show 60 at best, and newer ones 120. Both players draw the same germs at the same size. <span class="whole">lottie-web</span> draws on the main thread, so it stops when the thread does. <span class="fox">In Firefox, the germs may freeze with Bloddie, too: its worker keeps drawing, but Firefox does not show it.</span></p>
         </div>
         <p class="calm">You asked for less motion, so these stand still.</p>
       </div>
