@@ -42,8 +42,8 @@ const built: Start = async (cells, films) => {
   return async () => (await stats()).renders
 }
 
-const lottieWeb = (renderer: 'svg' | 'canvas'): Start => async (cells, films) => {
-  await script(`${home}npm/lottie-web/lottie.min.js`)
+const lottieWeb = (renderer: 'svg' | 'canvas', file = 'lottie.min.js'): Start => async (cells, films) => {
+  await script(`${home}npm/lottie-web/${file}`)
   let drawn = 0
   await each(cells, films, (container, { file: path }) => new Promise<void>((done, lost) => {
     const it = (window as any).lottie.loadAnimation({ container, renderer, path, loop: true, autoplay: true, ...(renderer === 'canvas' && { rendererSettings: { dpr: ratio } }) })
@@ -141,7 +141,7 @@ const rive = (build: 'canvas' | 'webgl2'): Start => async (cells, films) => {
 const machines: Record<string, string> = { truck: 'drive', birb: 'birb', apple: 'Apple', jigsaw: 'State Machine 1' }
 
 const contestants = {
-  bloddie, built, 'lottie-svg': lottieWeb('svg'), 'lottie-canvas': lottieWeb('canvas'), dotlottie: dotLottie('DotLottie'), 'dotlottie-worker': dotLottie('DotLottieWorker'), thorvg, skottie, 'rive-canvas': rive('canvas'), 'rive-webgl2': rive('webgl2'),
+  bloddie, built, 'lottie-svg': lottieWeb('svg'), 'lottie-canvas': lottieWeb('canvas'), 'lottie-light': lottieWeb('svg', 'lottie_light.min.js'), dotlottie: dotLottie('DotLottie'), 'dotlottie-worker': dotLottie('DotLottieWorker'), thorvg, skottie, 'rive-canvas': rive('canvas'), 'rive-webgl2': rive('webgl2'),
 } satisfies Record<string, Start>
 export type Name = keyof typeof contestants
 

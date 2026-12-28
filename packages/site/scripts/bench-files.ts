@@ -20,7 +20,7 @@ rmSync(to, { recursive: true, force: true })
 mkdirSync(join(to, 'files'), { recursive: true })
 cpSync(dirname(require.resolve('bloddie')), join(to, 'bloddie'), { recursive: true, filter: (it) => !/\.(d\.ts|whole\.wasm)$|\/plugins\/(?!compiled|riv|levels)/.test(it) })
 const packages: Record<string, string[]> = {
-  'lottie-web': ['build/player/lottie.min.js'],
+  'lottie-web': ['build/player/lottie.min.js', 'build/player/lottie_light.min.js'],
   '@lottiefiles/dotlottie-web': ['dist/index.js', 'dist/dotlottie.worker.js', 'dist/dotlottie-player.simd.wasm', 'dist/dotlottie-player.wasm'],
   '@thorvg/lottie-player': ['dist/sw/lottie-player.esm.js', 'dist/sw/thorvg.wasm'],
   'canvaskit-wasm': ['bin/full/canvaskit.js', 'bin/full/canvaskit.wasm'],

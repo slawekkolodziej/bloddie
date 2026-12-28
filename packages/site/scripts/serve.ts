@@ -18,13 +18,18 @@ export const headers = {
   'cross-origin-opener-policy': 'same-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 }
+/** The other players need more: Rive reads images from blob:, lottie-web has eval for expressions, and Bloddie takes small animations from data:. */
+const loose = { ...headers, 'content-security-policy': headers['content-security-policy'].replace("'wasm-unsafe-eval'", "'wasm-unsafe-eval' 'unsafe-eval'").replace("connect-src 'self'", "connect-src 'self' data:").replace("img-src 'self'", "img-src 'self' blob:") }
+/** A first visit in the benchmark has a path of its own, so that no cache knows it. */
+const FRESH = /^\/bench\/fresh\/\w+\//
 /** Files with a hash in their name never change. */
 export const cached = { hashed: 'public, max-age=31536000, immutable', other: 'public, max-age=300' }
 
 export async function serve(folder = fileURLToPath(new URL('../dist', import.meta.url)), port = 0) {
   const kept = new Map<string, Buffer>()
   const server = createServer((request, response) => {
-    let file = join(folder, decodeURIComponent(new URL(request.url!, 'http://x').pathname))
+    const asked = new URL(request.url!, 'http://x').pathname, path = asked.replace(FRESH, '/bench/')
+    let file = join(folder, decodeURIComponent(path))
     if (file.endsWith('/')) file += 'index.html'
     if (!extname(file)) file += '.html'
     const missing = !file.startsWith(folder) || !existsSync(file) || !statSync(file).isFile()
@@ -41,8 +46,8 @@ export async function serve(folder = fileURLToPath(new URL('../dist', import.met
       kept.set(key, data)
     }
     response.writeHead(missing ? 404 : 200, {
-      ...headers, 'content-type': type, 'content-length': data.length, vary: 'accept-encoding', ...(encoding && { 'content-encoding': encoding }),
-      'cache-control': file.includes('/_astro/') ? cached.hashed : cached.other,
+      ...(path.startsWith('/bench/') ? loose : headers), 'content-type': type, 'content-length': data.length, vary: 'accept-encoding', ...(encoding && { 'content-encoding': encoding }),
+      'cache-control': path !== asked ? 'no-store' : file.includes('/_astro/') ? cached.hashed : cached.other,
     }).end(data)
   })
   await new Promise<void>((done) => server.listen(port, '127.0.0.1', done))

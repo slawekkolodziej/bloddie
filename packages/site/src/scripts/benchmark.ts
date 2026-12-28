@@ -96,6 +96,8 @@ async function empty() {
   await pause(500)
   return contest.measure(1500)
 }
+/** Whoever is first has a cooler device and an emptier browser, so somebody else is each time. */
+const rotate = <T>(all: T[], by: number) => [...all.slice(by % all.length), ...all.slice(0, by % all.length)]
 const median = (all: number[]) => [...all].sort((a, b) => a - b)[all.length >> 1]!
 
 async function race(format: Format) {
@@ -115,7 +117,7 @@ async function race(format: Format) {
       return it
     }
     const enough = (it: Turn | void) => !!it && Math.min(it.frames, it.page) >= SMOOTH
-    for (const film of shown.slice(0, VISITS)) for (const player of all) {
+    for (const [i, film] of shown.slice(0, VISITS).entries()) for (const player of rotate(all, i * 3)) {
       const it = await visit(player, film).catch(() => signal.throwIfAborted())
       if (it) player.visits.push(it)
       show(all)
@@ -125,7 +127,7 @@ async function race(format: Format) {
     let left: Result[] = []
     for (let round = 1; round <= ROUNDS; round++) {
       blank.push(await empty())
-      for (const player of all) {
+      for (const player of rotate(all, round * 2)) {
         if (!player.error) await attempt(player, TYPICAL, round)
         const turns = player.steps.filter((it) => it.n === TYPICAL)
         if (!turns.length) continue
@@ -140,9 +142,9 @@ async function race(format: Format) {
       // Who cannot do so many may still do a few.
       else for (const few of [4, 1]) if (enough(await attempt(player, few))) { player.most = few; break }
     }
-    for (const n of STEPS) {
+    for (const [i, n] of STEPS.entries()) {
       const next: Result[] = []
-      for (const player of left) {
+      for (const player of rotate(left, i)) {
         // Everybody has a second try.
         if (enough(await attempt(player, n)) || (!player.error && enough(await attempt(player, n, 2)))) {
           player.most = n
@@ -167,10 +169,11 @@ async function race(format: Format) {
 }
 
 const node = (tag: string, text = '', kind = '') => Object.assign(document.createElement(tag), { textContent: text, className: kind })
-/** Bars in a table, as in Bars.astro. */
-function bars(head: string, text: string, all: Result[], value: (it: Result) => number | undefined, words: (value: number, it: Result) => string, then?: (it: Result) => number | undefined) {
+/** Bars in a table, as in Bars.astro, with the best first. */
+function bars(head: string, text: string, best: 'most' | 'least', all: Result[], value: (it: Result) => number | undefined, words: (value: number, it: Result) => string, then?: (it: Result) => number | undefined) {
   const table = node('table', '', 'bars'), body = node('tbody'), most = Math.max(...all.map((it) => then?.(it) ?? value(it) ?? 0), 1e-9)
-  for (const it of all) {
+  const worth = (it: Result) => { const is = value(it); return is === undefined ? -Infinity : best === 'most' ? is + (it.all ? 1 : 0) : -is }
+  for (const it of [...all].sort((a, b) => worth(b) - worth(a) || 0)) {
     const row = node('tr', '', it.ours ? 'ours' : ''), th = node('th', it.title), td = node('td'), bar = node('span', '', 'bar'), is = value(it), later = then?.(it)
     ;(th as HTMLTableCellElement).scope = 'row'
     th.append(node('small', it.note))
@@ -190,12 +193,12 @@ function bars(head: string, text: string, all: Result[], value: (it: Result) => 
 function show(all: Result[]) {
   const visits = (key: keyof First) => ({ visits }: Result) => visits.length ? median(visits.map((it) => it[key])) : undefined
   by('results').replaceChildren(
-    ...bars('First picture', 'A first visit to a page with one animation, over your connection and with nothing in the cache: until you see it, then until it moves. Less is better.', all, visits('seen'), (n, it) => { const then = visits('moves')(it)!; return `${Math.round(n)}${then > n * 1.02 ? ` / ${Math.round(then)}` : ''} ms` }, visits('moves')),
-    ...bars('Smooth animations at once', 'More is better.', all, (it) => it.most || (it.error ? undefined : 0), (n, it) => `${n}${it.all ? '+' : ''}`),
-    ...bars('Page time', `Milliseconds of each second that ${TYPICAL} animations take from your page, without what an empty page takes. Less is better.`, all, (it) => it.busy, (n) => `${n < 10 ? n.toFixed(1) : Math.round(n)} ms`),
-    ...bars('While the page is busy', 'Frames that an animation still draws in a second in which the page works on something else. More is better.', all, (it) => it.blocked, (n) => `${Math.round(n)}`),
-    ...bars('Start', `Until all of ${TYPICAL} animations have drawn, with everything in the cache. Less is better.`, all, (it) => it.start, (n) => `${Math.round(n)} ms`),
-    ...bars('Download', 'The player, with gzip and without the animation. Less is better.', all, (it) => it.load, (n) => `${Math.round(n / 1024)} KB`),
+    ...bars('First picture', 'A first visit to a page with one animation, over your connection and with nothing in the cache: until you see it, then until it moves. Less is better.', 'least', all, visits('seen'), (n, it) => { const then = visits('moves')(it)!; return `${Math.round(n)}${then > n * 1.02 ? ` / ${Math.round(then)}` : ''} ms` }, visits('moves')),
+    ...bars('Smooth animations at once', 'More is better.', 'most', all, (it) => it.most || (it.error ? undefined : 0), (n, it) => `${n}${it.all ? '+' : ''}`),
+    ...bars('Page time', `Milliseconds of each second that ${TYPICAL} animations take from your page, without what an empty page takes. Less is better.`, 'least', all, (it) => it.busy, (n) => `${n < 10 ? n.toFixed(1) : Math.round(n)} ms`),
+    ...bars('While the page is busy', 'Frames that an animation still draws in a second in which the page works on something else. More is better.', 'most', all, (it) => it.blocked, (n) => `${Math.round(n)}`),
+    ...bars('Start', `Until all of ${TYPICAL} animations have drawn, with everything in the cache. Less is better.`, 'least', all, (it) => it.start, (n) => `${Math.round(n)} ms`),
+    ...bars('Download', 'The player, with gzip and without the animation. Less is better.', 'least', all, (it) => it.load, (n) => `${Math.round(n / 1024)} KB`),
   )
 }
 

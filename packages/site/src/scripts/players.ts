@@ -8,6 +8,7 @@ export const players: Record<Format, Player[]> = {
     { name: 'built', title: 'Bloddie', note: 'with its build plugin', load: 82500, ours: true },
     { name: 'bloddie', title: 'Bloddie', note: 'the same file as the others', load: 112452, ours: true },
     { name: 'lottie-svg', title: 'lottie-web', note: 'SVG', load: 76318 },
+    { name: 'lottie-light', title: 'lottie-web', note: 'light, SVG', load: 46584 },
     { name: 'lottie-canvas', title: 'lottie-web', note: 'canvas', load: 76318 },
     { name: 'thorvg', title: 'ThorVG', note: 'its own player', load: 288355 },
     { name: 'skottie', title: 'Skottie', note: 'CanvasKit, WebGL', load: 3352465 },

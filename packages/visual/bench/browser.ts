@@ -138,8 +138,8 @@ async function gpuStatus(browser: Browser): Promise<GpuStatus> {
     return read(document.body)
   })
   await page.close()
-  const feature = (name: string) => new RegExp(`${name}:\\s*([^\\n*]+)`).exec(text)?.[1].trim() ?? "unknown"
-  const renderer = /GL_RENDERER\s*:?\s*([^\n]+)/.exec(text)?.[1].trim() ?? "unknown"
+  const feature = (name: string) => new RegExp(`${name}:\\s*([^\\n*]+)`).exec(text)?.[1]!.trim() ?? "unknown"
+  const renderer = /GL_RENDERER\s*:?\s*([^\n]+)/.exec(text)?.[1]!.trim() ?? "unknown"
   const status = { renderer, canvas: feature("Canvas"), compositing: feature("Compositing"), rasterization: feature("Rasterization"), webgl: feature("WebGL") }
   const hardware = [status.canvas, status.compositing, status.rasterization, status.webgl].every((s) => s.startsWith("Hardware accelerated"))
   return { ...status, accelerated: hardware && !/swiftshader|llvmpipe/i.test(renderer) }

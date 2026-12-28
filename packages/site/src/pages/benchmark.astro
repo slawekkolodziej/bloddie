@@ -11,7 +11,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
     <h1>benchmark</h1>
     <p>Your device plays the same animations in each player, and more of them each time, until they are not smooth any more. Nothing is loaded before you press start.</p>
     <div class="groups" role="group" aria-label="What to compare">
-      <button type="button" data-format="lottie" aria-pressed="true"><b>Lottie</b>8 ways to play, about 5 minutes</button>
+      <button type="button" data-format="lottie" aria-pressed="true"><b>Lottie</b>9 ways to play, about 5 minutes</button>
       <button type="button" data-format="rive" aria-pressed="false"><b>Rive</b>3 ways to play, about 2 minutes</button>
     </div>
     <div class="actions"><button type="button" class="push" id="go">start</button><button type="button" class="push quiet" id="copy" hidden>copy the results</button></div>
@@ -32,7 +32,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
     <ul class="fine">
       <li>The files are examples from the public repositories of LottieFiles and Rive. None is ours.</li>
       <li>Players are the latest from npm, with the settings of their documentation. All draw at most 2 pixels for one CSS pixel. Bloddie may not reduce its resolution here.</li>
-      <li>They take turns, so a warm device slows down all of them. Each turn is a new page.</li>
+      <li>They take turns, and somebody else begins each time, so a warm device slows down all of them. Each turn is a new page.</li>
       <li>Smooth means at least 54 fps in every animation. If there are fewer, the player gets a second try.</li>
       <li>For the first picture, every file gets a new address, so your browser has to download all of it. It is the median of three visits, each with another file. Bloddie's build puts the first frame into the HTML, so it doesn't wait for a player.</li>
       <li>Before the other tests, each player loads and plays all files once. Page time and start are the median of five turns.</li>
