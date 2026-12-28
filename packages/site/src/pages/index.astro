@@ -47,11 +47,12 @@ const types = [
   { type: 'O', attributes: [], say: 'Plays once when you click.', autoplay: false, loop: false, bounce: false },
 ]
 const made = [['mark', 'logo'], ['cells', 'lens'], ['pulse', 'runner'], ['germ-virus', 'germ'], ['press', 'press'], ['hop', 'drop'], ['bat', 'bat']] as const
-/** Moments of a page that loads, in ms. What is there by then has been measured. */
-const film = [200, 400, 600, 800]
+/** Two pages that load, with what has been measured of them. */
+const visits = [{ name: 'bloddie', ours: true, ...cost.raster }, { name: 'lottie-web light', ours: false, ...cost.light }]
+const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} s`
 const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
 ---
-<Page title="Bloddie: a Lottie player that stays off the main thread" description="A small, fast Lottie player. A worker draws the animations, a build turns files into CSS or a few KB, and the engine is written in Blood.">
+<Page title="Bloddie: a Lottie player that stays off the main thread" description="A small, fast Lottie player. The first frame is in your HTML, a worker draws the rest, and the engine is written in Blood.">
   <a class="skip" href="#main">skip to the text</a>
   <header class="hero">
     <nav aria-label="Pages">
@@ -65,7 +66,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       </h1>
       <p class="lead">
         A <em>Lottie player</em> that stays off the <em>main thread</em>.<br />
-        A worker draws your animations. <br class="wide" />Nothing is loaded until you are <em class="drips">about to see it</em>.
+        The first frame is <em>already in your HTML</em>. <br class="wide" />Nothing else is loaded until you are <em class="drips">about to see it</em>.
       </p>
       <p class="early">The whole engine is written in <a class="out" href={blood}>Blood</a> and compiled to WebAssembly.</p>
       <p class="early"><strong>Pre-alpha.</strong> Things can still break and change. <span class="phrase">Please don't use it in life support systems.</span></p>
@@ -87,6 +88,37 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       <Bloddie src={pulse} data-name="pulse" id="pulse" autoplay loop fit="cover" align="0.31 1" role="img" aria-label="A heart with a sweatband jogs along its own cardiogram and jumps over every beat." width={3840} height={384} />
       <figcaption><span id="rate">60 bpm</span><span class="hint"> · scroll to raise the pulse</span></figcaption>
     </figure>
+
+    <section aria-labelledby="sight">
+      <div class="about">
+        <h2 id="sight">at first sight</h2>
+        <p>The build puts the <strong>first frame</strong> of each animation into your HTML. It shows up <strong>together with your text</strong>, so the page looks finished while it still loads.</p>
+        <p>Then the player takes over from that same frame. Nothing shifts, and nothing flashes.</p>
+        <p>All of this happens by itself. You don't need a placeholder, and it works even with scripts turned off.</p>
+        <p>Your animation may still be on its way. Nobody will notice.</p>
+      </div>
+      <div class="visits" id="visits">
+        {visits.map(({ name, ours, text, seen, ms }) => (
+          <figure class:list={['visit-of', ours && 'ours']} data-text={text} data-seen={seen} data-moves={ms}>
+            <div class="screen" aria-hidden="true">
+              <i></i><i></i><i></i>
+              <Bloddie src={drop} still={40} class="first" autoplay loop fit="contain" width={320} height={200} />
+              <i></i><i></i>
+            </div>
+            <figcaption>
+              <b>{name}</b>
+              <dl>
+                <div><dt>text</dt><dd>{seconds(text)}</dd></div>
+                <div class="key"><dt>first frame</dt><dd>{seconds(seen)}</dd></div>
+                <div><dt>it moves</dt><dd>{seconds(ms)}</dd></div>
+              </dl>
+            </figcaption>
+          </figure>
+        ))}
+        <p class="actions"><button type="button" class="push" id="visit">load both again</button><span class="clock" aria-hidden="true">page clock: <b id="page-clock">{seconds(Math.max(cost.raster.ms, cost.light.ms))}</b></span></p>
+        <p class="fine">The same page on a slow phone, played back four times slower. To be fair, <span class="whole">lottie-web</span> light moves a little sooner. But until then, there is a hole in your page. Measured in Chromium, with a processor slowed down 4×, 1.6 Mbit/s and an empty cache.</p>
+      </div>
+    </section>
 
     <section aria-labelledby="idle">
       <div class="about">
@@ -160,7 +192,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             { name: 'lottie-web', value: cost.lottie.seen, then: cost.lottie.ms },
             { name: 'full engine', value: cost.live.seen, then: cost.live.ms, ours: true, note: 'without a build' },
           ])} />
-          <p class="fine">On a slow device with a slow connection. A build puts the first frame into the page as a picture, so you see it together with the text. Then it starts to move. To be fair, <span class="whole">lottie-web</span> light moves a little sooner than a compiled file. Measured in Chromium, with a processor slowed down 4×, 1.6 Mbit/s and an empty cache.</p>
+          <p class="fine">On a slow device with a slow connection. With a build, you see the first frame <a href="#sight">together with the text</a>. To be fair, <span class="whole">lottie-web</span> light moves a little sooner than a compiled file. Measured in Chromium, with a processor slowed down 4×, 1.6 Mbit/s and an empty cache.</p>
         </div>
         <div slot="phone">
           <table class="grid">
@@ -203,7 +235,6 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         <p>For each file, the build picks the lightest option that looks the same. It compares the frames to be sure.</p>
         <p><strong>CSS</strong> needs no player at all. A <strong>compiled</strong> file needs a small one, with only the parts your files use. The <strong>full engine</strong> plays the rest, and downloads extra parts when a file needs them.</p>
         <p>All Lottie files on a page share one player: the small one or the full engine, never both.</p>
-        <p>The build also puts the <strong>first frame</strong> into the page, as a picture. Visitors see it before any player has arrived, and even with scripts turned off.</p>
       </div>
       <div>
         <figure class="press">
@@ -218,18 +249,6 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         </table>
         <p class="fine">* Larger than the Lottie file, but it needs no player. If all animations on a page are like this, that saves about {player} KB. Here it does not, since the others need the player anyway.</p>
         <p class="fine">All sizes are zipped. We tried {websites.all} animations from live websites: {websites.light} play without the full engine, and {websites.css} become plain CSS.</p>
-        <table class="film" style={`--drop:url("${drop.still}")`}>
-          <caption>the same page while it loads, on a slow phone</caption>
-          <thead><tr><td></td>{film.map((ms) => <th scope="col">{(ms / 1000).toFixed(1)} s</th>)}</tr></thead>
-          <tbody>
-            {([['bloddie', cost.raster], ['lottie-web light', cost.light]] as const).map(([name, it]) => (
-              <tr class:list={[name === 'bloddie' && 'ours']}>
-                <th scope="row">{name.split(' ').map((word) => <><span class="whole">{word}</span> </>)}</th>
-                {film.map((ms) => <td><span role="img" aria-label={ms < it.text ? 'nothing yet' : ms < it.seen ? 'text, no animation' : 'text and animation'} class:list={[ms >= it.text && 'text', ms >= it.seen && 'seen']}></span></td>)}
-              </tr>
-            ))}
-          </tbody>
-        </table>
       </div>
     </section>
 

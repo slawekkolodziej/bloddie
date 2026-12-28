@@ -36,6 +36,20 @@ async function moves(page: Page, it: Locator, within = 8000) {
 /** By what the player says. Firefox often freezes for seconds if a canvas is copied while a worker draws to it. */
 const draws = (it: Locator) => it.evaluate((element) => new Promise<number>((done) => element.addEventListener('frame', (event) => done((event as CustomEvent).detail), { once: true })))
 
+test('two pages load again next to each other, and only the one with the first frame has no hole', async ({ page }) => {
+  await page.goto('/')
+  const [ours, theirs] = [0, 1].map((i) => page.locator('.visits .screen').nth(i)) as [Locator, Locator], again = page.locator('#visit')
+  await scrollTo(page.locator('#visits'))
+  // It starts by itself.
+  await expect(again).toBeDisabled()
+  await expect(ours).toHaveClass(/blank/)
+  await expect(theirs).toHaveClass('screen waits')
+  await expect(ours).toHaveClass('screen')
+  await expect(again).toBeEnabled()
+  await expect(theirs).toHaveClass('screen')
+  for (const it of [ours, theirs]) expect(await draws(it.locator('.first'))).toBeGreaterThanOrEqual(0)
+})
+
 test('a page with our headers always answers', async ({ context, url }) => {
   // Any file will do, as it is the headers that lost every other page here. See playwright.config.ts.
   const ask = async () => {
