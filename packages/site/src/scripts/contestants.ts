@@ -93,10 +93,14 @@ const dotLottie = (name: 'DotLottie' | 'DotLottieWorker'): Start => async (cells
   if (name === 'DotLottieWorker') Player.setWorkerUrl(at('dotlottie.worker.js'))
   let drawn = 0
   const all = await each(cells, films, (cell, { file, machine }) => new Promise<any>((done, lost) => {
-    const player = new Player({ canvas: canvasIn(cell), src: new URL(file, location.href).href, autoplay: true, loop: true, ...(machine && { stateMachineId: machine }), renderConfig: { autoResize: true, devicePixelRatio: ratio } })
+    const canvas = canvasIn(cell)
+    // With a state machine it reports no frames. On the page they can be counted where it draws, in its worker they can't.
+    const context = machine && name === 'DotLottie' ? canvas.getContext('2d') : null
+    if (context) context.putImageData = (...it: unknown[]) => (drawn++, CanvasRenderingContext2D.prototype.putImageData.apply(context, it as never))
+    const player = new Player({ canvas, src: new URL(file, location.href).href, autoplay: true, loop: true, ...(machine && { stateMachineId: machine }), renderConfig: { autoResize: true, devicePixelRatio: ratio } })
     player.addEventListener('load', () => done(player))
     player.addEventListener('loadError', ({ error }: { error: Error }) => lost(error))
-    player.addEventListener('render', () => void drawn++)
+    if (!context) player.addEventListener('render', () => void drawn++)
   }))
   return {
     drawn: () => drawn,

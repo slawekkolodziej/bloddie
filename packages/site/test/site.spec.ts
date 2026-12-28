@@ -365,7 +365,7 @@ test.describe('the page for own files', () => {
     expect(await at()).toBe(stood)
   })
 
-  test('a state machine of the file can be chosen, and the state that it begins in', async ({ page }) => {
+  test('a state machine of the file can be chosen, and the state that it begins in', async ({ page, said }) => {
     await page.goto('/try.html')
     await expect(page.locator('#info')).toHaveText(/700/)
     const pick = (name: string) => page.locator('#file').setInputFiles(new URL(`../src/anim/${name}`, import.meta.url).pathname)
@@ -402,6 +402,14 @@ test.describe('the page for own files', () => {
     await expect(page.locator('#said')).toBeEmpty()
     await pick('hop.json')
     await expect(page.locator('#acts')).toBeHidden()
+    expect(said).toEqual([])
+    // dotlottie-web plays it, too. It starts and stops the sounds of this file all the time and complains about that.
+    await pick('inside.lottie')
+    await machine.selectOption('inside')
+    await page.locator('#other').click()
+    await expect(page.locator('#left span')).toHaveText(/^\d+ of \d+ fps$/, { timeout: 15000 })
+    await page.goto('about:blank')
+    said.length = 0
   })
 
   test('each file gets the players that can open it', async ({ page }) => {
