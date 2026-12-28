@@ -24,7 +24,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
 const median = (all: number[]) => [...all].sort((a, b) => a - b)[all.length >> 1]!
 const rotate = <T>(all: T[], by: number) => [...all.slice(by % all.length), ...all.slice(0, by % all.length)]
 
-const site = await serve(), inner = Number(new URL(site.url).port)
+const site = await serve(process.env.DIST), inner = Number(new URL(site.url).port)
 let line: { kbit: number; rtt: number } | undefined, received = 0
 const queue: { data: Buffer; to: (data: Buffer) => void }[] = []
 let pumping = false

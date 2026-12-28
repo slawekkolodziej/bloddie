@@ -235,13 +235,36 @@ test('neither tabs, rhesus nor the result of the trial move what is below', asyn
   }
 })
 
+test('the same links are at the top of every page, and on phones in a menu', async ({ page }) => {
+  const names = ['try your file', 'benchmark', 'source', 'npm'], links = page.locator('#links a'), menu = page.locator('#menu')
+  for (const path of ['/', '/try.html', '/benchmark.html', '/404.html']) {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto(path)
+    await expect(links).toHaveText(names)
+    for (const link of await links.all()) await expect(link).toBeInViewport()
+    await expect(menu).toBeHidden()
+    await page.setViewportSize({ width: 390, height: 700 })
+    await expect(links.first()).toBeHidden()
+    await menu.click()
+    await expect(menu).toHaveAttribute('aria-expanded', 'true')
+    // Nothing lies above them.
+    await links.last().click({ trial: true })
+    await page.keyboard.press('Escape')
+    await expect(links.first()).toBeHidden()
+    await expect(menu).toBeFocused()
+  }
+  await menu.click()
+  await page.mouse.click(200, 600)
+  await expect(links.first()).toBeHidden()
+})
+
 for (const width of [320, 360, 402, 600, 768, 861, 1024, 1241, 1280, 1760, 1920, 2560, 3840]) {
   test(`${width} px are enough`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     for (const path of ['/', '/try.html']) {
       await page.goto(path)
       // WebKit complains about a worker that a visitor leaves behind while it loads.
-      await draws(page.locator('bloddie-player').first())
+      await draws(page.locator(':is(.hero, .ward) bloddie-player').first())
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0)
       // Only the runner and the sea go on beyond the edges.
       const cut = await page.evaluate(() => [...document.querySelectorAll('main *, header *')].filter((it) => { const { left, right, width } = it.getBoundingClientRect(); return width && (left < 0 || right > innerWidth + 0.5) && !it.closest('.run, footer, pre, svg, .skip') }).map((it) => it.className || it.tagName))

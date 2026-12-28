@@ -1,14 +1,13 @@
 ---
-// It stands still: one that moves would take time from every player.
-import logo from '../../../../docs/logo/logo.svg?url'
+import Nav from '../components/Nav.astro'
 import Page from '../components/Page.astro'
 import Stage from '../components/Stage.astro'
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
 ---
 <Page title="Bloddie benchmark: Lottie and Rive players on your device" description="Runs Lottie and Rive players one after the other on your device, and shows how many animations each keeps smooth.">
+  <Nav here="benchmark" />
   <main id="main" class="race">
-    <nav aria-label="Pages"><a class="home" href={`${base}/`}><img src={logo} width={670} height={236} alt="bloddie" /></a><a href={`${base}/`}>back to the front</a></nav>
     <h1>benchmark</h1>
     <p>Don't take our word for it. Your device plays the same animations in each player, and more of them each time, until they are not smooth any more. Nothing is loaded before you press start.</p>
     <div class="groups" role="group" aria-label="What to compare">
@@ -46,8 +45,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
 </Page>
 <style is:global>
   .race { max-width: 760px; margin: auto; padding: 0 20px 80px }
-  .race .home img { height: 44px; width: auto; display: block }
-  .race nav { justify-content: space-between; align-items: center }
   .race h1 { font-size: 34px; line-height: 44px; font-weight: 600; color: var(--red); margin: 12px 0 }
   .race h2 { margin: 72px 0 12px }
   .race h3 { font-size: 15px; font-weight: 600; margin: 40px 0 0 }

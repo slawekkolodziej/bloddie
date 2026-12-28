@@ -12,6 +12,7 @@ const all: Record<string, () => Promise<object>> = {
   cells: async () => (await import('./cells.ts')).cells,
   hop: async () => (await import('./hop.ts')).hop,
   bat: async () => (await import('./bat.ts')).bat,
+  menu: async () => (await import('./menu.ts')).menu,
 }
 for (const name of ['blob', 'rod', 'virus', 'chain', 'amoeba', 'twins'] as const) all[`germ-${name}`] = async () => (await import('./germs.ts')).germs[name]
 const wanted = process.argv.slice(2)

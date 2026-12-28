@@ -8,7 +8,8 @@ import { chosen as rival, load, onRival, ready, suggest, type Show, type Side } 
 
 const by = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 type Tag = HTMLElementTagNameMap['bloddie-player']
-const patient = document.querySelector<Tag>('bloddie-player')!
+// The menu has a player, too, and comes first.
+const patient = by<Tag>('patient')
 const bed = by('bed'), said = by('said'), save = by<HTMLAnchorElement>('save')
 
 type Read = () => Promise<Stats | undefined>

@@ -1,28 +1,30 @@
 /**
- * A heart goes for a run along its own cardiogram, and has to jump over every beat. No two of them are alike: a normal one, a small one,
- * two in a row, one that it does not see, and then none at all, until the largest.
+ * A heart goes for a run along its own cardiogram, and has to jump over every beat. No two of them are alike, and the way is so long that nobody
+ * sees where it begins again. Once the line is flat: then the heart stands still, too, and looks for the next beat.
  */
 import { BONE, circle, DARK, draw, type Ease, ease, group, hatch, INK, type Key, layer, type Point, RED, scene, smooth } from './lottie.ts'
 
 /** As wide as large windows are: a picture that has to grow to fill one loses its top, and with it the heart in the air. */
 const WIDE = 3840
-const GROUND = 326, HEART = 1214, HIP = 290, LOOP = 744
+const GROUND = 326, HEART = 1214, HIP = 290
 /** How far it runs in a frame. */
 const PACE = 4
 
 /** A jump: when it is highest, how long before and after that it is on the ground, how high that is, and the peak below. */
 interface Jump { top: number; half: number; high: number; peak: number }
-const jumps: Jump[] = [
-  { top: 60, half: 27, high: 122, peak: 112 },
-  { top: 166, half: 15, high: 46, peak: 32 },
-  { top: 262, half: 20, high: 88, peak: 78 },
-  { top: 322, half: 25, high: 124, peak: 114 },
-  { top: 684, half: 33, high: 138, peak: 134 },
-]
-/** Here it trips over almost nothing. */
-const TRIP = 424
-/** The line is flat. It slows down, stands from the second to the third of these, and goes on. */
-const [SLOWER, STANDS, STARTS, RUNS] = [510, 540, 622, 640]
+/** The peaks, and how many frames after the one before. */
+const beats: [after: number, peak: number][] = [[60, 112], [112, 60], [88, 128], [124, 34], [74, 92], [70, 118], [140, 76], [96, 134], [84, 48], [72, 104], [262, 134], [118, 66], [90, 96], [74, 122]]
+let time = 0
+const jumps = beats.map(([after, peak]): Jump => {
+  time += after
+  // Whoever jumps higher is in the air for longer.
+  const high = peak + (peak < 50 ? 14 : 8 + (134 - peak) * 0.06)
+  return { top: time, half: Math.round(27 * Math.sqrt(high / 122)), high, peak }
+})
+const LOOP = Math.ceil((time + 62) / 6) * 6
+/** Before this one the line is flat. The heart slows down, stands from the second to the third of these, and goes on. */
+const LATE = 10
+const RUNS = jumps[LATE]!.top - 44, STARTS = RUNS - 18, STANDS = STARTS - 82, SLOWER = STANDS - 30
 
 const clamp = (k: number) => Math.min(1, Math.max(0, k))
 const soft = (k: number) => clamp(k) ** 2 * (3 - 2 * clamp(k))
@@ -44,8 +46,10 @@ const spike = (x: number, high: number) => {
 const marks: [at: number, path: (x: number) => string][] = [
   ...jumps.map(({ top, peak }): (typeof marks)[number] => [way(top), (x) => spike(x, peak)]),
   // What is before and after a beat, where there is room for it.
-  ...([[0, -80, 32, 20], [0, 114, 46, 30], [1, -74, 26, 9], [2, -86, 32, 16], [3, 116, 46, 32], [4, -112, 38, 24], [4, 126, 50, 36]] as const).map(([i, off, half, high]): (typeof marks)[number] => [way(jumps[i]!.top) + off, (x) => hump(x, half, high)]),
-  [way(TRIP) + 30, (x) => hump(x, 18, 13)],
+  ...jumps.flatMap(({ top, peak }, i): typeof marks => {
+    const k = mix(0.45, 1.05, peak / 134), before = way(top) - (i ? way(jumps[i - 1]!.top) : way(jumps.at(-1)!.top) - WAY), after = (i + 1 < jumps.length ? way(jumps[i + 1]!.top) : WAY + way(jumps[0]!.top)) - way(top)
+    return [...(before > 230 ? [[way(top) - 78 * k, (x) => hump(x, 30 * k, 20 * k)] as (typeof marks)[number]] : []), ...(after > 300 ? [[way(top) + 116 * k, (x) => hump(x, 46 * k, 31 * k)] as (typeof marks)[number]] : [])]
+  }),
 ]
 marks.sort(([a], [b]) => a - b)
 let line = ''
@@ -57,10 +61,10 @@ line = `M-100 ${GROUND}${line}H${WIDE + WAY + 100}`
 
 const HEARTSHAPE = 'M4 58C-34 34 -66 6 -66 -28C-66 -52 -49 -66 -31 -66C-15 -66 -4 -58 2 -44C9 -59 21 -67 37 -66C56 -65 69 -50 68 -28C67 6 38 36 4 58Z'
 
-const STEP = 3
+const STEP = 4
 const times = Array.from({ length: LOOP / STEP + 1 }, (_, i) => i * STEP)
 /** Only those keys that are not where a straight way between others leads anyway, to `far` pixels or degrees. */
-const thin = <T>(keys: Key<T>[], numbers: (value: T) => number[], far = 0.8): Key<T>[] => {
+const thin = <T>(keys: Key<T>[], numbers: (value: T) => number[], far = 1.6): Key<T>[] => {
   const all = keys.map(([, value]) => numbers(value)), keep = new Set([0, keys.length - 1])
   const look = (a: number, b: number) => {
     let worst = far, at = 0
@@ -81,12 +85,10 @@ const height = (t: number) => {
   if (jump) return jump.high * (1 - ((t - jump.top) / jump.half) ** 2)
   // Each step is a little hop, but it leaves and lands on the ground.
   const near = Math.min(...jumps.map(({ top, half }) => Math.abs(t - top) - half))
-  return 7 * Math.abs(Math.sin((Math.PI * (way(t) - way(87))) / 48)) * speed(t) * clamp(near / 6)
+  return 7 * Math.abs(Math.sin((Math.PI * (way(t) - way(jumps[0]!.top + jumps[0]!.half))) / 48)) * speed(t) * clamp(near / 6)
 }
 /** Where its legs and arms are in a step. */
-const step = (t: number, side: number) => (Math.PI * 2 * (way(t) - way(87))) / 96 + side * Math.PI
-/** 1 while it fights for its balance. */
-const trips = (t: number) => soft((t - TRIP) / 6) * (1 - soft((t - TRIP - 34) / 12))
+const step = (t: number, side: number) => (Math.PI * 2 * (way(t) - way(jumps[0]!.top + jumps[0]!.half))) / 96 + side * Math.PI
 type Pose = [x: number, y: number, turn: number]
 const between = (a: Pose, b: Pose, k: number) => a.map((it, i) => mix(it, b[i]!, soft(k))) as Pose
 /** Where a foot is, about the hip, and how it is turned. `side` is 0 or 1. */
@@ -126,18 +128,20 @@ const arm = (side: number, look: string) => {
     // While it stands, one arm hangs down, and the other hand keeps the light off its eyes.
     it = blend(side ? [[-60, 46], [-72, 22]] : [[50, -34], [98, -6]], it, soft((speed(t) - 0.1) / 0.8))
     if (jump && Math.abs(t - jump.top) < jump.half - 2) it = [side ? [-82, -50] : [86, -52], [from[0] * 1.6, 8]]
-    const round = ((t - TRIP) / 15) * Math.PI * 2 + side * 2
-    it = blend(it, [[from[0] * 1.3 + Math.cos(round) * 40, Math.sin(round) * 52 - 6], [from[0] * 1.4 + Math.cos(round - 0.7) * 16, Math.sin(round - 0.7) * 22]], trips(t))
     return [t, `M${from}Q${it[1]} ${it[0]}`, ease.linear]
   })
-  return [draw(thin(keys, ofPath, 1.5), { stroke: look, width: 9 })]
+  return [draw(thin(keys, ofPath, 3), { stroke: look, width: 9 })]
 }
 const body = thin(times.map((t): Key => [t, [HEART, HIP - 46 - height(t)], ease.linear]), ofPlace)
 const feet = thin(times.map((t): Key => [t, [HEART, HIP - height(t)], ease.linear]), ofPlace)
 
 /** The same for each jump, with `k` of how large it is, and what else happens, in the order of time. */
 const each = <T>(begin: T, of: (up: number, top: number, down: number, k: number) => Key<T>[], ...more: Key<T>[]): Key<T>[] => {
-  const all = [[0, begin, ease.soft] as Key<T>, ...jumps.flatMap(({ top, half, high }) => of(top - half, top, top + half, Math.min(1, high / 122))), ...more].sort(([a], [b]) => a - b)
+  const all = [[0, begin, ease.soft] as Key<T>, ...jumps.flatMap(({ top, half, high }, i) => {
+    // The next one may begin before it has recovered.
+    const next = jumps[i + 1]
+    return of(top - half, top, top + half, Math.min(1, high / 122)).filter(([t]) => !next || t < next.top - next.half - 9)
+  }), ...more].sort(([a], [b]) => a - b)
   const last = all.at(-1)!
   return last[0] < LOOP ? [...all, [LOOP, begin]] : all
 }
@@ -146,9 +150,9 @@ const LEAN = 7
 const lean = (to: number, k: number) => mix(LEAN, to, k)
 const lub = (at: number): Key[] => [[at, [100, 100], ease.out], [at + 4, [109, 108], ease.soft], [at + 10, [100, 100], ease.out], [at + 14, [105, 105], ease.soft], [at + 21, [100, 100], 'hold' as Ease]]
 /** Nothing beats while the line is flat. */
-const beats = Array.from({ length: Math.floor(LOOP / 60) }, (_, i) => i * 60).filter((t) => t < SLOWER || t >= RUNS)
+const pumps = Array.from({ length: Math.floor(LOOP / 60) }, (_, i) => i * 60).filter((t) => t < SLOWER || t >= RUNS)
 const SMILE = 'M12 27C16 31 24 31 28 26', WOW = 'M12 25C14 36 26 36 28 25', PHEW = 'M12 28C16 27 24 27 28 27', OH = 'M15 29C15 24 25 24 25 29'
-const sweats = [0, 3, 4].flatMap((jump) => [0, 1, 2].map((i) => [jumps[jump]!.top - jumps[jump]!.half + 2 + i * 4, i] as const))
+const sweats = [2, 5, 7, LATE, 13].flatMap((jump) => [0, 1, 2].map((i) => [jumps[jump]!.top - jumps[jump]!.half + 2 + i * 4, i] as const))
 
 export const pulse = scene('pulse', [WIDE, 384], LOOP, [
   layer('line', { at: [[0, [0, 0], ease.linear], ...Array.from({ length: (RUNS - SLOWER) / 5 + 1 }, (_, i) => SLOWER + i * 5).filter((t) => t <= STANDS || t >= STARTS - 2).map((t): Key => [t, [-way(t), 0], ease.linear]), [LOOP, [-WAY, 0]]] }, draw(line, { stroke: RED, width: 3 })),
@@ -157,17 +161,16 @@ export const pulse = scene('pulse', [WIDE, 384], LOOP, [
   layer('body', {
     at: body,
     turn: each<number | number[]>(LEAN, (up, top, down, k) => [[up - 5, lean(9, k), ease.soft], [up + 8 * k, lean(-9, k), ease.soft], [top + 6 * k, lean(2, k), ease.soft], [down, lean(13, k), ease.out], [down + 9, lean(5, k), ease.soft]],
-      [TRIP, LEAN, ease.out], [TRIP + 9, 38, ease.soft], [TRIP + 24, -16, ease.soft], [TRIP + 38, 14, ease.soft], [TRIP + 52, LEAN, ease.soft],
       [SLOWER, LEAN, ease.soft], [STANDS - 8, -8, ease.soft], [STANDS + 8, 0, ease.soft], [STARTS - 14, 0, ease.soft], [STARTS - 4, -7, ease.soft], [RUNS - 3, 12, ease.soft]),
   }),
   layer('back arm', { in: 'body' }, ...arm(1, DARK)),
   layer('squash', {
     in: 'body', pivot: [0, 56], at: [0, 56],
-    size: each<number | number[]>([100, 100], (up, top, down, k) => [[up - 9, [100, 100], ease.soft], [up - 2, size(112, 86, k), ease.out], [up + 6, size(90, 113, k), ease.soft], [top, size(101, 99, k), ease.soft], [down - 5, size(94, 108, k), ease.linear], [down + 3, size(116, 82, k), ease.out], ...(k < 0.8 ? [] : [[down + 11, [95, 106], ease.soft] as Key]), [down + 18, [100, 100], ease.soft]].filter(([t]) => t !== jumps[2]!.top + jumps[2]!.half + 18) as Key[],
+    size: each<number | number[]>([100, 100], (up, top, down, k) => [[up - 9, [100, 100], ease.soft], [up - 2, size(112, 86, k), ease.out], [up + 6, size(90, 113, k), ease.soft], [top, size(101, 99, k), ease.soft], [down - 5, size(94, 108, k), ease.linear], [down + 3, size(116, 82, k), ease.out], ...(k < 0.8 ? [] : [[down + 11, [95, 106], ease.soft] as Key]), [down + 18, [100, 100], ease.soft]] as Key[],
       // It sees what is coming.
       [STARTS - 16, [100, 100], ease.out], [STARTS - 10, [92, 111], ease.soft], [STARTS + 4, [100, 100], ease.soft]),
   }),
-  layer('heart', { in: 'squash', size: [...beats.flatMap(lub), [LOOP, [100, 100]]] },
+  layer('heart', { in: 'squash', size: [...pumps.flatMap(lub), [LOOP, [100, 100]]] },
     draw('M-24 -58C-24 -72 -28 -82 -36 -90', { stroke: DARK, width: 15, cap: 'butt' }),
     draw('M16 -56C16 -74 24 -84 38 -88', { stroke: RED, width: 17, cap: 'butt' }),
     draw(HEARTSHAPE, { fill: RED }),
@@ -184,7 +187,7 @@ export const pulse = scene('pulse', [WIDE, 384], LOOP, [
     draw(circle(8.5, 4, 6, 10.5), { fill: BONE }), draw(circle(8.5, 33, 6, 10.5), { fill: BONE }),
     group({ at: [[0, [0, 0], 'hold'], [STANDS - 6, [0, 0], ease.soft], [STANDS + 4, [-7, 0], ease.soft], [STANDS + 28, [-7, 0], ease.soft], [STANDS + 36, [1, 0], ease.soft], [RUNS, [0, 0]]] }, draw(circle(4.5, 7, 7, 5.5), { fill: INK }), draw(circle(4.5, 36, 7, 5.5), { fill: INK })),
     draw(each<string>(SMILE, (up, _, down, k) => [[up, SMILE, ease.out], [up + 8 * k, WOW, ease.soft], [down, WOW, ease.out], [down + 8, k < 0.8 ? SMILE : PHEW, ease.soft]],
-      [TRIP, SMILE, ease.out], [TRIP + 6, WOW, ease.soft], [TRIP + 40, WOW, ease.soft], [TRIP + 54, SMILE, ease.soft], [STANDS - 8, SMILE, ease.soft], [STANDS + 4, PHEW, ease.soft], [STARTS - 18, PHEW, ease.out], [STARTS - 10, OH, ease.soft], [RUNS - 4, OH, ease.soft]), { stroke: INK, width: 3 })),
+      [STANDS - 8, SMILE, ease.soft], [STANDS + 4, PHEW, ease.soft], [STARTS - 18, PHEW, ease.out], [STARTS - 10, OH, ease.soft], [RUNS - 4, OH, ease.soft]), { stroke: INK, width: 3 })),
   layer('front arm', { in: 'body' }, ...arm(0, RED)),
   // It is not that fit.
   ...sweats.map(([t, i]) => layer(`sweat ${t}`, {
