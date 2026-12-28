@@ -9,7 +9,8 @@ function show(open: boolean) {
   button.ariaExpanded = `${open}`
   button.ariaLabel = open ? 'close the menu' : 'menu'
   nav.classList.toggle('open', open)
-  nav.classList.toggle('plain', open && !player)
+  // Without its file, it has nothing to draw yet.
+  nav.classList.toggle('plain', open && !player?.info)
   if (still.matches) return player?.seek(open ? 77 : 0)
   player?.set({ direction: open ? 1 : -1, speed: open ? 1.15 : 2 })
   player?.play()
@@ -23,3 +24,7 @@ addEventListener('keydown', ({ key }) => {
 })
 // Whoever goes on elsewhere does not need it any more.
 for (const type of ['pointerdown', 'focusin'] as const) addEventListener(type, ({ target }) => { if (isOpen() && !(target as Element).closest('#menu, #links')) show(false) })
+// The page comes first. Whoever is faster gets the links on plain red.
+const rest = () => setTimeout(() => nav.classList.add('rested'), 1000)
+if (document.readyState === 'complete') rest()
+else addEventListener('load', rest)

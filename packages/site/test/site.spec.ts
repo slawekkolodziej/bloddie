@@ -253,7 +253,11 @@ test('the same links are at the top of every page, and on phones in a menu', asy
     await expect(links.first()).toBeHidden()
     await expect(menu).toBeFocused()
   }
+  // Who is faster than the blood gets the links on plain red.
+  await page.route(/menu.*\.(bin|json)/, () => {})
+  await page.reload()
   await menu.click()
+  await expect(page.locator('#links')).toHaveCSS('background-color', 'rgb(234, 42, 68)')
   await page.mouse.click(200, 600)
   await expect(links.first()).toBeHidden()
 })

@@ -363,7 +363,7 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 @media (max-width: 600px) {
   #links { gap: clamp(8px, 3vw, 18px) }
   .js nav { z-index: 3 }
-  .js #blood { display: block; position: absolute; top: 0; left: 0; width: 100%; height: 400px; pointer-events: none }
+  .js .rested #blood { display: block; position: absolute; top: 0; left: 0; width: 100%; height: 400px; pointer-events: none }
   .js #menu { display: grid; place-items: center; position: absolute; z-index: 1; top: 3px; right: 6px; width: 48px; height: 48px; outline-offset: -3px; border-radius: 8px; -webkit-tap-highlight-color: transparent }
   #menu i, #menu i::before, #menu i::after { grid-area: 1 / 1; width: 22px; height: 3px; border-radius: 2px; background: var(--bone); transition: translate .2s, rotate .25s, background .2s }
   #menu i { display: grid }
