@@ -81,10 +81,14 @@ function level(width: number, height: number, w: number, h: number, scale: numbe
 }
 
 /** Match the engine's four-pixel averages, including the crop at an odd edge. */
-async function decode(engine: Images, data: BlobPart, w: number, h: number, scale: () => number) {
+async function decode(engine: Images, data: BlobPart, w: number, h: number, scale: () => number | undefined) {
   let bitmap = await createImageBitmap(new Blob([data]))
   const { width, height } = bitmap
-  const n = PROGRAMS ? 0 : level(width, height, w, h, scale())
+  // A small image can arrive before the first size message. Let that message through before choosing a level.
+  if (!PROGRAMS && w && h) {
+    for (let i = 0; scale() === undefined && i < 200; i++) await new Promise((done) => setTimeout(done, i < 5 ? 0 : 10))
+  }
+  const n = PROGRAMS ? 0 : level(width, height, w, h, scale() || 0)
   let halves = n
   while (!PROGRAMS && halves-- > 0) {
     const { width, height } = bitmap
@@ -188,8 +192,9 @@ export async function show(animation: Animation, engine: Images, film: Streamed,
   decoding.set(source, pending)
   // The size can come while the browser is decoding. Start without waiting for it.
   const scale = () => {
-    if (!PROGRAMS && !film.scale && alive()) animation.fit(engine as unknown as Parameters<Animation['fit']>[0])
-    return film.scale || 0
+    if (PROGRAMS || !alive()) return 0
+    if (!film.scale) animation.fit(engine as unknown as Parameters<Animation['fit']>[0])
+    return film.scale ?? (animation.options.empty ? 0 : undefined)
   }
   if (!PROGRAMS) film.resize = () => { for (const image of all) image.resize() }
   const missing = new Set(all)
@@ -232,11 +237,12 @@ export async function show(animation: Animation, engine: Images, film: Streamed,
           if (pending.get(key) === work) pending.delete(key)
           if (got && alive()) {
             engine.put(film, index, got.pixels)
-            missing.delete(image)
+            const first = missing.delete(image)
             if (!PROGRAMS) {
               film.changed = true
+              if (!first && missing.size) animation.refresh()
               const { n, width, height } = got
-              image.resize = () => { if (n !== level(width, height, w, h, scale())) load().catch(lose) }
+              image.resize = () => { if (n !== level(width, height, w, h, scale() || 0)) load().catch(lose) }
               image.resize()
             }
             break
