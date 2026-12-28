@@ -1,4 +1,4 @@
-/** What each player of the benchmark downloads for its first animation, with gzip and without the animation: the numbers in src/scripts/benchmark.ts. */
+/** What each player of the benchmark downloads for its first animation, with gzip and without the animation: the numbers in src/scripts/players.ts. */
 import { readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { chromium } from '@playwright/test'

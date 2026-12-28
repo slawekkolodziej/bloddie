@@ -1,28 +1,10 @@
 /** Lets the players take turns with more and more animations, each in a page of its own, and shows how far each gets. */
-import type { Contest, Film, Format, Measured, Name, Shown } from './contestants.ts'
+import type { Contest, Film, First, Format, Measured, Name, Shown } from './contestants.ts'
+import { type Player, players } from './players.ts'
 
 const by = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
-/** `load` is all that the player downloads for the first animation, with gzip and without the animation. Measured with scripts/bench-loads.ts. */
-interface Player { name: Name; title: string; note: string; load: number; ours?: true }
-const players: Record<Format, Player[]> = {
-  lottie: [
-    { name: 'built', title: 'Bloddie', note: 'with its build plugin', load: 82500, ours: true },
-    { name: 'bloddie', title: 'Bloddie', note: 'the same file as the others', load: 112452, ours: true },
-    { name: 'lottie-svg', title: 'lottie-web', note: 'SVG', load: 76318 },
-    { name: 'lottie-canvas', title: 'lottie-web', note: 'canvas', load: 76318 },
-    { name: 'thorvg', title: 'ThorVG', note: 'its own player', load: 288355 },
-    { name: 'skottie', title: 'Skottie', note: 'CanvasKit, WebGL', load: 3352465 },
-    { name: 'dotlottie', title: 'dotlottie-web', note: 'as it comes', load: 529995 },
-    { name: 'dotlottie-worker', title: 'dotlottie-web', note: 'in a worker', load: 545551 },
-  ],
-  rive: [
-    { name: 'built', title: 'Bloddie', note: 'with its build plugin', load: 121695, ours: true },
-    { name: 'rive-canvas', title: 'Rive', note: 'canvas', load: 1188526 },
-    { name: 'rive-webgl2', title: 'Rive', note: 'WebGL2', load: 1367556 },
-  ],
-}
 const STEPS = [16, 25, 36, 49, 64, 81, 100, 144, 196, 256, 324, 400]
 /** Of 60, on every display. */
 const SMOOTH = 54
@@ -30,6 +12,8 @@ const SMOOTH = 54
 const TYPICAL = 9
 /** Each has so many turns with that many, and the median counts: the first ones after something else are often slow. */
 const ROUNDS = 5
+/** First visits, each with another file. Everything is downloaded again, so they are few. */
+const VISITS = 3
 
 interface Result extends Player {
   /** The most animations that were smooth, or all that there are. */
@@ -39,6 +23,7 @@ interface Result extends Player {
   start?: number
   busy?: number
   blocked?: number
+  visits: First[]
   steps: Turn[]
   error?: string
 }
@@ -47,11 +32,11 @@ let films: Promise<Shown> | undefined
 const getFilms = () => (films ??= fetch('/bench/files.json').then((it) => it.json()))
 
 /** A new page in `stage`, instead of the one that was there. */
-async function seat(stage: HTMLElement): Promise<Contest> {
+async function seat(stage: HTMLElement, src = '/bench/frame'): Promise<Contest> {
   stage.replaceChildren()
   const frame = document.createElement('iframe')
   frame.title = 'A player'
-  frame.src = '/bench/frame'
+  frame.src = src
   await new Promise((done) => (frame.onload = done, stage.append(frame)))
   return (frame.contentWindow as unknown as { contest: Contest }).contest
 }
@@ -63,34 +48,23 @@ const nameOf = ({ title, note }: Player) => `${title} (${note})`
 
 type Turn = Measured & { n: number; start: number; blocked?: number }
 /** What has been measured so far. A player can take the whole page with it, and then the next visit goes on from here. */
-interface Notes { format: Format; turns: Record<string, Turn | string>; during?: string }
+interface Notes { format: Format; turns: Record<string, Turn | First | string>; during?: string }
 let notes: Notes | undefined
 const KEEP = 'bloddie-benchmark'
 const keep = () => notes ? sessionStorage.setItem(KEEP, JSON.stringify(notes)) : sessionStorage.removeItem(KEEP)
 
-/** One turn: `n` animations, in a page of its own. */
-async function turn(player: Player, films: Film[], n: number, round = 1): Promise<Turn> {
-  const { signal } = running!, key = `${player.name} ${n}${round > 1 ? ` #${round}` : ''}`, known = notes!.turns[key]
+/** Does something with a player that may fail or take the page with it, but only once. */
+async function careful<T extends Turn | First>(key: string, words: string, work: () => Promise<T>): Promise<T> {
+  const { signal } = running!, known = notes!.turns[key]
   if (typeof known === 'string') throw new Error(known)
-  if (known) return known
-  say(round ? `${n} animations: ${nameOf(player)}${round > 1 ? `, turn ${round}` : ''}` : `Loading ${nameOf(player)}`)
+  if (known) return known as T
+  say(words)
   notes!.during = key
   keep()
   // Some players pause what is not in view, and would have it easier.
   const { top, bottom } = by('stage').getBoundingClientRect()
   if (top < 0 || bottom > innerHeight) by('stage').scrollIntoView({ block: 'center', behavior: 'instant' })
-  let it: Turn | string
-  try {
-    const contest = await seat(by('stage'))
-    const start = await within(contest.start(player.name, films, n), 20_000)
-    // Until compilers and caches are done.
-    await pause(500)
-    signal.throwIfAborted()
-    it = { n, start, ...await contest.measure(1500), ...(n === TYPICAL && round === 1 && { blocked: await contest.block(1000) }) }
-  } catch (error) {
-    it = 'failed'
-    console.warn(key, error)
-  }
+  const it = await work().catch((error) => (console.warn(key, error), 'failed'))
   signal.throwIfAborted()
   notes!.turns[key] = it
   delete notes!.during
@@ -98,6 +72,23 @@ async function turn(player: Player, films: Film[], n: number, round = 1): Promis
   if (typeof it === 'string') throw new Error(it)
   return it
 }
+
+/** One turn: `n` animations, in a page of its own. */
+const turn = (player: Player, films: Film[], n: number, round = 1): Promise<Turn> =>
+  careful(`${player.name} ${n}${round > 1 ? ` #${round}` : ''}`, round ? `${n} animations: ${nameOf(player)}${round > 1 ? `, turn ${round}` : ''}` : `Loading ${nameOf(player)}`, async () => {
+    const contest = await seat(by('stage')), start = await within(contest.start(player.name, films, n), 20_000)
+    // Until compilers and caches are done.
+    await pause(500)
+    running!.signal.throwIfAborted()
+    return { n, start, ...await contest.measure(1500), ...(n === TYPICAL && round === 1 && { blocked: await contest.block(1000) }) }
+  })
+
+/** One animation, in a page whose files have a new address each time, so that no cache has them. */
+const visit = (player: Player, { name }: Film): Promise<First> =>
+  careful(`${player.name} first ${name}`, `First visit: ${nameOf(player)}`, async () => {
+    const contest = await seat(by('stage'), `/bench/fresh/${Date.now().toString(36)}/first/${player.name}-${name}`)
+    return within(contest.first!, 30_000)
+  })
 
 /** A page without a player: how often it is called, and what the meter and the browser take from it. */
 async function empty() {
@@ -110,7 +101,7 @@ const median = (all: number[]) => [...all].sort((a, b) => a - b)[all.length >> 1
 async function race(format: Format) {
   if (notes?.format !== format) notes = { format, turns: {} }
   running = new AbortController()
-  const { signal } = running, all: Result[] = players[format].map((it) => ({ ...it, most: 0, steps: [] }))
+  const { signal } = running, all: Result[] = players[format].map((it) => ({ ...it, most: 0, visits: [], steps: [] }))
   const gone = () => document.hidden && running?.abort(new Error('The page was not in view. Please start again.'))
   document.addEventListener('visibilitychange', gone)
   // A phone goes dark after half a minute.
@@ -124,6 +115,11 @@ async function race(format: Format) {
       return it
     }
     const enough = (it: Turn | void) => !!it && Math.min(it.frames, it.page) >= SMOOTH
+    for (const film of shown.slice(0, VISITS)) for (const player of all) {
+      const it = await visit(player, film).catch(() => signal.throwIfAborted())
+      if (it) player.visits.push(it)
+      show(all)
+    }
     // One of each file, so that nobody waits for the network in what counts, and nobody downloads for the others.
     for (const player of all) await turn(player, shown, shown.length, 0).catch(() => signal.throwIfAborted())
     let left: Result[] = []
@@ -172,13 +168,17 @@ async function race(format: Format) {
 
 const node = (tag: string, text = '', kind = '') => Object.assign(document.createElement(tag), { textContent: text, className: kind })
 /** Bars in a table, as in Bars.astro. */
-function bars(head: string, text: string, all: Result[], value: (it: Result) => number | undefined, words: (value: number, it: Result) => string) {
-  const table = node('table', '', 'bars'), body = node('tbody'), most = Math.max(...all.map((it) => value(it) ?? 0), 1e-9)
+function bars(head: string, text: string, all: Result[], value: (it: Result) => number | undefined, words: (value: number, it: Result) => string, then?: (it: Result) => number | undefined) {
+  const table = node('table', '', 'bars'), body = node('tbody'), most = Math.max(...all.map((it) => then?.(it) ?? value(it) ?? 0), 1e-9)
   for (const it of all) {
-    const row = node('tr', '', it.ours ? 'ours' : ''), th = node('th', it.title), td = node('td'), bar = node('span', '', 'bar'), is = value(it)
+    const row = node('tr', '', it.ours ? 'ours' : ''), th = node('th', it.title), td = node('td'), bar = node('span', '', 'bar'), is = value(it), later = then?.(it)
     ;(th as HTMLTableCellElement).scope = 'row'
     th.append(node('small', it.note))
     bar.style.setProperty('--w', `${((is ?? 0) / most) * 100}%`)
+    if (later! > is! * 1.02) {
+      bar.classList.add('two')
+      bar.style.setProperty('--v', `${((later! - is!) / most) * 100}%`)
+    }
     td.append(bar, node('b', is === undefined ? it.error ?? '–' : words(is, it)))
     row.append(th, td)
     body.append(row)
@@ -188,7 +188,9 @@ function bars(head: string, text: string, all: Result[], value: (it: Result) => 
 }
 
 function show(all: Result[]) {
+  const visits = (key: keyof First) => ({ visits }: Result) => visits.length ? median(visits.map((it) => it[key])) : undefined
   by('results').replaceChildren(
+    ...bars('First picture', 'A first visit to a page with one animation, over your connection and with nothing in the cache: until you see it, then until it moves. Less is better.', all, visits('seen'), (n, it) => { const then = visits('moves')(it)!; return `${Math.round(n)}${then > n * 1.02 ? ` / ${Math.round(then)}` : ''} ms` }, visits('moves')),
     ...bars('Smooth animations at once', 'More is better.', all, (it) => it.most || (it.error ? undefined : 0), (n, it) => `${n}${it.all ? '+' : ''}`),
     ...bars('Page time', `Milliseconds of each second that ${TYPICAL} animations take from your page, without what an empty page takes. Less is better.`, all, (it) => it.busy, (n) => `${n < 10 ? n.toFixed(1) : Math.round(n)} ms`),
     ...bars('While the page is busy', 'Frames that an animation still draws in a second in which the page works on something else. More is better.', all, (it) => it.blocked, (n) => `${Math.round(n)}`),

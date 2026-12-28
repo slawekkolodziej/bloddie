@@ -1,0 +1,18 @@
+---
+/** A page with one animation, as a site would have it: what the build puts into HTML is there from the start. */
+import { existsSync, readFileSync } from 'node:fs'
+import Frame from '../../../components/Frame.astro'
+import { players } from '../../../scripts/players.ts'
+import type { Shown } from '../../../scripts/contestants.ts'
+
+export function getStaticPaths() {
+  // From `pnpm bench-files`.
+  const from = 'public/bench/files.json', shown: Partial<Shown> = existsSync(from) ? JSON.parse(readFileSync(from, 'utf8')) : {}
+  return Object.entries(shown).flatMap(([format, films]) => films.flatMap(({ name, file, tag }) => players[format as keyof Shown].map((player) => ({
+    params: { page: `${player.name}-${name}` },
+    // Relative, as each visit has a path of its own.
+    props: { player: player.name, film: JSON.stringify({ name, file, tag: '' }), html: player.name === 'built' ? tag.replaceAll('"/bench/files/', '"../files/') : '' },
+  }))))
+}
+---
+<Frame player={Astro.props.player} film={Astro.props.film}><div set:html={Astro.props.html} /></Frame>

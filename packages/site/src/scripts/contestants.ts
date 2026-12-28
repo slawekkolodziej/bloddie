@@ -12,13 +12,15 @@ type Start = (cells: HTMLElement[], films: Film[]) => Promise<() => number | Pro
 
 /** No player gets more than this: three pixels for one would triple the work of those that take all they can get. */
 const ratio = Math.min(devicePixelRatio, 2)
+/** A first visit has a path of its own, so that nothing is in the cache. */
+const home = /^\/bench\/(fresh\/\w+\/)?/.exec(location.pathname)?.[0] ?? '/bench/'
 const canvasIn = (cell: HTMLElement) => cell.appendChild(document.createElement('canvas'))
 const load = (url: string) => import(/* @vite-ignore */ url)
 const script = (src: string) => new Promise<void>((done, lost) => document.head.append(Object.assign(document.createElement('script'), { src, onload: () => done(), onerror: () => lost(new Error(`${src} cannot be loaded`)) })))
 const each = <T>(cells: HTMLElement[], films: Film[], one: (cell: HTMLElement, film: Film) => Promise<T> | T) => Promise.all(cells.map((cell, i) => one(cell, films[i % films.length]!)))
 
 const bloddie: Start = async (cells, films) => {
-  const { Player, stats } = await load('/bench/bloddie/index.js')
+  const { Player, stats } = await load(`${home}bloddie/index.js`)
   await each(cells, films, (cell, { file }) => new Promise<void>((done, lost) => {
     const player = new Player(canvasIn(cell), { src: file, autoplay: true, loop: true, adaptiveResolution: false, reducedMotion: 'ignore' })
     player.on('ready', () => done())
@@ -29,19 +31,19 @@ const bloddie: Start = async (cells, films) => {
 
 const built: Start = async (cells, films) => {
   const all = each(cells, films, (cell, { tag }) => {
-    cell.innerHTML = tag
+    if (tag) cell.innerHTML = tag
     return new Promise<void>((done, lost) => {
       cell.firstElementChild!.addEventListener('ready', () => done())
       cell.firstElementChild!.addEventListener('error', (event) => lost((event as CustomEvent).detail))
     })
   })
-  const { stats } = await load('/bench/bloddie/optimized.js')
+  const { stats } = await load(`${home}bloddie/optimized.js`)
   await all
   return async () => (await stats()).renders
 }
 
 const lottieWeb = (renderer: 'svg' | 'canvas'): Start => async (cells, films) => {
-  await script('/bench/npm/lottie-web/lottie.min.js')
+  await script(`${home}npm/lottie-web/lottie.min.js`)
   let drawn = 0
   await each(cells, films, (container, { file: path }) => new Promise<void>((done, lost) => {
     const it = (window as any).lottie.loadAnimation({ container, renderer, path, loop: true, autoplay: true, ...(renderer === 'canvas' && { rendererSettings: { dpr: ratio } }) })
@@ -53,7 +55,7 @@ const lottieWeb = (renderer: 'svg' | 'canvas'): Start => async (cells, films) =>
 }
 
 const dotLottie = (name: 'DotLottie' | 'DotLottieWorker'): Start => async (cells, films) => {
-  const at = (file: string) => new URL(`/bench/npm/@lottiefiles/dotlottie-web/${file}`, location.href).href
+  const at = (file: string) => new URL(`${home}npm/@lottiefiles/dotlottie-web/${file}`, location.href).href
   const { [name]: Player } = await load(at('index.js'))
   Player.setWasmUrl(at('dotlottie-player.simd.wasm'))
   if (name === 'DotLottieWorker') Player.setWorkerUrl(at('dotlottie.worker.js'))
@@ -69,7 +71,7 @@ const dotLottie = (name: 'DotLottie' | 'DotLottieWorker'): Start => async (cells
 
 /** Its own player, whose engine dotlottie-web has, too. */
 const thorvg: Start = async (cells, films) => {
-  const at = (file: string) => new URL(`/bench/npm/@thorvg/lottie-player/${file}`, location.href).href
+  const at = (file: string) => new URL(`${home}npm/@thorvg/lottie-player/${file}`, location.href).href
   // It takes three quarters of what is above 1. With this it has as many pixels as the others.
   Object.defineProperty(window, 'devicePixelRatio', { value: 1 + (ratio - 1) / 0.75 })
   await load(at('lottie-player.esm.js'))
@@ -86,7 +88,7 @@ const thorvg: Start = async (cells, films) => {
 
 /** It has no player for the web, only what draws a frame. So the clock is ours. */
 const skottie: Start = async (cells, films) => {
-  const at = (file: string) => `/bench/npm/canvaskit-wasm/${file}`
+  const at = (file: string) => `${home}npm/canvaskit-wasm/${file}`
   await script(at('canvaskit.js'))
   const kit = await (window as any).CanvasKitInit({ locateFile: at })
   // Browsers allow about 16 canvases with WebGL, so all are drawn in one and copied from there, as Rive's player does it.
@@ -116,18 +118,18 @@ const skottie: Start = async (cells, films) => {
 }
 
 const rive = (build: 'canvas' | 'webgl2'): Start => async (cells, films) => {
-  const at = (file: string) => `/bench/npm/@rive-app/${build}/${file}`
+  const at = (file: string) => `${home}npm/@rive-app/${build}/${file}`
   await script(at('rive.js'))
   const { Rive, RuntimeLoader, Layout, Fit, Alignment } = (window as any).rive
   RuntimeLoader.setWasmUrl(at('rive.wasm'))
   RuntimeLoader.setWasmFallbackUrl(at('rive_fallback.wasm'))
   let drawn = 0
-  await each(cells, films, (cell, { file: src }) => new Promise<void>((done, lost) => {
+  await each(cells, films, (cell, { name, file: src }) => new Promise<void>((done, lost) => {
     const it = new Rive({
       src, canvas: canvasIn(cell), autoplay: true, autoBind: true, layout: new Layout({ fit: Fit.Contain, alignment: Alignment.Center }),
       // Browsers allow about 16 canvases with WebGL. With this, Rive's own answer to that, all share one.
       useOffscreenRenderer: true,
-      ...(machines[src] && { stateMachines: machines[src] }),
+      ...(machines[name] && { stateMachines: machines[name] }),
       onLoad: () => (it.resizeDrawingSurfaceToCanvas(ratio), done()),
       onLoadError: () => lost(new Error(`${src} cannot be loaded`)),
       onAdvance: () => void drawn++,
@@ -136,7 +138,7 @@ const rive = (build: 'canvas' | 'webgl2'): Start => async (cells, films) => {
   return () => drawn
 }
 /** Rive only starts a state machine if one names it. Bloddie takes the first by itself. */
-const machines: Record<string, string> = { '/bench/files/truck.riv': 'drive', '/bench/files/birb.riv': 'birb', '/bench/files/apple.riv': 'Apple', '/bench/files/jigsaw.riv': 'State Machine 1' }
+const machines: Record<string, string> = { truck: 'drive', birb: 'birb', apple: 'Apple', jigsaw: 'State Machine 1' }
 
 const contestants = {
   bloddie, built, 'lottie-svg': lottieWeb('svg'), 'lottie-canvas': lottieWeb('canvas'), dotlottie: dotLottie('DotLottie'), 'dotlottie-worker': dotLottie('DotLottieWorker'), thorvg, skottie, 'rive-canvas': rive('canvas'), 'rive-webgl2': rive('webgl2'),
@@ -172,7 +174,21 @@ requestAnimationFrame(meter)
 
 let count: () => number | Promise<number> = () => 0, many = 1
 
+/** In ms, from when the page was asked for. */
+export interface First { seen: number; moves: number }
+/** For a page that has its one animation already. */
+async function first(name: Name, film: Film): Promise<First> {
+  const started = await contestants[name]([document.querySelector<HTMLElement>('body > div')!], [{ ...film, file: film.file.replace('/bench/', home) }])
+  while (!await started()) await new Promise(requestAnimationFrame)
+  await new Promise(requestAnimationFrame)
+  const moves = performance.now()
+  // There is nothing else on the page, so this is the picture in the HTML. What draws on a canvas is not always in it.
+  return { seen: document.querySelector('img') && performance.getEntriesByName('first-contentful-paint')[0]?.startTime || moves, moves }
+}
+const { player, film } = document.body.dataset
+
 const contest = {
+  first: player ? first(player as Name, JSON.parse(film!)) : undefined,
   /** Fills the page with `n` animations, and says how long that took, until the last one has drawn. */
   async start(name: Name, films: Film[], n: number): Promise<number> {
     const across = Math.ceil(Math.sqrt(n * innerWidth / innerHeight)), down = Math.ceil(n / across), from = performance.now()
