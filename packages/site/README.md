@@ -71,6 +71,9 @@ Try and the benchmark show animations on the same stage: `src/components/Stage.a
 - *competitor* plays the same file with the player from the list, in the frame `/bench/frame`. Nothing of another player loads before a visitor opens this tab or *compare*.
 - *compare* plays both at the same place. The other player lies on top, right of the line. Both start at the same frame. Nothing corrects them later.
 
+Below the stage, Try shows what the optimized file has in it (`src/scripts/xray.ts`). It reads the same file that visitors would get. Nothing of this loads before somebody opens it.
+If [the format](../../docs/compiled-files.md) changes, change it too.
+
 A page gives the stage a `Show`: how to make Bloddie's sides, the files for the other players, and the players that can open them. A file of a visitor stays in the browser: the
 frame gets it as a `blob:` address.
 

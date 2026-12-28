@@ -5,6 +5,7 @@ Priority one is speed and near-zero page-load cost; features come second, neithe
 
 - [docs/architecture.md](docs/architecture.md): how it fits together, performance rules, size budget
 - [docs/expressions.md](docs/expressions.md): After Effects expressions, and where they differ from lottie-web
+- [docs/compiled-files.md](docs/compiled-files.md): what the build makes of an animation. Change it with `blood/flat/write.blood`.
 - [docs/abi.md](docs/abi.md): the wasm interface. Change it in the same commit as `blood/engine`.
 
 ## Language rule

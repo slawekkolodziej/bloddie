@@ -60,7 +60,7 @@ everything `<- engine`. At build time: `dlist <- still <- sheets`, `tween <- {sh
 
 ### Compiled files
 
-The Vite plugin turns most animations into files that need no engine ([0003](decisions/0003-flat-files.md)). Pages with
+The Vite plugin turns most animations into files that need no engine ([what is in them](compiled-files.md), [why](decisions/0003-flat-files.md)). Pages with
 compiled files run the same element, `Player`, `Stage`, pacing and clock as all others. So a change to the worker reaches
 them too.
 

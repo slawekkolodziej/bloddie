@@ -4,6 +4,7 @@ import 'bloddie/element'
 import type { Report } from 'bloddie/optimize/browser'
 import type { Parts } from '../../scripts/player-sizes.ts'
 import { players as contenders } from './players.ts'
+import type { Inside } from './xray.ts'
 import { chosen as rival, load, onRival, ready, suggest, type Show, type Side } from './stage.ts'
 
 const by = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -20,7 +21,7 @@ const attributes = { autoplay: true, loop: true }
 const { players, modules, preview: translator, previewModules, zip, rich } = JSON.parse(by('build').dataset.sizes!) as ReturnType<typeof import('../../scripts/player-sizes.ts').playerSizes>
 
 /** The file as a visitor would get it, with all that it takes to play it. */
-interface Version { parts?: Parts; note?: string; first?: { src: string; bytes: number }; save?: { url: string; name: string } }
+interface Version { parts?: Parts; note?: string; first?: { src: string; bytes: number }; save?: { url: string; name: string }; inside?: Inside }
 type Name = 'original' | 'optimized'
 let versions: Record<Name, Version> = { original: {}, optimized: {} }
 
@@ -72,10 +73,24 @@ function panel() {
     by('first').querySelector('img')!.src = first.src
     by('first').querySelector('span')!.textContent = kb(first.bytes)
   }
+  look()
   save.hidden = !file
   if (file) Object.assign(save, { href: file.url, download: file.name })
 }
 onRival(panel)
+
+/** What the page shows of the optimized file, and what ends that. Nothing of it loads before a visitor opens it. */
+const box = by<HTMLDetailsElement>('inside')
+let seen: Inside | undefined, leave: Promise<() => void> | undefined
+function look() {
+  const { inside } = versions.optimized, wanted = box.open ? inside : undefined
+  box.hidden = !inside
+  if (wanted === seen) return
+  seen = wanted
+  leave?.then((end) => end())
+  leave = wanted && import('./xray.ts').then(({ xray }) => xray(wanted, box.querySelector('.xray')!, by<HTMLInputElement>('frame')))
+}
+box.ontoggle = look
 
 /** Where the file begins, how many frames it has after that, and how many of them pass in a second. */
 let time = { first: 0, frames: 1, rate: 60 }
@@ -234,6 +249,7 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   tell('optimized', {
     parts: [['your file', after], ...now],
     note: [html ? 'The optimized version is HTML and CSS. The browser plays it without a player.' : '', explain(result.problem)].filter(Boolean).join(' '),
+    inside: html ? { code: html.slice(html.indexOf('<bloddie-player')) } : player === 'engine' ? undefined : { file: blob, build: variant },
     first, save: { url, name: file.name.replace(/\.[^.]+$/, '') + ext },
   })
   ready(() => html ? sheet(html) : seatedNew('result', url + '#' + ext, readOptimized))

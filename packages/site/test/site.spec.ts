@@ -425,6 +425,15 @@ test.describe('the page for own files', () => {
       else await expect.poll(() => page.locator('#first img').evaluate((it: HTMLImageElement) => it.complete && it.naturalWidth > 0)).toBe(true)
       expect(await bed.evaluate(it => it.getBoundingClientRect().top + scrollY)).toBeCloseTo(top, 0)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      // What is inside of it only loads for whoever wants to see it, and changes with the file.
+      const look = page.locator('.xray')
+      if (file === 'logo.json') {
+        expect(requests.some((url) => /xray/.test(url))).toBe(false)
+        await page.locator('#inside summary').click()
+        await expect.poll(() => look.locator('li').count()).toBeGreaterThan(5)
+        await expect(look.locator('.marks').nth(1)).toHaveAttribute('d', /^M/)
+      } else await expect(look).toContainText(css ? '@keyframes' : 'the state machine')
+      if (!css) await expect(look.locator('tr').last()).toHaveText(`as it is sent${(await is.first().textContent())!}`)
       const saved = page.waitForEvent('download')
       await page.locator('#save').click()
       const download = await saved
