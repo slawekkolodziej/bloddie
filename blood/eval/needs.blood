@@ -52,3 +52,6 @@ priv fn is_ever(comp: model.Comp, p: model.Prop) -> bool {
     for i in at..at + p.dims.to_u64() { if comp.nums[i] != 0.0 { return true } }
     false
 }
+
+/// The linked build can install new parts of the renderer after it starts.
+pub const LINKED: bool = false

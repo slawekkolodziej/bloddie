@@ -11,8 +11,11 @@ async function unpack(name) {
   const stream = new Response(data).body.pipeThrough(new DecompressionStream('deflate-raw'))
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }
-const tiny = SMALL && file(SMALL).then(instance)
-const raw = RAW && (PATCH ? Promise.all([file(SMALL),file(RAW)]).then(([b,p])=>instance(apply(b,p))) : file(RAW).then(instance))
+import {root} from "./attach.mjs"
+const core=LINKED && file("core").then(root)
+const attach=(k,raw)=>Promise.all([core,file(k)]).then(([load,b])=>load(b,raw))
+const tiny = SMALL && (LINKED ? attach(SMALL,false) : file(SMALL).then(instance))
+const raw = RAW && (LINKED ? attach(RAW,true) : PATCH ? Promise.all([file(SMALL),file(RAW)]).then(([b,p])=>instance(apply(b,p))) : file(RAW).then(instance))
 for(const name of INPUTS) void (async () => {
   const film = name.endsWith('.bin')
   const [code,data] = await Promise.all([film ? tiny : raw,unpack(name)])

@@ -18,12 +18,12 @@ export function player({x,h}, data) {
   if (raw ? x.bl_needs(h,id) !== 0 : !id) throw Error('unsupported file')
   const keys = raw ? [h,id] : [id]
   const rect = x.blood_alloc(16,16), px = x.blood_alloc(bytes,16)
-  send(x.bl_view || x.tn_view,...keys,size,size,0,.5,.5,1,0,0)
+  send(raw ? x.bl_view : x.tn_view,...keys,size,size,0,.5,.5,1,0,0)
   return {
     pixels: () => new Uint8ClampedArray(x.memory.buffer,px,bytes),
     frame(i) {
-      send(x.bl_command || x.tn_command,...keys,3,i,0)
-      return send(x.bl_render || x.tn_render,...keys,+(i===0),px,bytes,rect,4)
+      send(raw ? x.bl_command : x.tn_command,...keys,3,i,0)
+      return send(raw ? x.bl_render : x.tn_render,...keys,+(i===0),px,bytes,rect,4)
     }
   }
 }

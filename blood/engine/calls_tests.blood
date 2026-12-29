@@ -15,6 +15,21 @@ priv fn loaded(h: u64) -> u32 {
     id.to_u32()
 }
 
+test "drawing extensions follow indirect uses even before the first frame" {
+    let a = Anim.load(TINY)?
+    assert drawing_parts(a.comp, 0) == 0
+    for bit in [dlist.SHAPES, dlist.TEXT] {
+        assert drawing_parts(a.comp, bit) == bit | dlist.LINES
+        assert usable_parts(bit) == 0
+        assert usable_parts(bit | dlist.LINES) == bit | dlist.LINES
+    }
+    let all = dlist.WARP | dlist.RAMPS | dlist.LINES
+    assert drawing_parts(a.comp, dlist.WARP) == all
+    assert usable_parts(all) == all
+    assert usable_parts(dlist.WARP | dlist.LINES) == dlist.LINES
+    assert usable_parts(dlist.WARP | dlist.RAMPS | dlist.IMAGES) == dlist.RAMPS | dlist.IMAGES
+}
+
 test "ids are handed out in order and reused after unloading" {
     let h = ready()
     assert load(h, TINY) == 0

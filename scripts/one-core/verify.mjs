@@ -27,3 +27,20 @@ for(const f of read('scripts/one-core/files.txt','utf8').trim().split('\n')) {
   compare(builds.map(x=>player(x,data)),30)
 }
 console.log('10 modules linked; 120 original and 600 compiled frames match')
+
+// Draw before and after extending the same instance, in both orders.
+import {root} from './attach.mjs'
+const part = name => read(dir+'linked/'+name+'.wasm')
+const {data} = await compile('corpus/'+read('scripts/one-core/files.txt','utf8').split('\n')[0])
+for(const first of [true,false]) {
+  const attach = root(part('core'))
+  const players = []
+  for(const raw of [first,!first]) {
+    const input = raw ? note : data
+    const ref = instance(read(raw ? dir+'engine.wasm' : 'packages/core/dist/compiled/shapes.wasm'))
+    const linked = attach(part(raw ? 'original' : 'film'),raw)
+    players.push([player(ref,input),player(linked,input)])
+    for(const pair of players) compare(pair,60)
+  }
+}
+console.log('Both readers keep drawing in either loading order')

@@ -11,12 +11,14 @@ import {instance,player,bridge} from './play.mjs'
 // [compiled player, original player or patch]. Single-format pages have one common control each.
 const modes = {
   film: ["shapes"], original: ["", "engine"], today: ["", "engine"],
-  side: ["shapes", "engine"], patch: ["base", "patch"], matched: ["base", "matched"],
-  finished: ["shapes", "finished"], copy: ["sink", "eval"],
+  linked: ["film", "original"], solo:["", "original"], side:["shapes", "engine"], copy:["sink", "eval"],
+  patch:["base","patch"], matched:["base","matched"], finished:["shapes","finished"],
 }
 const assets = {engine:read('packages/player/dist/engine.wasm'),shapes:read('packages/core/dist/compiled/shapes.wasm'),base:read('packages/core/dist/levels/base.wasm')}
 for(const key of ['eval.wasm','sink.wasm','joint.wasm','combined.wasm','combined.patch.wasm','match.wasm','matched','patch','finished']) assets[key.replace(/\.wasm$/,'')] = read('.one/'+key)
 for(const [base,patch,target] of [['base','patch','engine'],['shapes','finished','engine'],['base','matched','match'],['joint','combined.patch','combined']]) assert.deepEqual(Buffer.from(apply(assets[base],assets[patch])),assets[target])
+import {root} from "./attach.mjs"
+for(const key of ["core","original","film"])assets[key]=read("packages/player/dist/linked/"+key+".wasm")
 const note = '0.json'
 assets[note] = read('corpus/real/illustration-app/omarek386-MyNoteApp-note.json')
 const files = read('scripts/one-core/files.txt','utf8').trim().split('\n')
@@ -36,11 +38,12 @@ function sizes(b) {
 const median = a=>a.sort((x,y)=>x-y)[a.length>>1]
 const pages = []
 for (const n of [1,5,20,0]) for(const [mode,[small,raw]] of Object.entries(modes)) {
-  if ((!n)!==(mode==='original') || (mode==='film' && n!==1)) continue
+  if(!process.env.PROTOTYPES && ["side","copy","patch","matched","finished"].includes(mode))continue
+  if ((!n)!==(mode==='original'||mode==="solo") || (mode==='film' && n!==1)) continue
   const inputs = [...(raw?[note]:[]),...Array.from({length:n},(_,i)=>`${i+1}.${small?'bin':'json'}`)]
-  const keys = [small,raw,...inputs].filter(Boolean)
+  const keys = [raw==="original"?"core":null,small,raw,...inputs].filter(Boolean)
   const copy = mode==='copy', patch = mode==='matched'||mode==='patch'||mode==='finished'
-  const define = Object.fromEntries(Object.entries({FILES:keys,INPUTS:inputs,SMALL:small,RAW:raw||'',COPY:copy,PATCH:patch}).map(([k,v])=>[k,JSON.stringify(v)]))
+  const define = Object.fromEntries(Object.entries({LINKED:raw==="original",FILES:keys,INPUTS:inputs,SMALL:small,RAW:raw||'',COPY:copy,PATCH:patch}).map(([k,v])=>[k,JSON.stringify(v)]))
   const worker = buildSync({entryPoints:['scripts/one-core/start.mjs'],bundle:true,minify:true,write:false,define}).outputFiles[0].contents
   const html = Buffer.from(`<script>let left=${inputs.length},w=new Worker('/worker');w.onmessage=({data:i})=>{if(typeof i==='string')throw Error(i);if(!i)window.first??=performance.now();else if(!--left)window.done=performance.now()};for(let k of ${JSON.stringify(keys)})fetch('/'+k).then(r=>r.arrayBuffer()).then(b=>w.postMessage([k,b],[b]))</script>`)
   const entries = {'':html,worker,...Object.fromEntries(keys.map(k=>[k,assets[k]]))}
@@ -63,10 +66,11 @@ async function network() {
         entries=row.entries
         const p=await browser.newPage(), c=await p.context().newCDPSession(p)
         p.on('pageerror',console.error)
+        p.on("requestfailed",r=>console.error(r.url(),r.failure()))
         await c.send('Network.enable')
         await c.send('Network.emulateNetworkConditions',{offline:false,latency,downloadThroughput:speed*125000,uploadThroughput:speed*125000})
         await p.goto('http://127.0.0.1:'+server.address().port)
-        await p.waitForFunction(()=>window.done,undefined,{timeout:10000})
+        await p.waitForFunction(()=>window.done,undefined,{timeout:20000})
         const t=await p.evaluate(()=>[window.first,window.done].map(Math.round))
         ;(row[speed]??=[]).push(t)
         console.log('trial',speed,row.mode,row.n,...t)
@@ -91,7 +95,8 @@ function cpu() {
   console.log('copy bytes/us',median(lengths),median(times))
   for(const row of pages) {
     const {small,raw,copy,patch,inputs}=row
-    const tiny=small&&instance(assets[small]), engine=raw&&instance(patch?apply(assets[small],assets[raw]):assets[raw])
+    const link=raw==="original" && root(assets.core)
+    const tiny=link && small?link(assets.film,false):small&&instance(assets[small]), engine=link?link(assets.original,true):raw&&instance(patch?apply(assets[small],assets[raw]):assets[raw])
     const players=inputs.map(k=>k.endsWith('.bin')?player(tiny,inflateRawSync(assets[k])):copy?bridge(engine,tiny,assets[k]):player(engine,assets[k]))
     // CPU per page frame. Include the copy and seeks, exclude presentation and downloads.
     const samples=[]
@@ -101,7 +106,7 @@ function cpu() {
       const b=process.threadCpuUsage(a)
       if(r>1)samples.push((b.user+b.system)/180000)
     }
-    console.log(row.mode,row.n,...row.totals,median(samples).toFixed(3),([tiny,engine].filter(Boolean).reduce((n,v)=>n+v.x.memory.buffer.byteLength,0)/1048576).toFixed(2))
+    console.log(row.mode,row.n,...row.totals,median(samples).toFixed(3),([link?null:tiny,engine].filter(Boolean).reduce((n,v)=>n+v.x.memory.buffer.byteLength,0)/1048576).toFixed(2))
   }
 }
 if(process.argv[2]==='cpu')cpu();else await network()

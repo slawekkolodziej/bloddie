@@ -1,6 +1,39 @@
 # 0015: Play originals beside compiled files
 
-**Load an evaluator for originals and copy display lists to the small renderer.** Keep single-format pages unchanged. With 20 compiled files, Copy saved 10.84 KB gzip versus today, used 2 MiB more and started later.
+**Decided: link both readers to one renderer and one memory.** Keep the finished players and patches for compiled-only pages.
+Load the original reader when a page opens an original. Load the film reader when it opens a compiled file.
+Both can keep playing as other modules arrive. The worker integration is pending.
+
+## Measure the linked build
+
+Run `RUNS=5 bash scripts/one-core/run.sh`. Add `PROTOTYPES=1` to include the earlier variants.
+The test worker fetches the core and readers in parallel. Each row gives the median of five cold Chromium runs.
+Slow and fast show milliseconds to first draw / all animations reaching frame two, on the networks below.
+
+|Page|KB gzip/Brotli|Slow|Fast|CPU ms|MiB|
+|---|---:|---:|---:|---:|---:|
+|Compiled only, unchanged|27.41/24.66|469/486|391/407|0.028|1.56|
+|Original before|97.05/84.02|841/858|463/480|0.278|2.31|
+|Original linked|93.99/81.79|829/847|465/483|0.300|2.31|
+|Before +1|102.81/88.75|875/893|473/492|0.367|2.75|
+|Linked +1|104.23/91.35|830/906|455/487|0.350|2.38|
+|Before +5|109.48/94.37|936/958|563/587|0.756|4.31|
+|Linked +5|106.97/94.09|867/943|611/632|0.750|4.06|
+|Before +20|124.48/106.77|1128/1157|939/972|1.569|10.31|
+|Linked +20|113.73/100.84|1241/1266|1079/1104|1.437|10.31|
+
+The original page saves 3.06 KB gzip. Its fast first draw was 2 ms later. The extra request and
+instantiation can cost more than the bytes saved. These trials cannot isolate the cause.
+The sample uses solid fills. Outlines add 4.7 KB gzip and gradients add 1.5 KB when needed.
+With 20 films the linked page starts later on both networks. It saves 2 MiB over Copy and avoids copying each frame.
+
+The shared core costs 32.14 KB gzip, the original reader 40.93 and the film reader 8.18.
+Together they cost 19.29 KB less than two separate players. They share geometry, playback, allocation and rasterization.
+No two modules had a byte-identical wasm function body. This check misses inlined copies and different function indices.
+Types, imports, exports and table entries cost 1,148, 1,174 and 406 bytes gzip respectively when compressed separately.
+These numbers exclude the production TypeScript integration.
+
+## Compare the earlier prototypes
 
 Mixed pages: Note plus N solid-fill animations. Today uses originals. Side runs both players. Patch rebuilds the engine from the base.
 
@@ -29,4 +62,4 @@ Milliseconds to first draw / all animations reaching frame two. Chromium medians
 - [0012](0012-patches.md): joint compilation saved 19.0 KB gzip before splitting but grew the base to 30.0 KB. Exact byte reuse kept 26.6 KB. Patching after `wasm-split` cut 76.2 to 68.4 KB. All ten modules linked unchanged. Matching inlining reached 67.4 KB with separate modules.
 - Copy needs two heaps and the most work. Evaluator: 56.6/50.0 KB. Median hot copy: 39,296 bytes in 0.66 µs. 120 frames matched. Replace private pointers with bounded pools. Route by file, handle `src` changes and split renderer extensions.
 
-Untested: shared memory, rich features, dynamic changes, production wrappers, other browsers and total process memory.
+The earlier prototypes did not test shared memory, rich features, dynamic changes, production wrappers, other browsers or total process memory.

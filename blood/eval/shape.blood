@@ -180,18 +180,21 @@ priv fn paint(mut ev: Evaluator, comp: model.Comp, d: Draw, m: geom.Mat, scene: 
             fill(mut ev, comp, d, own, scene, rule, solid(color_at(comp, color, t), alpha), blend, mut out)
         }
         .GradFill { gradient: g, opacity, rule, blend } => {
+            if LINKED && !has(ev, dlist.RAMPS) { return }
             let alpha = opacity_at(comp, opacity, t) * d.alpha
             if alpha < FAINT && !is_plain(ev) { return }
             let .Some(p) = gradient(mut ev, comp, comp.gradients[g.to_u64()], t, paper, alpha, mut out) else { return }
             fill(mut ev, comp, d, own, scene, rule, p, blend, mut out)
         }
         .Stroke { color, opacity, stroke, blend } => {
+            if LINKED && !has(ev, dlist.LINES) { return }
             let alpha = opacity_at(comp, opacity, t) * d.alpha
             if alpha < FAINT && !is_plain(ev) { return }
             let p = solid(color_at(comp, color, t), alpha)
             line(mut ev, comp, d, own, scene, comp.strokes[stroke.to_u64()], p, blend, mut out)
         }
         .GradStroke { gradient: g, opacity, stroke, blend } => {
+            if LINKED && !has(ev, dlist.LINES | dlist.RAMPS) { return }
             let alpha = opacity_at(comp, opacity, t) * d.alpha
             if alpha < FAINT && !is_plain(ev) { return }
             let .Some(p) = gradient(mut ev, comp, comp.gradients[g.to_u64()], t, paper, alpha, mut out) else { return }

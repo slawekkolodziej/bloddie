@@ -1,0 +1,7 @@
+# Both readers share the allocator, playback, geometry and renderer. These rows supplement
+# modules.txt at link time. Readers are entry points, not feature bits. The two drawing
+# modules use the existing dlist.RAMPS and dlist.LINES bits.
+original 41 bl_engine_new bl_have bl_load bl_unload bl_info bl_needs bl_tick bl_render bl_view bl_command bl_slot bl_theme bl_string bl_image bl_image_want bl_glyph bl_glyph_want bl_sound bl_machine
+film 8.5 tn_load tn_unload tn_again tn_image tn_view tn_command tn_tick tn_render
+gradients 1.65 eval.gradient raster.gradient_row raster.build_ramp
+outlines 4.9 geom.stroke geom.dash eval.line
