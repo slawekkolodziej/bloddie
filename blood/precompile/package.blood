@@ -21,4 +21,6 @@ Package {
         Dep { name: "image", source: .Blood }
     ]
     ffi: Ffi { symbols: ["bc_*"] }
+    // acts_tests.blood plays real files.
+    test_caps: [.Fs, .Stdio]
 }

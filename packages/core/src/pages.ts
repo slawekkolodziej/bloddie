@@ -7,6 +7,7 @@ import { ACTS, asksToCompile, ends, isActed, wantsSound, write, type Attributes,
 import { picture, type BuiltAnimation } from './markup.ts'
 import { base, css } from './styles.ts'
 import { dataUri, kb, type Prepared } from './prepare.ts'
+import { actsOf } from './attributes.ts'
 import { autoImport, compiledImport, conflict, machineOf, mention, placeOf, rivImport, type Auto, type Said } from './scripts.ts'
 import type { Whole } from './beside.ts'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
@@ -168,8 +169,13 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
       const it = colorsOf(await said(), attributes)
       if (sounds && (await heard(attributes))) return { problem: SOUND }
       colors.push(it.colors)
-      const { film, ...made } = await choices.compile(path, it.colors)
-      const problem = !film ? made.problem : isActed(attributes, !!film.facts.acts) ? ACTS : stiffness(film, it.about)
+      let { film, ...made } = await choices.compile(path, it.colors)
+      // Once more with its state machine, which the first look has found, or the tag asks for.
+      const acts = film && !isRivFile(path) ? actsOf(attributes, !!film.facts.acts) : {}
+      // The player that scripts import is chosen before anybody knows of this tag, and it has no state machines.
+      if ('machine' in acts && (imports.length || open || (page.whole && choices.shared.size > 0))) return { ...made, problem: SHARED }
+      if ('machine' in acts) ({ film, ...made } = await choices.compile(path, { ...it.colors, ...acts }))
+      const problem = !film ? made.problem : 'machine' in acts && !film.facts.acted ? (film.unacted ?? ACTS) : stiffness(film, it.about)
       return problem ? { ...made, problem } : { ...made, film: film!, problem: undefined }
     }
     const made = wanted ? await plan(rest.map(({ path, attributes, it }) => ({ name: choices.name(path), attributes, compile: () => compiled(path, attributes, it.sounds) })), { render: choices.render, needs: await needs() }) : undefined
@@ -352,13 +358,16 @@ export async function fill(html: string, page: Page, choices: Choices) {
       const files = backend && runtime(app?.build ?? build!)
       const animation: BuiltAnimation = { src: attributes.src!, width: it.width, height: it.height }
       if (files) {
-        const film = (await choices.compile(path, { slots: !!open, ...(attributes.theme && { theme: attributes.theme }) })).film!
+        const colors = { slots: !!open, ...(attributes.theme && { theme: attributes.theme }) }
+        const first = (await choices.compile(path, colors)).film!
+        const acts = actsOf(attributes, !!first.facts.acts)
+        const film = 'machine' in acts ? (await choices.compile(path, { ...colors, ...acts })).film! : first
         const { data } = film
         if (app && !plays(app.build, film)) throw new Error(`The player of this page can't play ${choices.name(path)}. The build chose it for the animations that scripts import. Also import this file in a script, with "?bloddie&render=${app.backend}${film.facts.slots ? '&slots' : ''}".`)
         animation.src = page.put?.(it.name + '.bin', data) ?? `data:application/octet-stream;base64,${Buffer.from(data).toString('base64')}`
         // It finds the other two by its own tag; see packages/tiny/src/page.ts.
         if (backend !== 'auto' && !(app && page.app)) own.compiled = [app?.build ?? build!, ours(files.wasm)]
-        start = backend === 'auto' ? '' : app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
+        start = backend === 'auto' ? '' : app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${[files.wasm, ...files.acts].map(ours).join('#')}"></script>`
       } else if (page.put) animation.src = page.put(it.name + it.extension, (await choices.live(path, HEARD in attributes)).data)
       const still = files ? it.still : live(it)
       Object.assign(animation, stillFor({ ...it, still }, attributes))
@@ -402,6 +411,7 @@ export const isOpen = (no: Parameters<Choices['tell']>[2]) => no === ASK || type
 
 /** The same where that would not help. */
 const ACTS_RIV = 'a state machine controls it'
+const SHARED = 'a state machine controls it, and scripts of the page import animations: their player has no state machines'
 
 /** What the report says about an import whose sounds are files of their own. */
 const ASK_SOUND = ', without the sound files next to it (add "&sound" to the import)'

@@ -3,7 +3,7 @@
 namespace precompile
 
 /// More frames than this have more boxes than a page should download.
-priv const MOST_FRAMES: f32 = 20000.0
+priv const MOST_FRAMES: f32 = 200000.0
 /// A corner further out than this many times the picture is as good as there.
 priv const FAR_OUT: f32 = 64.0
 
