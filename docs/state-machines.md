@@ -11,6 +11,7 @@ How Bloddie runs the state machines of `.lottie` files, for people who design th
 - **Less motion:** for visitors who ask for less motion, endless states show their first frame.
 - **Limits:** a state machine can have 8 MB of text and react to the pointer on 256 layers. Other layers are ignored, and `info.warnings` says so.
 - State machines of dotLottie version 1 don't work.
+- **Compiled:** the build compiles a file with its state machine, and it behaves the same. Three things need the engine, and the build report says so: a blend, a state that shows another animation of the file, and an action that changes the theme.
 
 Events have the names and details of dotlottie-web. Two things are different there:
 

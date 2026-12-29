@@ -199,6 +199,23 @@ The messages are JSON arrays, each with a comma before it. The first item is a n
 | 13 background | `0xRRGGBBAA`, or 0 |
 | 14 moves | 0 stands still, 1 plays, 2 is in transition from one state to the next. 0 and 1 are followed by: loops (0 for forever), bounce (0 or 1), the bits of the speed, the bits of the first frame, and the bits of the frame after the last one. If the last two are the same number, the whole animation plays. During 2, the frames from `bl_tick` have no meaning. |
 
+## State machines of compiled files
+
+`rig.wasm` (`blood/rig`) runs the state machine of a compiled file. It has its own memory, with `blood_alloc` and `blood_free`.
+
+| Export | What it does |
+|---|---|
+| `rg_open(data) -> u64` | Reads the bytes that the build has put into the file. Returns a handle, or 0 if they can't be read. |
+| `rg_close(h)` | Frees it. |
+| `rg_cues(h) -> i32` | What to listen to, as `bl_machine` returns it for op 0. |
+| `rg_call(h, op, a, b, name, value, out) -> i32` | The operations 2 to 14 and 16 to 21 of `bl_machine`, with the same numbers and results. For the pointer, `a` and `b` are a point of the picture, not of the canvas. |
+| `rg_command(h, cmd, a, b) -> i32` | A [command](#commands) for the clock of the state machine. |
+| `rg_tick(h, now_ms, out) -> i32` | Moves the clock. Writes the frame and the finished loops into `out`. Returns the bits of `bl_tick` for looped, completed and playing. |
+
+The host shows the frame with `tn_command` of the player. It has no blends, themes or other animations: the build leaves such files to the engine.
+
+`bc_acts(h, src, name)` of the compiler makes those bytes from the archive `src`. It returns their length, 0 if the archive has no such state machine, or a negative number with the reason as text.
+
 ## Traps
 
 JavaScript sees a trap as `WebAssembly.RuntimeError`. The stack is not unwound, so everything that the call was working on is lost. That animation returns `-1` from then on.
