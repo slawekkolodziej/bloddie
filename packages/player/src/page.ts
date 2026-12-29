@@ -120,7 +120,7 @@ export function prepare(url: string | undefined, priority?: 'high' | 'low') {
   if (!coming.length) {
     const own = absolute(config.wasmUrl ?? (config.workerUrl && new URL('./engine.wasm', absolute(config.workerUrl))))
     const core = own ?? new URL('./engine.wasm', import.meta.url).href
-    bring('', compile(core, early[core], urgent ? 'high' : 'low'))
+    bring('', compile(core, early[!ENGINE && ACTS ? core.split('#')[0]! : core], urgent ? 'high' : 'low'))
     // Browsers download the script of a worker after everything else, unless it is in the HTTP cache by then. What a
     // blob imports is not that late.
     cached = early.worker

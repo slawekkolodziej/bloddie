@@ -5,14 +5,14 @@
 import { createHash } from 'node:crypto'
 import { deflateRawSync } from 'node:zlib'
 import { FORMAT } from '../../tiny/format.ts'
-import { isRiv, machineOf, momentOf } from './attributes.ts'
+import { actsOf, isRiv, machineOf, momentOf } from './attributes.ts'
 import { rivPlayer } from './program.ts'
 import { buildFor } from '../../tiny/parts.ts'
 import { whole } from './beside.ts'
 import type { Job } from './codecs.ts'
 import type { Converted, ConvertOptions } from './convert.ts'
 import { refusal, tooMuch } from './css.ts'
-import { ACTS, isActed, segmentOf, wantsSound, type Attributes } from './elements.ts'
+import { isActed, segmentOf, wantsSound, type Attributes } from './elements.ts'
 import { shrinker } from './images.ts'
 import { written, type BuiltAnimation, type Given } from './markup.ts'
 import { dataUri, kb, prepare, type Limits } from './prepare.ts'
@@ -116,18 +116,19 @@ export async function open({ convert: run, encode, compiler, film: describe }: H
     prepare: (name: string, attributes: Attributes, limits: Limits, segment?: readonly number[]) =>
       prepare(name + extension, small, momentOf(attributes), { convert, limits, segment, original: source, sizes, rough, ...(load && { load: find }), ...(attributes.theme && { theme: attributes.theme }) }),
     /** For our own player. */
-    async compiled(theme?: string): Promise<{ data: Buffer; acts: boolean; extension: string; program?: true; score?: Uint8Array } | { data?: undefined; problem: string }> {
+    async compiled(theme?: string): Promise<{ data: Buffer; extension: string; program?: true; score?: Uint8Array } | { data?: undefined; problem: string }> {
       try {
-        const { film, filmProblem, riv } = await convert(small, { film: true, slots: true, sound: wantsSound(attributes), format: FORMAT, paint, ...(theme && { theme }), ...(load && { load: find }) })
+        const { film, filmProblem, riv } = await convert(small, { film: true, slots: true, sound: wantsSound(attributes), ...(!about.riv && actsOf(attributes)), format: FORMAT, paint, ...(theme && { theme }), ...(load && { load: find }) })
         if (riv && !film) {
           if (!riv.program) return { problem: riv.problem ?? filmProblem! }
           const { build, notes } = rivPlayer([riv], [attributes.render])
           if (notes[0]) problems.push(notes[0])
-          return { data: deflateRawSync(riv.program.data, { level: 9 }), acts: false, extension: `.${build}.bin`, program: true }
+          return { data: deflateRawSync(riv.program.data, { level: 9 }), extension: `.${build}.bin`, program: true }
         }
+        if (film?.unacted) return { problem: film.unacted }
         if (film) describe?.(film.facts)
         // The name of the smallest build that plays it: `bloddie/optimized` loads no more than that.
-        return film ? { data: deflateRawSync(film.data, { level: 9 }), acts: !!film.facts.acts, extension: `.${buildFor(film.facts)}.bin`, ...(film.score && { score: film.score }) } : { problem: filmProblem! }
+        return film ? { data: deflateRawSync(film.data, { level: 9 }), extension: `.${buildFor(film.facts)}.bin`, ...(film.score && { score: film.score }) } : { problem: filmProblem! }
       } catch (error) {
         return { problem: why(error) }
       }
@@ -189,9 +190,9 @@ export const optimizer = (host: Host): Optimize => async (from, { allow, attribu
 
   const picture = still && { css, stillFrame: still.frame, still: put && still.size > inline ? await upload(Buffer.from(still.svg), '.svg', 'image/svg+xml') : dataUri(still.svg) }
   const loud = !!about.sounds && wantsSound(attributes)
-  const no = !about.riv && attributes.render === 'engine' ? 'you asked for engine' : isActed(attributes) ? 'a state machine plays it' : undefined
+  const no = !about.riv && attributes.render === 'engine' ? 'you asked for engine' : file.extension === '.json' && isActed(attributes) ? 'a state machine plays it' : undefined
   const film = no === undefined ? await file.compiled(attributes.theme) : { problem: no }
-  if (film.data && !(film.acts && isActed(attributes, true))) {
+  if (film.data) {
     const { data, extension, score } = film
     const type = 'application/octet-stream'
     if (data.length + (score?.length ?? 0) <= inline || put) {
@@ -200,7 +201,7 @@ export const optimizer = (host: Host): Optimize => async (from, { allow, attribu
       return finish({ ...picture, src: marked(url, extension) + (extra ? `#sound=${extra}` : ''), ...(extra && { sound: true }), player: film.program ? 'program' : 'compiled' })
     }
     problems.push(`not compiled: with ${kb(data.length + (score?.length ?? 0))} it is too large for the page, and there is no "put" to keep it elsewhere`)
-  } else problems.push(`not compiled: ${film.data ? ACTS : film.problem}`)
+  } else problems.push(`not compiled: ${film.problem}`)
 
   if (about.riv) throw new Error(`bloddie: ${problems.join('; ')}`)
   const data = await file.lottie(loud)

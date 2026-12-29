@@ -39,9 +39,9 @@ export function momentOf(attributes: Attributes): Moment | undefined {
   }
 }
 
-/** Which state machine a compiled .lottie file gets for these attributes: `''` is the one that it starts with. `starts`: whether the file starts with one. */
-export const actsOf = ({ 'state-machine': name }: Record<string, string | undefined>, starts: boolean): { machine?: string } =>
-  name === undefined ? (starts ? { machine: '' } : {}) : name === 'false' ? {} : { machine: name === 'true' ? '' : name }
+/** With no choice the compiler follows the manifest. An empty name also asks for the first machine if none starts. */
+export const actsOf = ({ 'state-machine': name }: Record<string, string | undefined>): { machine?: string | false } =>
+  name === undefined ? {} : { machine: name === 'false' ? false : name === 'true' ? '' : name }
 
 /** Which state machine of a .riv file attributes ask for: one with a name, or none. */
 export const machineOf = ({ 'state-machine': name }: Record<string, string | undefined>): { machine?: string | false } =>

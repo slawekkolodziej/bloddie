@@ -34,7 +34,7 @@ export const runtime = (build: string, sound = false) => {
   const acts = isActing(build) ? ACTING : ''
   const suffix = sound ? '-sound' : ''
   return {
-    css: `${dist}compiled/css.js`, page: `${dist}compiled/page${acts}${suffix}.js`, films: `${dist}compiled/films${suffix}.js`, worker: `${dist}compiled/${workerOf(build)}${suffix}.js`, wasm: `${dist}compiled/${plain(build).replace(/^clock.*/, 'clock')}.wasm`,
+    css: `${dist}compiled/css.js`, page: `${dist}compiled/page${acts}${suffix}.js`, films: `${dist}compiled/films${acts}${suffix}.js`, worker: `${dist}compiled/${workerOf(build)}${suffix}.js`, wasm: `${dist}compiled/${plain(build).replace(/^clock.*/, 'clock')}.wasm`,
     /** For files with a state machine: what the worker loads when the first of them starts. Their URLs go behind that of the wasm, with a `#` before each. */
     acts: acts ? [`${dist}compiled/acts.js`, `${dist}compiled/rig.wasm`] : [],
   }
@@ -150,8 +150,7 @@ const COLORS = 'compiled files can only change solid colors that are not animate
 /** What an app wants of its compiled imports that only the engine can do: `problem` if it is sure, and what may not work as a warning. */
 export function asksTooMuch(films: Film[], code: string) {
   const names = slotsSet(code)
-  return films.map(({ stiff, facts }) => {
-    if (facts.acts && !facts.acted) return { warning: 'starts with a state machine, but a compiled file that a script imports has none' }
+  return films.map(({ stiff }) => {
     if (!stiff) return {}
     // Another animation may have one for colors with that name.
     const slot = stiff.slots.find((slot) => names.includes(slot) && !films.some((it) => it.stiff?.colors.includes(slot)))
@@ -343,7 +342,7 @@ export function together(films: Film[], wanted: Backend[]) {
   const acts = films.some(({ facts }) => facts.acted)
   const notes = films.map(({ facts }, i) => (wanted[i] !== 'canvas' ? undefined : acts ? (facts.acted ? 'its state machine needs "raster"' : 'an animation with a state machine on the page needs "raster"') : canvasProblem(facts)))
   if (wanted.every((backend) => backend === 'canvas') && !notes.some(Boolean)) return { backend: 'canvas' as Backend, build: `clock${films.some(({ facts }) => facts.image) ? '-images' : ''}${films.some(({ facts }) => facts.slots) ? '-slots' : ''}`, notes }
-  return { backend: 'raster' as Backend, build: buildFor(...films.map(({ facts }) => facts)) + (acts ? ACTING : ''), notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' ? 'another animation on the page needs "raster"' : undefined)) }
+  return { backend: 'raster' as Backend, build: buildFor(...films.map(({ facts }) => facts)), notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' ? 'another animation on the page needs "raster"' : undefined)) }
 }
 
 /** The builds with everything, for development. */

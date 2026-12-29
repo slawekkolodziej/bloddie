@@ -43,7 +43,8 @@ export function partsOf(n: Film['facts']): Part[] {
 /** The smallest build for some files. */
 export function buildFor(...files: Film['facts'][]): string {
   const parts = files.flatMap(partsOf)
-  return Object.keys(BUILDS).find((name) => parts.every((part) => BUILDS[name]!.includes(part)))!
+  const build = Object.keys(BUILDS).find((name) => parts.every((part) => BUILDS[name]!.includes(part)))!
+  return build + (files.some((file) => file.acted) ? ACTING : '')
 }
 
 /** In 255ths. */

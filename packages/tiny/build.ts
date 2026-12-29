@@ -54,7 +54,7 @@ const worker = (name: string, sound = false) => {
 /** A page whose compiled files have a state machine gets these in the place of page.js, films.js and its worker, and acts.js when such a file starts. */
 const acting = { define: { ...common.define, ACTS: 'true' } }
 const pages = (define: Record<string, string>, suffix = ''): BuildOptions => ({
-  ...common, entryPoints: { [`page${suffix}`]: 'src/page.ts', ...(!suffix.includes('acts') && { [`films${suffix}`]: 'src/films.ts' }) }, define: { ...define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },
+  ...common, entryPoints: { [`page${suffix}`]: 'src/page.ts', [`films${suffix}`]: 'src/films.ts' }, define: { ...define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },
   plugins: [{ name: 'one file', setup: (b) => (b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })), b.onResolve({ filter: /^\.\/interact\.js$/ }, () => ({ path: `${player}/interact.ts` })), b.onResolve({ filter: /^\.\/svg\.js$/ }, () => ({ path: './svg.js', external: true }))) }, replace({ 'download.ts': 'download.ts' })],
 })
 
@@ -96,6 +96,7 @@ const urls = assets.map(([name, worker, wasm]) =>
   `"${name}":()=>({workerUrl:new URL('./plugins/${worker}', import.meta.url),wasmUrl:new URL('./plugins/${wasm}', import.meta.url)})`)
 const patches = Object.keys(LEVELS).map((name) => `"${name}":()=>new URL('./plugins/levels/${fileOf(name)}', import.meta.url)`)
 const levels = Object.fromEntries([...Object.keys(BUILDS), ...variants].flatMap((build) => (levelOf(build) ? [[build, levelOf(build)]] : [])))
+const machine = `export const machine=sound=>[sound?new URL('./plugins/compiled/raster-acts-sound.js',import.meta.url):new URL('./plugins/compiled/raster-acts.js',import.meta.url),new URL('./plugins/compiled/acts.js',import.meta.url),new URL('./plugins/compiled/rig.wasm',import.meta.url)];`
 await build({
   ...common, outdir: here('../player/dist'), entryPoints: { optimized: 'src/optimized-element.ts' }, external,
   define: { ENGINE: 'true', ACTS: 'true', MAIN: 'false', 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },
@@ -103,7 +104,7 @@ await build({
     name: 'players',
     setup({ onLoad, onResolve }) {
       onResolve({ filter: /^players$/ }, () => ({ path: 'players', namespace: 'players' }))
-      onLoad({ filter: /./, namespace: 'players' }, () => ({ contents: factory.outputFiles[0]!.text + 'export const files={' + urls.join() + '};export const patches={' + patches.join() + "};export const sounding=()=>new URL('./plugins/compiled/raster-images-slots-sound.js', import.meta.url);export const patcher=()=>new URL('./plugins/levels/patch.js', import.meta.url);export const levels=" + JSON.stringify(levels), resolveDir: player }))
+      onLoad({ filter: /./, namespace: 'players' }, () => ({ contents: factory.outputFiles[0]!.text + machine + 'export const files={' + urls.join() + '};export const patches={' + patches.join() + "};export const sounding=()=>new URL('./plugins/compiled/raster-images-slots-sound.js', import.meta.url);export const patcher=()=>new URL('./plugins/levels/patch.js', import.meta.url);export const levels=" + JSON.stringify(levels), resolveDir: player }))
       onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: here('src/optimized.ts') }))
     },
   }],

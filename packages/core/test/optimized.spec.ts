@@ -140,6 +140,33 @@ const SMALL = ['optimized.js', 'plugins/compiled/raster-images-slots.js', 'plugi
 const patch = (level: string) => [`plugins/levels/${level}.patch.wasm`, 'plugins/levels/patch.js']
 const ENGINE = ['engine.wasm', 'optimized.js', 'worker.js']
 
+test('a compiled machine starts its sound at the chosen marker and silences it on hold', async ({ page }) => {
+  const song = sounding()
+  const jump = (toState: string, inputName: string) => ({ type: 'Transition', toState, guards: [{ type: 'Event', inputName }] })
+  const archive = zip({
+    'manifest.json': JSON.stringify({ version: '2', animations: [{ id: 'song' }], stateMachines: [{ id: 'm' }] }),
+    'a/song.json': JSON.stringify({ ...song, markers: [{ cm: 'high', tm: 120, dr: 120 }], layers: [...song.layers, rect([1, 0, 0])] }),
+    's/m.json': JSON.stringify({ initial: 'hold', inputs: ['go', 'stop'].map(name => ({ type: 'Event', name })), states: [
+      { type: 'PlaybackState', name: 'hold', animation: '', autoplay: false, transitions: [jump('play', 'go')] },
+      { type: 'PlaybackState', name: 'play', animation: '', segment: 'high', autoplay: true, loop: true, transitions: [jump('hold', 'stop')] },
+    ] }),
+  })
+  const result = await optimize(archive, { attributes: { 'state-machine': 'm', sound: true }, put(name, data) { files[name] = data; return '/' + name } })
+  expect(result).toMatchObject({ player: 'compiled', sound: true })
+  expect(result.src).toContain('-acts.bin#sound=')
+  await page.addInitScript(listen)
+  const { asked, wrong } = await open(page, markup(result, { id: 'song', sound: true }))
+  const fire = (name: string) => page.locator('#song').evaluate((it: any, name) => it.player.stateMachineFireEvent(name), name)
+  await page.locator('#song').click()
+  await expect.poll(() => asked.some(url => url.endsWith('/rig.wasm'))).toBe(true)
+  await fire('go')
+  await expect.poll(() => page.evaluate(() => window.heard().pitch)).toBeGreaterThan(1150)
+  await fire('stop')
+  await expect.poll(() => page.evaluate(() => window.heard().level)).toBe(0)
+  expect(asked.some((url) => url.includes('engine.wasm'))).toBe(false)
+  expect(wrong).toEqual([])
+})
+
 for (const path of ['inline', 'embedded', 'beside', 'root', 'archive']) test(`compiled sound starts on demand, ${path}`, async ({ page }) => {
   const song = sounding(path === 'embedded' ? undefined : path === 'root' || path === 'inline' ? '/chirp.wav' : 'chirp.wav')
   const json = JSON.stringify({ ...song, layers: [...song.layers, rect([1, 0, 0])] })

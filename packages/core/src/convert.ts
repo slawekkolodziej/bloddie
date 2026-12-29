@@ -71,7 +71,7 @@ export interface ConvertOptions {
   theme?: string
   /**
    * For a .riv file: the state machine with this name instead of the one that it begins with, or none.
-   * For a .lottie file: the state machine that its compiled file gets, `''` for the one that it starts with or lists first. Without this it gets none.
+   * For a .lottie file: follow the manifest by default. `''` also accepts the first listed machine, `false` disables it.
    */
   machine?: string | false
   /** For a .riv file: use this artboard instead of the first. */
@@ -310,18 +310,18 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, read
     // What blood/rig plays of its state machine, or why only the engine can.
     let part: string | undefined
     let unacted: string | undefined
-    if (wanted !== 'listing' && length >= 0 && machine !== undefined && machine !== false) {
+    if (wanted !== 'listing' && length >= 0 && machine !== false && (acts || machine !== undefined)) {
       const size = x.bc_acts(h, ...put(source), ...put(new TextEncoder().encode(machine ?? '')))
       // As hex: deflate makes less of that than of base64.
       if (size > 0) part = Buffer.from(bytes()).toString('hex')
       else unacted = size < 0 ? output() : 'the file has no such state machine'
     }
-    const starts = !!part && acts && machine === ''
+    const starts = part && (machine || true)
     /** What of the player's `info` is not as for most files, and what packages/tiny/src/slots.ts and acts.ts need. */
     const more = {
       ...(format && { format }),
       ...(markers.length && { markers }),
-      ...((loops !== 1 || speed !== 1 || bounce || autoplay || starts) && { settings: { autoplay: !!autoplay, loop: loops! > 1 ? loops! : !loops, speed: Math.abs(speed!), direction: speed! < 0 ? -1 : 1, bounce, ...(starts && { stateMachine: true }) } }),
+      ...((loops !== 1 || speed !== 1 || bounce || autoplay || starts) && { settings: { autoplay: !!autoplay, loop: loops! > 1 ? loops! : !loops, speed: Math.abs(speed!), direction: speed! < 0 ? -1 : 1, bounce, ...(starts && { stateMachine: starts }) } }),
       ...(part && { acts: [machine || '', part] }),
       ...(named && { named }),
       ...(themes?.length && { themes }),
