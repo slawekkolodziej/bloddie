@@ -26,7 +26,7 @@ import Code from '../components/Code.astro'
 import Nav from '../components/Nav.astro'
 import Page from '../components/Page.astro'
 import Tabs from '../components/Tabs.astro'
-import { HIGH, type Layers, tubes, wall } from '../../animations/count-layers.ts'
+import { HIGH, type Layers, tubes } from '../../animations/count-layers.ts'
 import { blood, repository } from '../data/links.ts'
 import { best, collected, cost, faithful, frame, large, outside, over, phone, player } from '../data/numbers.ts'
 import { how } from '../data/snippets.ts'
@@ -58,7 +58,7 @@ const types = [
   { type: 'O', attributes: [], say: 'Plays once when you click.', autoplay: false, loop: false, bounce: false },
 ]
 /** Where the labels of a tube go. */
-const heights = (it: Layers) => `--css:${(it.css / HIGH).toFixed(4)};--rest:${(it.sediment / HIGH).toFixed(4)};--reach:${(115 - wall(it.sediment)).toFixed(1)}`
+const heights = (it: Layers) => `--css:${(it.css / HIGH).toFixed(4)};--rest:${(it.sediment / HIGH).toFixed(4)}`
 const made = [['mark', 'logo'], ['lab', 'machine'], ['count', 'tube'], ['cells', 'lens'], ['pulse', 'runner'], ['germ-virus', 'germ'], ['press', 'press'], ['hop', 'drop'], ['platelet', 'platelet']] as const
 /** Two pages that load, with what has been measured of them. */
 const visits = [{ name: 'bloddie', ours: true, ...cost.raster }, { name: 'lottie-web light', ours: false, ...cost.light }]
@@ -105,7 +105,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       <div class="about">
         <h2 id="count">blood count</h2>
         <p>We collected {collected.lottie.files} Lottie and {collected.rive.files} Rive files from websites, apps and open source projects. We tested Bloddie on each of them. Here are the results.</p>
-        <p>Bloddie compares its frames with the original ones. If they differ, it keeps the original Lottie file. This catches most mistakes, but it can't promise that every pixel is the same. <a class="out" href={`${repository}/blob/main/docs/corpus.md#what-a-build-makes-of-it`}>How we counted</a></p>
+        <p>Bloddie compares its frames with the original ones. If they differ, it keeps the original file. This catches most mistakes. We can't promise that every pixel is the same, but we're trying hard! <a class="out" href={`${repository}/blob/main/docs/corpus.md#what-a-build-makes-of-it`}>Read the clinical study</a></p>
       </div>
       <div class="counts">
         <div class="flip" id="flip"><button type="button" aria-pressed="true">lottie</button><button type="button" aria-pressed="false">rive</button></div>
@@ -117,7 +117,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
               <Bloddie src={count} data-name="count" autoplay loop role="img" aria-label="A test tube for Lottie. CSS floats on top, compiled files fill most of it, and the few that stay as they are lie at the bottom. Somebody shakes it, and it settles again." width={240} height={620} />
               <ul>
                 <li class="is-css"><b>{collected.lottie.share.css}%</b> <span>pure css</span> <small>{collected.lottie.css} files<i>. No player, no script.</i></small></li>
-                <li class="is-compiled"><b>{collected.lottie.share.compiled}%</b> <span>compiled</span> <small>{collected.lottie.compiled} files. A small player draws them, and a page needs it only once.</small></li>
+                <li class="is-compiled"><b>{collected.lottie.share.compiled}%</b> <span>compiled</span> <small>{collected.lottie.compiled} files<i>. A small player draws them, and a page needs it only once.</i></small></li>
                 <li class="is-engine"><b>{collected.lottie.share.rest}%</b> <span>original</span> <small>Only {collected.lottie.rest} files stay as they are, often because a font or an image is missing. Adding it can be enough.</small></li>
               </ul>
             </div>
@@ -147,7 +147,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
           <li>It tries <strong>CSS</strong> first.</li>
           <li>If CSS can't play it, or gets too large, it <strong>compiles</strong> the file.</li>
           <li>It compares the result with the original.</li>
-          <li>If they differ, it keeps the <strong>original</strong> Lottie file.</li>
+          <li>If they differ, it keeps the <strong>original</strong> file.</li>
         </ol>
         <p>The player comes in parts, too. The ones for images or effects, for example, only load if an animation needs them.</p>
       </div>

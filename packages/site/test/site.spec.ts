@@ -329,6 +329,21 @@ test('the name can be selected and copied like text, and lies where it is drawn'
   }
 })
 
+test('the labels of the tubes never touch, and stay on their card', async ({ page }) => {
+  await page.goto('/')
+  for (const width of [320, 381, 390, 701, 768, 821, 1000, 1101, 1360]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.evaluate(() => document.fonts.ready)
+    for (const card of await page.locator('.count').all()) {
+      const gaps = await card.evaluate((it) => {
+        const rows = [it.querySelector('.big')!, ...it.querySelectorAll('li')].map((row) => row.getBoundingClientRect())
+        return [...rows.slice(1).map(({ top }, i) => top - rows[i]!.bottom), it.getBoundingClientRect().bottom - rows.at(-1)!.bottom]
+      })
+      for (const gap of gaps) expect(gap, `${width} px: ${gaps.map(Math.round)}`).toBeGreaterThan(8)
+    }
+  }
+})
+
 test('a phone shows the three results one after the other', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
