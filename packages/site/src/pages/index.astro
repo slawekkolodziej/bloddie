@@ -3,6 +3,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import Bloddie from 'bloddie/astro/Bloddie.astro'
 import count from '../anim/count.json?bloddie'
+// As CSS it would make the HTML 6 KB larger, and the player is here anyway.
 import countRive from '../anim/count-rive.json?bloddie'
 import cells from '../anim/cells.json?bloddie'
 import amoeba from '../anim/germ-amoeba.json?bloddie'
@@ -117,7 +118,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         <div>
           <p class="big"><b>{collected.riv.works}%</b> of the Rive files don't need Rive's own player.</p>
           <div class="count" style={heights(tubes.rive)}>
-            <Bloddie src={countRive} data-name="count-rive" autoplay loop role="img" aria-label="A test tube for Rive. It is not full yet: a mark shows how far the files that don't work would fill it. Below that is a thin layer of CSS, and compiled files fill the rest." width={240} height={620} />
+            <Bloddie src={countRive} render="raster" data-name="count-rive" autoplay loop role="img" aria-label="A test tube for Rive. It is not full yet: a mark shows how far the files that don't work would fill it. Below that is a thin layer of CSS, and compiled files fill the rest." width={240} height={620} />
             <ul>
               <li class="is-not"><b>{collected.riv.not}%</b> <span>not yet</span> <small>{collected.riv.refused} files</small></li>
               <li class="is-css"><b>{collected.riv.css}%</b> <span>pure css</span> <small>{collected.riv.light} files</small></li>
