@@ -159,6 +159,27 @@ We run every new batch against `main` before we fix anything for it. You may loo
   `01d4a5a`. It never crashed. Three files of batch 4, sheet music of 13,000 frames, keep it busy for minutes before it refuses them.
 - About 430 new files use an effect, a blend mode or a field that no file of batch 1 has. Most are controls for expressions, which draw nothing.
 
+## What a build makes of it
+
+Counted on 2026-12-29: `vite build` for a page with nothing but `<bloddie-player src="..." autoplay loop>`, for each file. The product page quotes this table.
+
+| Files | All | CSS | Compiled | Full engine | Does not work | Without the full engine |
+|---|---:|---:|---:|---:|---:|---:|
+| Lottie | 8,845 | 2,582 | 6,079 | 184 | – | 8,661 (97.9%) |
+| Of these, from websites | 4,238 | 1,118 | 3,021 | 99 | – | 4,139 (97.7%) |
+| Rive | 5,015 | 280 | 3,261 | – | 1,474 | 3,541 (70.6%) |
+
+- **Lottie:** all `.json` and `.lottie` files with `pick` = `broad`. The list has 8,885 of those, but 23 stickers of Telegram and 8 packed folders are left out because the plugins don't read them.
+  A few others can't be downloaded any more. The 863 `targeted` files are left out too: we chose them for rare features, so they would say nothing about files in real use.
+- **Rive:** all files of `rive-corpus.tsv`. There was no selection by content.
+- Holdout files are only counted.
+- Why Lottie files need the full engine: most often an image or a font is missing, or the file has a rare effect. In about 25 files the build saw a difference.
+- Why Rive files don't work: the most common reason is scripts, in more than a third of them. Only Rive's own player can run those. Data binding and layouts come next.
+- A build compares its result with the original at up to 100 moments. So a file can be in the column *Compiled* and still look different somewhere in between.
+- A build gives up on a file after 60 seconds. With 16 builds at a time, that happened once.
+
+To count again: `node packages/browser/scripts/count.ts`, then `pnpm animations count` in `packages/site`.
+
 ## How far to trust it
 
 - The shares of popular sites come from 572 sites. So read 20% as "17 to 23%". A third of the sampled domains didn't answer or refused us.

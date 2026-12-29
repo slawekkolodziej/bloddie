@@ -15,9 +15,9 @@ const name = here === 'benchmark' ? `${still}#svgView(viewBox(-16,-232,670,236))
 ---
 <nav aria-label="Pages">
   {here !== 'front' && <a class="home" href={`${base}/`}><picture><source media="(max-width: 560px)" srcset={drop} width={160} height={160} /><img src={name} width={670} height={236} alt="bloddie, the front page" /></picture></a>}
-  {/* On phones: blood runs down from the top, and the links are on it. */}
+  {/* On phones: a cover glass presses a drop flat, and the links are on it. */}
   <button type="button" id="menu" aria-expanded="false" aria-controls="links" aria-label="menu"><i></i></button>
-  <Bloddie src={menu} id="blood" fit="fill" loop={false} aria-hidden="true" width={390} height={580} />
+  <Bloddie src={menu} id="blood" loop={false} aria-hidden="true" width={640} height={480} />
   <div id="links">
     <a href={`${base}/try${html}`} aria-current={here === 'try' ? 'page' : undefined}>try your file</a>
     <a href={`${base}/benchmark${html}`} aria-current={here === 'benchmark' ? 'page' : undefined}>benchmark</a>

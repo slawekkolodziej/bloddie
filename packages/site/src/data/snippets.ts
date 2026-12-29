@@ -1,15 +1,5 @@
 /** How to use it with each tool. packages/release tests the same imports with the packed package: change both together. Nothing else on the page names a package. */
 export const how = {
-  html: {
-    name: 'html',
-    say: 'One element and one line of script. The full engine loads when an animation is about to be visible.',
-    code: `<script type="module">
-  import 'bloddie/element'
-</script>
-
-<bloddie-player src="hello.json"
-  width="400" height="300" autoplay loop></bloddie-player>`,
-  },
   vite: {
     name: 'vite',
     say: 'A plugin, and no script to add. It turns each file into the smallest version that looks the same.',
@@ -98,6 +88,16 @@ import hero from './hero.json?bloddie'
 </script>
 
 <Bloddie src={hero} autoplay loop oncomplete={next} />`,
+  },
+  html: {
+    name: 'html',
+    say: 'One element and one line of script. The full engine loads when an animation is about to be visible.',
+    code: `<script type="module">
+  import 'bloddie/element'
+</script>
+
+<bloddie-player src="hello.json"
+  width="400" height="300" autoplay loop></bloddie-player>`,
   },
   js: {
     name: 'js api',

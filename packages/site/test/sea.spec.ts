@@ -350,9 +350,10 @@ test('a finger on a link follows that, and one that stays selects text: no shark
   await page.locator('.sea a').first().tap()
   await expect.poll(() => page.evaluate(() => (window as any).followed)).toBe(true)
   // What is above the sea, but in its box, is still there for a finger.
-  expect(await page.locator('main .more').first().evaluate((it) => { const { x, y, width, height } = it.getBoundingClientRect(); return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('a') === it })).toBe(true)
+  expect(await page.locator('main a').last().evaluate((it) => { it.scrollIntoView({ block: 'center', behavior: 'instant' }); const { x, y, width, height } = it.getBoundingClientRect(); return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('a') === it })).toBe(true)
   await page.waitForTimeout(1500)
   expect(await states()).not.toContain('lurk')
+  await toTheEnd(page)
   // What is selected when it bites stays.
   // First listen, then call it.
   await Promise.all([until(page, 'lurk'), page.locator('.more p').tap()])
@@ -428,9 +429,9 @@ test('for the keyboard and for screen readers the sea is one picture on the way'
   await expect(page.locator('footer').getByRole('img')).toHaveCount(1)
   await expect(page.locator('#sea')).toHaveAttribute('aria-label', /^A drop floats/)
   test.skip(browserName === 'webkit', 'Safari leaves out links, unless one asks for them')
-  await page.locator('a.more').focus()
+  await page.locator('main a').last().focus()
   await page.keyboard.press('Tab')
   await expect(page.locator('.sea a').first()).toBeFocused()
   await page.keyboard.press('Shift+Tab')
-  await expect(page.locator('a.more')).toBeFocused()
+  await expect(page.locator('main a').last()).toBeFocused()
 })

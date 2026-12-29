@@ -7,14 +7,10 @@ import flat from '../../../../docs/decisions/0003-flat-files.md?raw'
 import visual from '../../../visual/README.md?raw'
 import effects from '../../../../blood/eval/effects.blood?raw'
 import rare from '../../../../blood/eval/effects_rare.blood?raw'
+import lab from '../../benchmark/lab.json'
+import corpus from './corpus.json'
 import measured from './measured.json'
 
-/** What `pattern` finds in `text`, as numbers. */
-function read(text: string, pattern: RegExp): number[] {
-  const found = pattern.exec(text)?.slice(1).map((it) => Number(it.replace(',', '')))
-  if (!found || found.some(Number.isNaN)) throw new Error(`src/data/numbers.ts: the documents do not say ${pattern} any more`)
-  return found
-}
 /** The rows of the table after `title`, with their cells. */
 function table(text: string, title: string): string[][] {
   const at = text.indexOf(title), rows = at < 0 ? undefined : /(?:^\|.*\n)+/m.exec(text.slice(at))?.[0]
@@ -63,11 +59,19 @@ export const frame = ([['compiled', 'Rasterizer'], ['full engine', 'Live engine'
 const pairs = table(visual, 'CPU of the whole browser and GPU, ms per frame on the development machine').map((it) => it.slice(1, 3).map((cell) => cell.split('+').map(Number)))
 export const large = { all: pairs.length, cpu: pairs.filter(([ours, svg]) => svg![0]! < ours![0]!).length, gpu: pairs.filter(([ours, svg]) => ours![1]! < svg![1]!).length }
 
-/** docs/decisions/0003-flat-files.md, "What websites get by default": how many animations from live websites become CSS, and how many play without the engine, those included. */
-const [all, css, compiled, engine, light] = read(flat, /\| Website \| ([\d,]+) \| ([\d,]+) \| ([\d,]+) \| ([\d,]+) \| ([\d,]+) \(/)
-if (css! + compiled! !== light || light + engine! !== all) throw new Error('src/data/numbers.ts: the numbers of website files do not add up')
-const grouped = (it: number) => it.toLocaleString('en')
-export const websites = { all: grouped(all), css: grouped(css!), light: grouped(light) }
+/** What a build makes of all files that we collected: packages/browser/scripts/count.ts. */
+const { lottie, rive } = corpus, plays = rive.css + rive.compiled
+const percent = (it: number) => ((it / lottie.files) * 100).toFixed(1), grouped = (it: number) => it.toLocaleString('en')
+if (lottie.css + lottie.compiled + lottie.engine + lottie.failed !== lottie.files || plays + rive.refused !== rive.files) throw new Error('src/data/corpus.json: the numbers do not add up')
+export const collected = {
+  all: grouped(lottie.files + rive.files), lottie: grouped(lottie.files), rive: grouped(rive.files),
+  css: grouped(lottie.css), compiled: grouped(lottie.compiled), engine: grouped(lottie.engine + lottie.failed),
+  share: { css: percent(lottie.css), compiled: percent(lottie.compiled), engine: percent(lottie.engine + lottie.failed), light: percent(lottie.css + lottie.compiled), rive: Math.round((plays / rive.files) * 100) },
+}
+
+/** scripts/bench-lab.ts, as on the benchmark page. */
+const shown = lab.results.rive.map(({ name, kb, lines, cpu, gpu, mb }) => ({ name: { built: 'bloddie', 'rive-canvas': 'rive, canvas', 'rive-webgl2': 'rive, webgl2' }[name]!, ours: name === 'built', values: [kb, lines['4g'].seen, lines['4g'].moves, cpu, gpu, mb].map(Math.round) }))
+export const outside = { rows: shown, what: ['download', 'first frame', 'it moves', 'cpu', 'gpu', 'memory'], units: ['KB', 'ms', 'ms', 'ms', 'ms', 'MB'] }
 
 /** The effects that the engine knows by name, but for older versions of the same one and what is only a part of another. */
 const twice = /Easy Levels2|Gaussian Blur"|Fast Blur|Box Blur2|PosPin/

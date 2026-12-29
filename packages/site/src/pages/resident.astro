@@ -1,0 +1,37 @@
+---
+import Bloddie from 'bloddie/astro/Bloddie.astro'
+import red from '../anim/red.lottie?bloddie'
+
+// The front page loads this into a frame when somebody asks for it. So that page keeps the small player for all others.
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A cell that sings</title>
+    <meta name="robots" content="noindex" />
+    <meta name="color-scheme" content="dark" />
+    <style is:inline>html, body { margin: 0; height: 100%; overflow: hidden; background: transparent } button { all: unset; display: block; width: 100%; height: 100%; cursor: pointer; -webkit-tap-highlight-color: transparent } button:focus-visible { outline: 2px solid #f4ece3; outline-offset: -4px } bloddie-player { display: block; width: 100%; height: 100% }</style>
+  </head>
+  <body>
+    <button type="button" aria-label="Tap the cell">
+      <Bloddie src={red} render="engine" state-machine="red" sound id="red" aria-hidden="true" width={340} height={340} />
+    </button>
+    <script>
+      import 'bloddie/element'
+      const red = document.getElementById('red') as HTMLElementTagNameMap['bloddie-player']
+      const say = (event: string) => red.player?.stateMachineFireEvent(event)
+      // It comes when it hears this, and nods to a beat, as inside of the drop. Until then the front page shows its picture.
+      const come = () => {
+        say('burst')
+        frameElement?.parentElement?.querySelector('img')?.remove()
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(say, 1000, 'beat')
+      }
+      if (red.player?.info) come()
+      else red.addEventListener('ready', come, { once: true })
+      // It hears a finger itself, but no keys.
+      red.parentElement!.addEventListener('click', ({ detail }) => { if (!detail) say('tap') })
+    </script>
+  </body>
+</html>

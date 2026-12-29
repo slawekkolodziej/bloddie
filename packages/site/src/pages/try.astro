@@ -7,8 +7,10 @@ import Stage from '../components/Stage.astro'
 import { playerSizes } from '../../scripts/player-sizes.ts'
 import { workerOf } from '../../../tiny/parts.ts'
 import { workerFor } from '../../../core/src/program.ts'
+import { repository } from '../data/links.ts'
+import { samples } from '../data/samples.ts'
 ---
-<Page title="Try your Lottie or Rive file with Bloddie" description="Preview a Lottie or Rive file. The file stays in your browser.">
+<Page title="Try your Lottie or Rive file with Bloddie" description="See what Bloddie makes of your animation, how large it is with its player, and how it looks next to other players. The file stays in your browser.">
   <Nav here="try" />
   <main id="main" class="ward">
     <div class="about">
@@ -16,6 +18,7 @@ import { workerFor } from '../../../core/src/program.ts'
       <p>Drop a <code>.json</code>, <code>.lottie</code>, <code>.tgs</code> or <code>.riv</code> file here. It stays in your browser.</p>
       <p>The original plays at once. Bloddie prepares the version for your visitors in the meantime, and shows it when it is ready.</p>
       <p><label class="push pick"><input type="file" id="file" accept=".json,.lottie,.tgs,.riv,application/json" />Pick a file</label></p>
+      <p class="ready">Or one of ours: {Object.entries(samples).map(([id, { name }], i) => <>{i > 0 && ', '}<a href={`#${id}`}>{name}</a></>)}.</p>
       <p id="said" role="status"></p>
     </div>
     <Stage>
@@ -32,6 +35,7 @@ import { workerFor } from '../../../core/src/program.ts'
     </Stage>
     <div id="build" data-sizes={JSON.stringify(playerSizes(workerOf, workerFor))} aria-live="polite">
       <h2>stats</h2>
+      <p id="became">became <em>not known yet</em></p>
       <table class="sizes" id="sizes" hidden>
         <caption>Bloddie</caption>
         <thead><tr><td></td><th scope="col">base</th><th scope="col">optimized</th></tr></thead>
@@ -48,6 +52,11 @@ import { workerFor } from '../../../core/src/program.ts'
         <img alt="The first frame of your animation" />
         <figcaption>The first frame, <span></span>. Bloddie's builder gives it to your bundler as a placeholder. Visitors see it while the animation loads.</figcaption>
       </figure>
+      <div id="use" hidden>
+        <h2>use it</h2>
+        <p>Add the <a class="out" href={`${repository}/blob/main/packages/vite/README.md`}>plugin of your build tool</a>. Then write this, with your original file. The build does the rest.</p>
+        <pre tabindex="0"><code id="recipe">{'<bloddie-player src="./logo.json"\n  autoplay loop></bloddie-player>'}</code></pre>
+      </div>
       <a id="save" download hidden>Download the optimized file</a>
     </div>
   </main>

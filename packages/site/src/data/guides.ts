@@ -5,6 +5,7 @@ import readme from '../../../../README.md?raw'
 import optimize from '../../../../docs/optimize.md?raw'
 import machines from '../../../../docs/state-machines.md?raw'
 import expressions from '../../../../docs/expressions.md?raw'
+import support from '../../../../docs/support.md?raw'
 import fonts from '../../../../docs/fonts.md?raw'
 import astro from '../../../astro/README.md?raw'
 import bun from '../../../esbuild/bun/README.md?raw'
@@ -33,6 +34,7 @@ export const guides: Record<string, Guide[]> = {
     { name: 'optimize', path: 'docs/optimize.md', text: optimize, about: 'optimize Lottie and `.riv` files on a server or on the command line' },
   ],
   Optional: [
+    { name: 'support', path: 'docs/support.md', text: support, about: 'which features of Lottie and Rive files work, next to other players' },
     { name: 'state-machines', path: 'docs/state-machines.md', text: machines, about: 'how state machines of `.lottie` files run' },
     { name: 'expressions', path: 'docs/expressions.md', text: expressions, about: 'which After Effects expressions work' },
     { name: 'fonts', path: 'docs/fonts.md', text: fonts, about: 'which font the build uses' },

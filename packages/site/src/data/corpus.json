@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-29",
+  "lottie": {
+    "files": 8845,
+    "css": 2582,
+    "compiled": 6079,
+    "engine": 184,
+    "refused": 0,
+    "failed": 0
+  },
+  "website": {
+    "files": 4238,
+    "css": 1118,
+    "compiled": 3021,
+    "engine": 99,
+    "refused": 0,
+    "failed": 0
+  },
+  "rive": {
+    "files": 5015,
+    "css": 280,
+    "compiled": 3261,
+    "engine": 0,
+    "refused": 1474,
+    "failed": 0
+  }
+}

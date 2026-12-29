@@ -273,7 +273,8 @@ above it a second shape layer, blue, whose fill is set to Darken while the layer
 ## What websites get by default
 
 Counted on 2026-12-26 with all 4,255 website files of the corpus, from 2,355 sites: `vite build` for a page with nothing but `<bloddie-player src="..." autoplay loop>`, and what was
-in its output. The tables above say which files *can* be compiled. This one says what a build makes of them, CSS first, and is what the product page quotes. Holdout files were only counted.
+in its output. The tables above say which files *can* be compiled. This one says what a build makes of them, CSS first. Holdout files were only counted.
+The product page quotes a [newer count of the whole corpus](../corpus.md#what-a-build-makes-of-it).
 
 | Files | All | CSS | Compiled | Engine | Without the engine |
 |---|---|---|---|---|---|

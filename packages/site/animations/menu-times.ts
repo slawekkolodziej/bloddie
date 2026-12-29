@@ -1,2 +1,2 @@
-/** Until here the menu opens. From here to the end it drips, again and again. */
-export const MENU_OPEN = 56, MENU_END = 236
+/** The frames of the menu: open from the first of these on, and what comes after it repeats. */
+export const MENU_OPEN = 60, MENU_END = 420

@@ -25,7 +25,7 @@ const test = base.extend<{ said: string[] }, { url: string }>({
 })
 
 /** Everything that plays, in the order of the page. */
-const players = ['.mark', '.eyepiece bloddie-player', '#pulse', '.germ >> nth=18', '.press bloddie-player', '.type >> nth=0', '.bat', '#sea']
+const players = ['.mark', '.eyepiece bloddie-player', '.count bloddie-player', '.is-css bloddie-player', '.outcomes .is-compiled bloddie-player', '#pulse', '.germ >> nth=18', '.type >> nth=0', '#sea']
 const scrollTo = (it: Locator) => it.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
 
 async function moves(page: Page, it: Locator, within = 8000) {
@@ -143,11 +143,11 @@ test('nothing below is downloaded before it is near', async ({ page }) => {
 
 test('tabs work with the keyboard', async ({ page }) => {
   await page.goto('/')
-  await page.locator('#how-html-tab').focus()
+  await page.locator('#how-vite-tab').focus()
   await page.keyboard.press('ArrowRight')
-  await expect(page.locator('#how-vite-tab')).toBeFocused()
-  await expect(page.locator('#how-vite')).toBeVisible()
-  await expect(page.locator('#how-html')).toBeHidden()
+  await expect(page.locator('#how-rspack-tab')).toBeFocused()
+  await expect(page.locator('#how-rspack')).toBeVisible()
+  await expect(page.locator('#how-vite')).toBeHidden()
   await page.keyboard.press('End')
   await expect(page.locator('#how-js')).toContainText('new Player')
   await expect(page.locator('#how-js')).toContainText('optimize')
@@ -253,12 +253,12 @@ test('the same links are at the top of every page, and on phones in a menu', asy
     await expect(links.first()).toBeHidden()
     await expect(menu).toBeFocused()
   }
-  // Who is faster than the blood gets the links on plain red.
+  // Who is faster than the drop gets the links on a plain one.
   await page.route(/menu.*\.(bin|json)/, () => {})
   await page.reload()
   await menu.click()
-  await expect(page.locator('#links')).toHaveCSS('background-color', 'rgb(234, 42, 68)')
-  await page.mouse.click(200, 600)
+  expect(await page.locator('#links').evaluate((it) => getComputedStyle(it, '::before').backgroundColor)).toBe('rgb(234, 42, 68)')
+  await page.mouse.click(100, 600)
   await expect(links.first()).toBeHidden()
 })
 
@@ -276,6 +276,41 @@ for (const width of [320, 360, 402, 600, 768, 861, 1024, 1241, 1280, 1760, 1920,
     }
   })
 }
+
+test('a file that somebody brings to the front page plays on Try, and so do the samples', async ({ page }) => {
+  const loaded: string[] = []
+  page.on('request', (request) => loaded.push(new URL(request.url()).pathname))
+  await page.goto('/')
+  expect(loaded.filter((it) => /carry|samples/.test(it))).toEqual([])
+  await page.locator('#mine').setInputFiles(new URL('../src/anim/hop.json', import.meta.url).pathname)
+  await expect(page).toHaveURL('/try.html', { timeout: 15000 })
+  await expect(page.locator('#name')).toHaveText('hop.json')
+  await expect(page.locator('#became em')).toHaveText('pure css', { timeout: 20000 })
+  await expect(page.locator('#recipe')).toContainText('src="./hop.json"')
+  // It was only carried: whoever loads the page again begins with the logo.
+  await page.reload()
+  await expect(page.locator('#info')).toHaveText(/700/)
+  await page.goto('/')
+  await page.locator('#slide a[href$="#sea"]').click()
+  await expect(page.locator('#name')).toHaveText('sea.riv')
+  await expect(page.locator('#became em')).toHaveText('compiled', { timeout: 30000 })
+  await page.locator('.ready a[href="#platelet"]').click()
+  await expect(page.locator('#name')).toHaveText('platelet.json')
+  await expect(page.locator('#became em')).toHaveText('pure css', { timeout: 20000 })
+})
+
+test('the one that needs the full engine comes when somebody asks for it, and the page keeps the small player', async ({ page }) => {
+  const loaded: string[] = []
+  page.on('request', (request) => loaded.push(new URL(request.url()).pathname))
+  await page.goto('/')
+  await scrollTo(page.locator('#sing'))
+  await page.waitForTimeout(500)
+  expect(loaded.filter((it) => /resident|engine|lottie/.test(it))).toEqual([])
+  await page.locator('#sing').click()
+  await expect(page.locator('#resident img')).toHaveCount(0, { timeout: 15000 })
+  expect(await moves(page, page.locator('#resident'))).toBe(true)
+  expect(page.frames().length).toBe(2)
+})
 
 test.describe('the page for own files', () => {
   test('the switch waits for the optimized version and then turns itself on, and for the logo somebody has to ask', async ({ page }) => {
@@ -741,7 +776,7 @@ test('language models find every guide, and all links in them lead somewhere', a
   const index = await (await request.get('/llms.txt')).text()
   expect(index).toMatch(/^# Bloddie\n\n> Bloddie plays Lottie/)
   const guides = [...new Set([...index.matchAll(/\]\((\/docs\/[\w-]+\.md)/g)].map(([, path]) => path!))]
-  expect(guides).toHaveLength(11)
+  expect(guides).toHaveLength(12)
   const texts = [index, ...await Promise.all(guides.map(async (path) => {
     const answer = await request.get(path)
     expect(answer.status(), path).toBe(200)

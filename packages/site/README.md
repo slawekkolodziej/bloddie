@@ -1,6 +1,6 @@
 # The page for Bloddie
 
-This is one page about the player, made with the player. It is static, and built with Astro and [`bloddie/astro`](../astro).
+This is one page about Bloddie, made with Bloddie. It is static, and built with Astro and [`bloddie/astro`](../astro).
 
 Build the player and the plugins first: `pnpm build && pnpm build:plugins` in the root. Then, in this folder:
 
@@ -19,6 +19,8 @@ node scripts/relative.ts FOLDER   # builds it for any folder, with relative URLs
 
 - `animations/` has the scripts that draw. `lottie.ts` knows the Lottie format, and `riv.ts` the Rive format. Each other file draws one animation. `look.sh` shows frames as a picture.
 - `src/anim/` has the animations that these scripts wrote. The build turns them into CSS or compiled files.
+- `src/data/corpus.json` says what a build makes of all files of the corpus. `packages/browser/scripts/count.ts` writes it. After that, run `pnpm animations count`, because the tube has
+  these shares, too.
 - `src/data/numbers.ts` collects every number that the build doesn't measure itself. The numbers come from the documents in this repository, or from `measured.json`, which
   `scripts/measure.ts` writes. The build stops if a document doesn't have a number any more. A test fails if the size of the players has changed since the measurement. `scripts/weigh.ts`
   adds the numbers that the build knows.
@@ -29,7 +31,19 @@ node scripts/relative.ts FOLDER   # builds it for any folder, with relative URLs
   The sizes compare one animation on an empty page. They include the scripts and wasm the build chooses, compressed with gzip.
   The Rive preview also counts the translator and the modules it used.
   The table "Competitor" below that follows the other player that the visitor has chosen: its `load` in `src/scripts/players.ts`, and the file.
+- `src/pages/resident.astro` is the cell that sings, as the example for the full engine. The front page loads it into a frame when a visitor asks for it.
+- `src/data/samples.ts` lists the animations that visitors can try without a file of their own. Try opens them by address: `/try#sea`.
+- `src/scripts/carry.ts` takes a file that a visitor drops on the front page to Try. It is in the browser's own database for that moment, and nowhere else.
 - `src/pages/inside.astro` is what visitors see if they hold the drop in the name. The page loads it into a frame only then, because a page can only have one kind of player for Lottie files.
+
+## What the page says
+
+Bloddie is an optimizing compiler for Lottie and Rive animations. A visitor should remember this: designers make animations, developers import them, and Bloddie finds out how to ship them.
+
+- First say what a visitor of the reader's page gets. Then say how. Blood, WebAssembly and workers come last.
+- Say what doesn't work or where others are better, at the place where somebody would wonder.
+- Lottie and Rive are not on the same level yet. Never write as if they were.
+- The three results have one color each, in all animations and texts: bone for CSS, red for compiled, dark red for the full engine.
 
 ## How to write the texts
 

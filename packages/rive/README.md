@@ -83,7 +83,7 @@ For a model inside of another one, write both names: `card/price`.
 ## What plays
 
 - Shapes, strokes, gradients, dashes, trimmed paths and clipping.
-- Soft edges ("feather"). They look as in Rive's WebGL2 player. Rive's canvas players leave them out.
+- Soft edges ("feather"). They look as in Rive's WebGL2 player.
 - Images in the file, also on meshes that bend them. A plugin makes them smaller, as it does for Lottie files.
 - Bones, constraints, joysticks and draw order.
 - Layouts, also when an animation or a value changes them. They follow the size of the artboard, not that of the page.
@@ -103,11 +103,13 @@ For a model inside of another one, write both names: `card/price`.
 - Layouts that glide from one size to the next, grids, scrolling, and layouts from right to left.
 - Values that slowly follow another one.
 - Sounds.
-- Artboards other than the first one.
+- Artboards other than the first one, unless you choose another with [`optimize()`](../../docs/optimize.md#choose-what-plays-in-a-riv-file).
 
 ## What won't play
 
 - Files with scripts, 3D or games. They need Rive's own player.
 - Files that ask for Rive's watermark. Only Rive's own player shows it.
+
+[The feature table](../../docs/support.md#rive-files) compares this with Rive's own players.
 
 Rive is a trademark of Rive, Inc. Bloddie is not made by them.

@@ -4,6 +4,7 @@ import 'bloddie/element'
 import type { Report } from 'bloddie/optimize/browser'
 import type { Parts } from '../../scripts/player-sizes.ts'
 import { players as contenders, type Player } from './players.ts'
+import { samples } from '../data/samples.ts'
 import type { Machines, Value } from './machines.ts'
 import { change, chosen as rival, load, onRival, ready, rivals, suggest, tell as steer, type Show, type Side } from './stage.ts'
 
@@ -45,7 +46,7 @@ const asked = () => (acting === undefined ? {} : { 'state-machine': acting || 'f
 const { players, modules, preview: translator, previewModules, zip, rich } = JSON.parse(by('build').dataset.sizes!) as ReturnType<typeof import('../../scripts/player-sizes.ts').playerSizes>
 
 /** The file as a visitor would get it, with all that it takes to play it. */
-interface Version { parts?: Parts; note?: string; first?: { src: string; bytes: number }; save?: { url: string; name: string } }
+interface Version { parts?: Parts; note?: string; /** What the build has made of it. */ became?: string; first?: { src: string; bytes: number }; save?: { url: string; name: string } }
 type Name = 'original' | 'optimized'
 let versions: Record<Name, Version> = { original: {}, optimized: {} }
 
@@ -77,8 +78,11 @@ function line(name: string, kind: string, ...cells: (string | Node)[]) {
 }
 
 function panel() {
-  const { original: { parts: before, note = '' }, optimized: { parts: after, note: more = '', first, save: file } } = versions, others = rivals()
-  by('sizes').hidden = !before
+  const { original: { parts: before, note = '' }, optimized: { parts: after, note: more = '', became, first, save: file } } = versions, others = rivals()
+  by('became').querySelector('em')!.textContent = became ?? 'not known yet'
+  by('became').classList.toggle('known', !!became)
+  // Below what is still to come it would only be pushed down.
+  by('sizes').hidden = by('use').hidden = !before
   by('parts').replaceChildren(...(before ? rows(before, after) : []).map(([name, was, is, kind]) => {
     const text = was ? kb(was) : '–', next = after && (is ? kb(is) : '–')
     return line(name, kind, next && next !== text && was ? Object.assign(document.createElement('del'), { textContent: text }) : text, next ?? '')
@@ -264,6 +268,7 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   show.free ||= !!preview?.build.startsWith('acts')
   counted = acts
   if (!again) tell('optimized', {
+    became: html ? 'pure css' : player === 'engine' ? 'full engine' : 'compiled',
     parts: [['your file', after], ...now],
     note: [html ? 'The optimized version is HTML and CSS. The browser plays it without a player.' : '', explain(result.problem)].filter(Boolean).join(' '),
     first, save: moved ? undefined : { url, name: file.name.replace(/\.[^.]+$/, '') + ext },
@@ -400,6 +405,7 @@ async function admit(file: File, pick?: Pick) {
   }
   acts = machine
   by('name').textContent = file.name
+  if (!moved) recipe(file.name)
   // The file stays here: the other players get an address that only this browser knows.
   const addressOf = (blob: Blob, type = 'application/json') => {
     const url = URL.createObjectURL(new Blob([blob], { type }))
@@ -432,6 +438,13 @@ async function admit(file: File, pick?: Pick) {
   if (begun) void prepare(file, bytes, signal, known.get(machine))
 }
 
+/** What one writes to have the same on a page. */
+function recipe(name: string) {
+  const plain = /^[\w.@-]+$/.test(name) ? name : `animation${name.slice(name.lastIndexOf('.')).toLowerCase()}`
+  const machine = acting === undefined || acting === machines?.starts ? '' : ` state-machine="${acting || 'false'}"`
+  by('recipe').textContent = `<bloddie-player src="./${plain}"${machine}\n  autoplay loop></bloddie-player>`
+}
+
 function about({ detail }: CustomEvent<AnimationInfo>) {
   const { width, height, duration, frameRate, firstFrame, lastFrame, warnings } = detail
   by('info').textContent = `${width} × ${height}, ${duration.toFixed(1)} s, ${Math.round(frameRate)} fps`
@@ -451,6 +464,21 @@ show = { original: () => seated(patient), prepare: practise, films: () => [{ nam
 load(show)
 
 by<HTMLInputElement>('file').onchange = ({ target }) => { const file = (target as HTMLInputElement).files?.[0]; if (file) admit(file) }
+// Whoever comes from the front page has a file, or has chosen one of ours.
+async function arrive() {
+  const wanted = location.hash.slice(1), one = samples[wanted as keyof typeof samples] as { file: string } | undefined
+  if (wanted === 'mine') {
+    const file = await (await import('./carry.ts')).take().catch(() => undefined)
+    // Loading the page again would find nothing.
+    history.replaceState(null, '', location.pathname)
+    if (file) await admit(file)
+  } else if (one) {
+    const answer = await fetch(new URL(`samples/${one.file}`, location.href))
+    if (answer.ok) await admit(new File([await answer.blob()], one.file))
+  }
+}
+addEventListener('hashchange', arrive)
+void arrive()
 addEventListener('dragover', (event) => { event.preventDefault(); bed.classList.add('over') })
 addEventListener('dragleave', (event) => { if (!event.relatedTarget) bed.classList.remove('over') })
 addEventListener('drop', (event) => {

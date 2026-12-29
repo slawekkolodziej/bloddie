@@ -31,6 +31,33 @@ for (const tabs of document.querySelectorAll<HTMLElement>('[data-tabs]')) {
   })
 }
 
+// A file for Try, picked or dropped anywhere on the page. It is only carried there.
+const lost = by('lost')
+async function bring(file: File | undefined) {
+  if (!file) return
+  try {
+    await (await import('./carry.ts')).give(file)
+    location.href = `${by<HTMLElement>('slide').dataset.to}#mine`
+  } catch {
+    lost.textContent = 'Your browser can not carry the file over. Open the lab and pick it there.'
+  }
+}
+const mine = by<HTMLInputElement>('mine')
+mine.onchange = () => { void bring(mine.files?.[0]); mine.value = '' }
+const over = (is: boolean) => document.documentElement.classList.toggle('over', is)
+const files = (event: DragEvent) => event.dataTransfer?.types.includes('Files')
+addEventListener('dragover', (event) => { if (files(event)) { event.preventDefault(); over(true) } })
+addEventListener('dragleave', (event) => { if (!event.relatedTarget) over(false) })
+addEventListener('drop', (event) => { if (files(event)) { event.preventDefault(); over(false); void bring(event.dataTransfer!.files[0]) } })
+
+// The one that needs the full engine has a page of its own.
+by('sing').onclick = () => {
+  const place = by('resident'), frame = Object.assign(document.createElement('iframe'), { src: place.dataset.src, title: 'A cell that sings' })
+  by('sing').textContent = 'loading'
+  frame.onload = () => { by('sing').parentElement!.textContent = 'Now tap it.' }
+  place.append(frame)
+}
+
 /** Only while it is on the screen, or little happens for nobody. */
 const seen = (element: HTMLElement, is: (visible: boolean) => void) => new IntersectionObserver(([entry]) => is(entry!.isIntersecting)).observe(element)
 
