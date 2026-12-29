@@ -273,7 +273,9 @@ One Blood build is cut into a core, `engine.wasm`, and modules that only some fi
 modules the file needs ([abi.md](abi.md#modules)). The worker downloads them in parallel and shows the first frame when they have arrived.
 
 - **[`scripts/modules.txt`](../scripts/modules.txt) has the rules.** For each module it lists the functions through which the module is
-  entered. `blood/split` walks the call graph and moves everything that only these functions reach. Shared code stays in the core. The
+  entered. `blood/split` walks the call graph and moves everything that only these functions reach.
+  If a reader and its extensions share a helper, the build tries closing all entry points to that reader.
+  If no other export or table entry reaches the helper, it goes with the reader. Both readers can call the same core functions. The
   build fails if an entry doesn't exist any more, or if a function that must be fast for every file ends up outside the core.
 - **To add a module,** add a line there and run `scripts/modules.sh`. It generates the bits and URLs for Blood and the worker. Then return
   the module's bit in `eval.needs`, and check this bit before every call into the module. A module under about 2 KB is not worth a request.
