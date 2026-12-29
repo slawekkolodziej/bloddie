@@ -79,15 +79,16 @@ export function compiledImport(id: string) {
   const [path, query] = id.split('?') as [string, string?]
   const all = new URLSearchParams(QUERY.test(id) && !isRivFile(path) ? query : '')
   const [render, theme] = [all.get('render'), all.get('theme')]
-  return render === 'raster' || render === 'canvas' ? { path, backend: render as Backend, colors: { ...(theme && { theme }), ...(all.has('slots') && { slots: true }) } as Colors } : undefined
+  return render === 'raster' || render === 'canvas' ? { path, backend: render as Backend, colors: { ...(theme && { theme }), ...(all.has('slots') && { slots: true }), ...(wantsSound(Object.fromEntries(all)) && { sound: true }) } as Colors } : undefined
 }
 
-/** An import that says nothing about what is to play it. Sound takes the engine. */
+/** An import that says nothing about what is to play it. */
 export function autoImport(id: string) {
   const [path, query] = id.split('?') as [string, string?]
   const all = new URLSearchParams(query)
   const theme = all.get('theme')
-  return QUERY.test(id) && !isRivFile(path) && !all.has('render') && !wantsSound({ sound: all.get('sound') ?? undefined }) ? { path, colors: (theme ? { theme } : {}) as Colors, attributes: Object.fromEntries(all) as Attributes } : undefined
+  const attributes = Object.fromEntries(all) as Attributes
+  return QUERY.test(id) && !isRivFile(path) && !all.has('render') ? { path, colors: { ...(theme && { theme }), ...(wantsSound(attributes) && { sound: true }) } as Colors, attributes } : undefined
 }
 
 /** Whether an import is for the engine, and brings it: all that ask for nothing else, unless the build chooses for those that say nothing. */

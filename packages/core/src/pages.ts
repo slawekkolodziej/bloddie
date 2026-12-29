@@ -84,10 +84,16 @@ const live = ({ still, fonts }: Prepared) => (fonts.length ? undefined : still)
 const SMALLER = 9_000
 const programFor = (it: Prepared, { program, acts }: Riv) => `compiled for the .riv player${acts ? ' with its state machine' : ''}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(program!.data.length)}`)}`
 
-const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled, open = !!film!.facts.slots) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(film!.data.length)}`)}${textIn(fonts)}${open ? ', colors in slots can change' : it.slots ? FIXED : ''}${it.sounds ? SILENT : ''}`
+const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled, open = !!film!.facts.slots) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(film!.data.length)}`)}${textIn(fonts)}${open ? ', colors in slots can change' : it.slots ? FIXED : ''}${film?.score ? `, sound ${kb(film.score.length)} separately` : it.sounds ? SILENT : ''}`
+
+/** A fragment stays out of the picture request. Only the worker that plays sound asks for this file. */
+export function filmUrl(name: string, { data, score }: NonNullable<Compiled['film']>, put?: Put) {
+  const url = (suffix: string, bytes: Uint8Array) => put?.(name + suffix, bytes) ?? `data:application/octet-stream;base64,${Buffer.from(bytes).toString('base64')}`
+  return url('.bin', data) + (score ? `#sound=${url('.score', score)}` : '')
+}
 
 /** Between the two times that a page is looked at, tags say what plays them, and whether that is to be heard. */
-const COMPILED = /\sdata-compiled="(\w+)\/([\w-]+)(\/open)?"/
+const COMPILED = /\sdata-compiled="(\w+)\/([\w-]+)(\/open)?(\/sound)?"/
 const HEARD = 'data-heard'
 /** The same for .riv files that their own player plays: the build of it, or `none` where nothing can. `near`: loaded when one of them comes near. */
 const RIV = /\sdata-riv="([\w-]+)(\/near)?"/
@@ -145,7 +151,8 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     for (const here of all) {
       let left = choices.page
       for (const tag of here) {
-        if (tag.no !== undefined) why.set(tag, attributesNeed(tag.attributes) ?? choices.objection(tag.attributes, tag.it, left, true) ?? (tag.attributes.segment ? 'a script controls it, and it has a segment' : undefined) ?? cssNeeds(colorsOf({ scripts }, tag.attributes).about, tag.it.elements!, tag.attributes.theme))
+        if (tag.it.sounds && colorsOf({ scripts }, tag.attributes).about.some(({ code }) => /\bsound\b/.test(code))) why.set(tag, SOUND)
+        else if (tag.no !== undefined) why.set(tag, attributesNeed(tag.attributes) ?? choices.objection(tag.attributes, tag.it, left, true) ?? (tag.attributes.segment ? 'a script controls it, and it has a segment' : undefined) ?? cssNeeds(colorsOf({ scripts }, tag.attributes).about, tag.it.elements!, tag.attributes.theme))
         if (why.get(tag) === undefined) left -= tag.it.elements!.size
       }
     }
@@ -166,9 +173,9 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     const needs = async () => (strangers ? 'the page has an animation whose file is not known' : scriptNeeds(await said(), rest.map(({ attributes }) => attributes)))
     const compiled = async (path: string, attributes: Attributes, sounds: boolean): Promise<Compiled> => {
       const it = colorsOf(await said(), attributes)
-      if (sounds && (await heard(attributes))) return { problem: SOUND }
-      colors.push(it.colors)
-      const { film, ...made } = await choices.compile(path, it.colors)
+      const options = { ...it.colors, ...(sounds && (await heard(attributes)) && { sound: true }) }
+      colors.push(options)
+      const { film, ...made } = await choices.compile(path, options)
       const problem = !film ? made.problem : isActed(attributes, !!film.facts.acts) ? ACTS : stiffness(film, it.about)
       return problem ? { ...made, problem } : { ...made, film: film!, problem: undefined }
     }
@@ -274,7 +281,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
       if (no === undefined) choices.tell(path, it, no, tag.steers ? () => choices.moved(it, controlled()) : undefined)
       const at = rest.indexOf(tag as (typeof rest)[number])
       const riv = rivs.find((it) => it.match === tag.match)?.riv
-      const mark = no === undefined ? ` data-css${tag.steers ? `="${factsOf(it.elements!)}"` : ''}` : riv ? ` data-riv="${!riv.program ? 'none' : !page.put ? RIV_FULL : shares ? 'app' : own!.build}${riv.program && near ? '/near' : ''}"` : player ? ` data-compiled="${player}${colors[at]?.slots ? '/open' : ''}"` : loud[at] ? ` ${HEARD}` : ''
+      const mark = no === undefined ? ` data-css${tag.steers ? `="${factsOf(it.elements!)}"` : ''}` : riv ? ` data-riv="${!riv.program ? 'none' : !page.put ? RIV_FULL : shares ? 'app' : own!.build}${riv.program && near ? '/near' : ''}"` : player ? ` data-compiled="${player}${colors[at]?.slots ? '/open' : ''}${colors.some((it) => it.sound) ? '/sound' : ''}"${colors[at]?.sound ? ` ${HEARD}` : ''}` : loud[at] ? ` ${HEARD}` : ''
       html = html.slice(0, match.index) + match[0].replace(/\s*>$/, `${mark}>`) + html.slice(match.index + match[0].length)
     }
     return html
@@ -345,17 +352,16 @@ export async function fill(html: string, page: Page, choices: Choices) {
       tag = written(match[0].replace(RIV, near ? ' data-css' : ''), animation, attributes)
       if (near) tag = tag.replace(' src=', ' data-rivb=')
     } else {
-      const [, kind, build, open] = COMPILED.exec(match[0]) ?? []
+      const [, kind, build, open, sound] = COMPILED.exec(match[0]) ?? []
       // By now it is known.
       const backend = kind === 'auto' && choices.auto.why() ? undefined : kind
       const app = backend === 'app' || backend === 'auto' ? choices.app()! : undefined
-      const files = backend && runtime(app?.build ?? build!)
+      const files = backend && runtime(app?.build ?? build!, !!sound || !!app?.sound)
       const animation: BuiltAnimation = { src: attributes.src!, width: it.width, height: it.height }
       if (files) {
-        const film = (await choices.compile(path, { slots: !!open, ...(attributes.theme && { theme: attributes.theme }) })).film!
-        const { data } = film
+        const film = (await choices.compile(path, { slots: !!open, sound: HEARD in attributes, ...(attributes.theme && { theme: attributes.theme }) })).film!
         if (app && !plays(app.build, film)) throw new Error(`The player of this page can't play ${choices.name(path)}. The build chose it for the animations that scripts import. Also import this file in a script, with "?bloddie&render=${app.backend}${film.facts.slots ? '&slots' : ''}".`)
-        animation.src = page.put?.(it.name + '.bin', data) ?? `data:application/octet-stream;base64,${Buffer.from(data).toString('base64')}`
+        animation.src = filmUrl(it.name, film, page.put)
         // It finds the other two by its own tag; see packages/tiny/src/page.ts.
         if (backend !== 'auto' && !(app && page.app)) own.compiled = [app?.build ?? build!, ours(files.wasm)]
         start = backend === 'auto' ? '' : app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
@@ -456,7 +462,8 @@ export async function imported(path: string, query: string, choices: Choices, pu
       choices.share(path, backend, colors, true)
       how = () => compiledFor(backend!, it, made, !!film.facts.slots && choices.isOpen())
       fonts = made.fonts
-      all.src = put?.(it.name + '.bin', film.data) ?? `data:application/octet-stream;base64,${Buffer.from(film.data).toString('base64')}`
+      all.src = filmUrl(it.name, film, put)
+      if (film.score) all.sound = true
     }
   }
   const riv = rivImport(`${path}?${query}`)

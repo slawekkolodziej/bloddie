@@ -30,7 +30,7 @@ export interface Prepared {
   still: { frame: number; svg: string; size: number } | undefined
   /** Whether it has slots, which only the engine can change. */
   slots: boolean
-  /** Whether anything in it sounds, which only the engine can play. */
+  /** Whether anything in it sounds. */
   sounds: boolean
   /** The fonts of the project or of this system that it is drawn with. The engine does not have them. */
   fonts: FontUse[]

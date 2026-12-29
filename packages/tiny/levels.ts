@@ -4,6 +4,7 @@
  */
 import { SHAPES } from '../rive/parts.ts'
 import { BUILDS, type Part } from './parts.ts'
+import { BASE } from './format.ts'
 
 /** State machines and the extra operations of programs are parts here: `dlist.ACTS` and `dlist.EXTRA`. */
 type Late = Part | 'EXTRA' | 'ACTS'
@@ -12,7 +13,7 @@ const rich: Late[] = ['PIXELS', 'LINES', 'RAMPS', 'LAYERS', 'BACKDROP']
 const all: Late[] = [...rich, 'IMAGES', 'MESH', 'EXTRA', 'ACTS']
 
 /** The player for compiled Lottie files with solid shapes. Every other one is made of it. */
-export const BASE = 'base'
+export { BASE }
 
 /**
  * From small to large: first those for compiled Lottie files, then those for programs of .riv files. Each has all that those before it of its kind have,

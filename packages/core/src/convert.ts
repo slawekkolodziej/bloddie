@@ -143,7 +143,7 @@ export interface Converted {
   fonts: FontUse[] | undefined
   /** Whether it has slots. Without the engine they keep their values. */
   slots: boolean
-  /** Whether anything in it sounds, which only the engine can play. */
+  /** Whether anything in it sounds. */
   sounds: boolean
   lettered: Lettered | undefined
   /** For a .riv file: whether a state machine controls it, and what packages/rive plays of it, if that was asked for, or why it cannot. */

@@ -30,7 +30,10 @@ export type Plan = { backend: Backend; build: string; compiled: Compiled[]; note
 
 const dist = slashes(fileURLToPath(new URL('../dist/', import.meta.url)))
 /** What controls CSS, the page's side of the player and its element, also with a place for what auto.ts decides, a worker for each backend, and the wasm of each build. */
-export const runtime = (build: string) => ({ css: `${dist}compiled/css.js`, page: `${dist}compiled/page.js`, films: `${dist}compiled/films.js`, worker: `${dist}compiled/${workerOf(build)}.js`, wasm: `${dist}compiled/${build.replace(/^clock.*/, 'clock')}.wasm` })
+export const runtime = (build: string, sound = false) => {
+  const suffix = sound ? '-sound' : ''
+  return { css: `${dist}compiled/css.js`, page: `${dist}compiled/page${suffix}.js`, films: `${dist}compiled/films${suffix}.js`, worker: `${dist}compiled/${workerOf(build)}${suffix}.js`, wasm: `${dist}compiled/${build.replace(/^clock.*/, 'clock')}.wasm` }
+}
 
 /** The same for programs of .riv files: `acts-` or `reel-`, for files with state machines or without, and what draws them. */
 export const rivRuntime = (build: string) => ({ page: `${dist}riv/page.js`, gate: `${dist}riv/gate.js`, worker: dist + workerFor(build), wasm: `${dist}riv/${build}.wasm` })

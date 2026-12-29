@@ -7,7 +7,7 @@ import { QUERY } from './attributes.ts'
 import type { Choices } from './choice.ts'
 import type { BuiltAnimation } from './markup.ts'
 import { FULL, lend, lends, RIV_FULL, rivRuntime, runtime } from './compiled.ts'
-import { imported, styledFor } from './pages.ts'
+import { filmUrl, imported, styledFor } from './pages.ts'
 import { autoImport, bringsEngine, codeOf, compiledImport, conflict, follow, slashes, type Auto } from './scripts.ts'
 import type { Backend } from './elements.ts'
 
@@ -53,7 +53,7 @@ const LATE_RIV = { workerUrl: 'bloddie:late:rivworker', wasmUrl: 'bloddie:late:r
 
 /** The file that starts the player, if the bundler has made one of it alone. */
 export const appIn = (bundle: Rolldown.OutputBundle, app = APP) =>
-  Object.values(bundle).find((it) => it.type === 'chunk' && it.moduleIds.includes(`\0${app}`) && it.moduleIds.every((id) => id[0] === '\0' || (app === APP ? /\/compiled\/(page|films)\.js$/ : /\/riv\/page\.js$/).test(id)))?.fileName
+  Object.values(bundle).find((it) => it.type === 'chunk' && it.moduleIds.includes(`\0${app}`) && it.moduleIds.every((id) => id[0] === '\0' || (app === APP ? /\/compiled\/(page|films)(-sound)?\.js$/ : /\/riv\/page\.js$/).test(id)))?.fileName
 
 /** Reads a module as soon as it is there. Else its imports are missing if it is just being loaded, and with Rollup always. */
 export async function read(context: Pick<Rolldown.PluginContext, 'load'>, id: string) {
@@ -169,9 +169,10 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const riv = id === `\0${RIV_APP}`
       if (riv || id.startsWith(`\0${APP}`)) {
         const backend = (id.split('?')[1] ?? 'raster') as Backend
-        const files: { page: string; worker: string; wasm: string } = riv ? rivRuntime(RIV_FULL) : runtime(FULL[backend])
         const films = !riv && build && (plain ? choices.auto.free : await decide(this))
-        if (films) files.page = runtime('').films
+        const sound = !build || choices.auto.films().some(({ film }) => film.score) || [...choices.shared.values()].some(({ colors }) => colors.sound)
+        const files: { page: string; worker: string; wasm: string } = riv ? rivRuntime(RIV_FULL) : runtime(FULL[backend], sound)
+        if (films) files.page = runtime('', sound).films
         const urls = build ? `start(${JSON.stringify(riv ? LATE_RIV : LATE)}${films ? `, ${JSON.stringify(LATE_FILMS)}` : ''})` : `import workerUrl from ${JSON.stringify(files.worker + '?url')}\nimport wasmUrl from ${JSON.stringify(files.wasm + '?url')}\nstart({ workerUrl, wasmUrl })`
         return `import { start } from ${JSON.stringify(files.page)}\n${urls}`
       }
@@ -233,11 +234,11 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
         late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_RIV.workerUrl]: put(basename(worker), readFileSync(worker)), [LATE_RIV.wasmUrl]: put(basename(wasm), readFileSync(wasm)) })
       }
       if (!choices.shared.size) return
-      const { backend, build } = await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))
+      const { backend, build, sound } = await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))
       if (!ids.includes(`\0${APP}`)) return
-      const { worker, wasm } = runtime(build)
+      const { worker, wasm } = runtime(build, sound || choices.auto.films().some(({ film }) => film.score))
       // The first of the two is there already, under the name that its import has.
-      const films = await Promise.all([...choices.auto.films(), ...more].map(async ({ path, film }) => [put(basename(path), (await choices.live(path, false)).data), put(`${basename(path, extname(path))}.bin`, film.data)]))
+      const films = await Promise.all([...choices.auto.films(), ...more].map(async ({ path, film, loud }) => [put(basename(path), (await choices.live(path, loud)).data), filmUrl(basename(path, extname(path)), film, put)]))
       late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE.workerUrl]: put(`${backend}.js`, readFileSync(worker)), [LATE.wasmUrl]: put(`${build}.wasm`, readFileSync(wasm)), [LATE_FILMS]: films.flat().join('|') })
       if (!lends(build, rivBuild)) return
       // With both kinds of files in the build, a page that has both makes each player of the base and a patch.

@@ -198,7 +198,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
     const { source } = await slimmed(file)
     return during(`compiling ${name(file)}`, compile(source, host().cache, { load: load(file), paint: images().paint }, fonts(), colors))
   })
-  const compiled = (file: string, { slots, theme, machine }: Colors = {}) => every(file, { ...(slots && { slots }), ...(theme && { theme }), ...(machine !== undefined && { machine }) })
+  const compiled = (file: string, { slots, theme, machine, sound }: Colors = {}) => every(file, { ...(slots && { slots }), ...(theme && { theme }), ...(machine !== undefined && { machine }), ...(sound && { sound }) })
 
   /**
    * An import, with places for its colors. Its file does not wait for what scripts do, which is known much later or, in
@@ -214,7 +214,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
   const share = (path: string, backend: Backend, colors: Colors = {}, free = false) => void shared.set(JSON.stringify([backend, path, colors, free]), { path, backend, colors, free })
   /** Code that is not among the modules of the browser: scripts in pages, and what makes pages on a server. */
   const loose = new Set<string>()
-  let app: { backend: Backend; build: string } | undefined
+  let app: { backend: Backend; build: string; sound: boolean } | undefined
   /** Decides which player that is, once all are known, with the code of the app. `full`: one that can play whatever comes next. */
   async function settle(code: string, full = false) {
     code = [code, ...loose].join('\n')
@@ -231,7 +231,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
     const plain = ({ film, free, colors }: (typeof both)[number]) => (free && !opens(code, colors) ? { ...film, facts: { ...film.facts, slots: 0 } } : film)
     const { backend, build, notes } = together(both.map(plain), both.map(({ backend }) => backend))
     notes.forEach((note, i) => note && warn(both[i]!.path, `can't use "canvas" and uses "raster" instead: ${note}`))
-    return (app = { backend, build: full ? FULL[backend] : build })
+    return (app = { backend, build: full ? FULL[backend] : build, sound: both.some(({ film }) => !!film.score) })
   }
 
   /** For a page with a player of its own: forgets what the others share, until somebody calls the answer. */

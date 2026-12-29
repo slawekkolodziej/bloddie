@@ -1,5 +1,6 @@
 /** Keep the engine's score. Replace the JSON string locations with byte ranges in a separate file. */
 import { createHash } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
 import { audio, isBeside } from './beside.ts'
 import type { ConvertOptions, start } from './convert.ts'
 
@@ -9,7 +10,8 @@ const MAX_SCORE = 4 * (3 + 64 * 4 + 4096 * 8)
 export async function soundtrack({ x, put }: ReturnType<typeof start>, source: Uint8Array, load: ConvertOptions['load']) {
   const original = put(source)
   const ask = (data: Uint8Array, name = '', room = MAX_SCORE) => {
-    const input = data === source ? original : put(data), title = put(new TextEncoder().encode(name))
+    const input = data === source ? original : put(data)
+    const title = put(new TextEncoder().encode(name))
     const read = (size: number) => {
       const [ptr] = put(new Uint8Array(size))
       const length = x.bc_sound(...input, ...title, ptr, size >>> 2)
@@ -33,12 +35,14 @@ export async function soundtrack({ x, put }: ReturnType<typeof start>, source: U
     const value = new TextDecoder().decode(json.subarray(words[i]!, words[i]! + words[i + 1]!))
     return value.includes('\\') ? JSON.parse(`"${value}"`) as string : value
   }
-  const files = [score]
+  const files: Uint8Array[] = [score]
   let length = score.length
   const known = new Map<string, number>()
+  let total = 0
   for (let file = 0; file < words[0]!; file++) {
     const i = 3 + file * 4
-    const path = text(i), name = text(i + 2)
+    const path = text(i)
+    const name = text(i + 2)
     words.fill(0, i, i + 4)
     if (!used.has(file)) continue
     let data: Uint8Array
@@ -56,11 +60,12 @@ export async function soundtrack({ x, put }: ReturnType<typeof start>, source: U
       words[i + 2] = 1
       data = new TextEncoder().encode(path + name)
     }
+    total += data.length
+    if (total > LIMIT) throw new Error('the sound files together exceed 16 MB')
     const key = createHash('sha256').update(data).digest('hex')
     if (!known.has(key)) {
       known.set(key, length)
       length += data.length
-      if (length > LIMIT + MAX_SCORE) throw new Error('the sound files together exceed 16 MB')
       files.push(data)
     }
     words[i] = known.get(key)!
@@ -72,5 +77,7 @@ export async function soundtrack({ x, put }: ReturnType<typeof start>, source: U
     out.set(file, at)
     at += file.length
   }
-  return out
+  // The repeated notes of a long score often compress much more than its MP3s.
+  const packed = gzipSync(out, { level: 9 })
+  return packed.length < out.length ? packed : out
 }

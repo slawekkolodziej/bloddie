@@ -217,7 +217,8 @@ button.onclick = () => player.set({ sound: true })
 - In an `<iframe>`, the visitor has to click inside the frame. If both pages have the same origin, you can pass a click on: `frame.contentWindow.dispatchEvent(new Event('pointerup'))`. For other origins, `allow="autoplay"` helps in some browsers.
 - Wireless headphones play sound late. Bloddie corrects this, except for a sound that starts with a click.
 
-With a plugin, see [Sound with a plugin](../vite#sound).
+With a plugin, use `?bloddie&sound` for an import. A compiled player loads sound separately when you turn it on.
+See [Sound with a plugin](../vite#sound).
 
 ## Use a state machine
 

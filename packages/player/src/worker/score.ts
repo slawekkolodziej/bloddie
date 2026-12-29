@@ -91,6 +91,42 @@ const skipped = (error: Error) => console.warn(`bloddie: Sound was skipped: ${er
 
 async function read(it: Followed, engine: Engine) {
   const { animation, port } = it
+  if (!ENGINE) {
+    const url = animation.url?.split('#sound=')[1]
+    if (!url) return
+    const response = url.startsWith('data:') ? dataUri(url) : await get(url)
+    const raw = await bounded('stream' in response ? response.stream() : response.body!)
+    // A raw score starts with the file count (0 to 64), gzip with 31, 139.
+    const bytes = new Uint8Array(raw)
+    const buffer = bytes[0] === 31 && bytes[1] === 139 ? await bounded(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))) : raw
+    if (it.animation !== animation) return
+    const [files, count] = new Uint32Array(buffer, 0, 2) as unknown as [number, number]
+    if (files > 64 || count > 4096) throw new Error('invalid score')
+    let remaining = MAX_BYTES
+    const places = notes(port, buffer)
+    for (let i = 0; i < files; i++) {
+      const start = places[4 * i]!
+      const size = places[4 * i + 1]!
+      if (!size) continue
+      remaining -= size
+      if (remaining < 0 || start + size > buffer.byteLength) throw new Error('invalid sound')
+      if (places[4 * i + 2]) {
+        const path = new TextDecoder().decode(new Uint8Array(buffer, start, size))
+        if (!/^(\/|https?:\/\/)/i.test(path)) throw new Error('invalid sound URL')
+        get(new URL(path, location.origin).href).then((r) => bounded(r.body!)).then((data) => send(i, data)).catch(skipped)
+      } else send(i, buffer.slice(start, start + size))
+    }
+    return
+  }
+  function send(file: number, data: ArrayBuffer) {
+    if (data.byteLength > MAX_BYTES) throw new Error('it is too large')
+    if (it.animation === animation) say(port, { file, data }, [data])
+  }
+  return readOriginal(it, engine, send)
+}
+
+async function readOriginal(it: Followed, engine: Engine, send: (file: number, data: ArrayBuffer) => void) {
+  const { animation, port } = it
   const file = await animation.bytes()
   // Of an archive and of gzip.
   const packed = file[0] === 80 || file[0] === 31
@@ -101,25 +137,40 @@ async function read(it: Followed, engine: Engine) {
   if (animation.engine !== engine) return void (it.read = false)
   const json = packed ? ask(engine, file, '') : file
   const { buffer } = ask(engine, json, '', SCORE_BYTES)
-  const [files = 0, count = 0] = new Uint32Array(buffer)
-  const places = new Uint32Array(buffer, 12, files * 4)
-  const rate = new Float32Array(buffer)[2]!
-  const notes = Array.from({ length: count }, (_, i): Note => {
-    const at = 12 + files * 16 + i * 32
-    const [file, joined] = new Uint32Array(buffer, at, 2) as unknown as [number, number]
-    return [file, !!joined, ...(new Float32Array(buffer, at + 8, 6) as unknown as [number, number, number, number, number, number])]
-  })
-  say(port, { rate, notes })
+  const places = notes(port, buffer)
   const text = (at: number) => {
     const text = new TextDecoder().decode(json.subarray(places[at]!, places[at]! + places[at + 1]!))
     return text.includes('\\') ? JSON.parse(`"${text}"`) : text
   }
-  for (let i = 0; i < files; i++) {
-    fetched(engine, file, animation.url, text(i * 4), text(i * 4 + 2)).then((data) => {
-      if (data.byteLength > MAX_BYTES) throw new Error('it is too large')
-      if (it.animation === animation) say(port, { file: i, data }, [data])
-    }).catch(skipped)
+  for (let i = 0; i < places.length / 4; i++) {
+    fetched(engine, file, animation.url, text(i * 4), text(i * 4 + 2)).then((data) => send(i, data)).catch(skipped)
   }
+}
+
+async function bounded(stream: ReadableStream<Uint8Array>) {
+  let room = MAX_BYTES + SCORE_BYTES
+  return new Response(stream.pipeThrough(new TransformStream({
+    transform(chunk, to) {
+      room -= chunk.length
+      if (room < 0) throw new Error('sound is too large')
+      to.enqueue(chunk)
+    },
+  }))).arrayBuffer()
+}
+
+function notes(port: MessagePort, buffer: ArrayBuffer) {
+  const [files = 0, count = 0] = new Uint32Array(buffer, 0, 2)
+  const places = new Uint32Array(buffer, 12, files * 4)
+  const rate = new Float32Array(buffer, 8, 1)[0]!
+  const notes = Array.from({ length: count }, (_, i): Note => {
+    const at = 12 + files * 16 + i * 32
+    const [file, joined] = new Uint32Array(buffer, at, 2) as unknown as [number, number]
+    const values = new Float32Array(buffer, at + 8, 6)
+    if (!ENGINE && (file >= files || (joined && !i) || !values.every(Number.isFinite) || !(rate > 0) || !Number.isFinite(rate))) throw new Error('invalid note')
+    return [file, !!joined, ...(values as unknown as [number, number, number, number, number, number])]
+  })
+  say(port, { rate, notes })
+  return places
 }
 
 /** The file of a sound, in the JSON, in the archive or next to them. */

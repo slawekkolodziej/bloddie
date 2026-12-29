@@ -10,14 +10,15 @@ export { acquire, expect, once, release } from '../../player/src/worker/load.ts'
 export const give = (url: string, what: Given | undefined) => keep(url, (url && what ? new Response(what as BodyInit).arrayBuffer() : what) as Given)
 
 export const parts = []
-/** Nobody calls the last three: text in a compiled file is shapes, load-images.ts has its own for images, and it has no sound. */
+/** Text in a compiled file is shapes. load-images.ts has its own for images. */
 export const foresee = () => {}
 export const loadFonts = foresee
 export const loadImages: () => unknown = foresee
 let told = false
 /** Says it once, as pages can call for one with each move of the pointer. */
 export const loadMachine = () => (told ? new Promise<never>(() => {}) : ((told = true), Promise.reject(instead('This player has no state machines'))))
-export const loadScore = foresee
+// Rive shares this loader. Its programs have no Lottie score.
+export const loadScore = !ENGINE && COMPILED_SOUND ? () => import('../../player/src/worker/score.ts') : foresee
 
 export async function instantiate(wasmUrl: string): Promise<Exports> {
   const module = await once(compiled, wasmUrl, async () => ((await take('')) as Given as WebAssembly.Module | undefined) ?? compile(wasmUrl))

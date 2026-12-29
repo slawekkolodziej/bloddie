@@ -8,6 +8,16 @@ from back to front, and when each of them changes. So its player only has to dra
 The format is for Bloddie's own players. It can change with any version, and a build always makes the file and its player together. If you keep files from `optimize()`, make them again when you
 [update Bloddie](optimize.md).
 
+## Play sound
+
+Add `sound` to the tag or `&sound` to the import. The picture stays the same. The build adds `#sound=` and a URL to its address.
+The browser leaves the fragment out of the picture request. The worker asks for the `.score` file when you turn sound on.
+
+The file starts with the [engine score](abi.md#sounds). Each four-word file entry holds a byte offset from the start of the uncompressed file,
+a byte count, a flag and a reserved zero. The bytes after the notes are the original audio (flag 0) or a UTF-8 web URL (flag 1).
+Unused entries are zero. Identical files share bytes. The build uses gzip when it saves space.
+The worker checks the size before and during decompression. The limits are 64 files, 4096 notes and 16 MB of sound in total.
+
 ## The parts of a file
 
 The whole file is packed with DEFLATE, without a header. Unpacked, it has these parts, one after the other:

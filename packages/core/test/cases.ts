@@ -107,6 +107,9 @@ document.querySelector('button').onclick = () => import('lottie-web').then(({ de
   poster: { items: [item('poster', 'compiled', { id: 'compiled', render: 'raster', priority: '' }), item('orbit', 'css', { id: 'css' })] },
   billboard: { items: [item('poster', 'engine', { id: 'engine', render: 'engine' })] },
   live: { items: [item('photo', 'engine', { id: 'engine', render: 'engine' })] },
+  singing: {
+    items: [item('beside', 'compiled', { id: 'singing', sound: '', render: 'raster' }), item('line', 'compiled', { id: 'neighbor', render: 'raster' })],
+  },
   beside: {
     script: `import { markup } from 'MARKUP'
 import loud from './beside.json?bloddie&sound'
@@ -219,6 +222,12 @@ export const broken: Record<string, [Case, RegExp]> = {
 const beside = [item('line', 'engine', { id: 'tag' })]
 /** Apps whose imports do not say what plays them, by what makes a difference, and what the report has to say. */
 export const free: Record<string, { app: Case; becomes: 'css' | 'compiled' | 'engine'; ids: string[]; says: RegExp[] }> = {
+  'a sound button': {
+    app: { items: [], script: `${shows('orbit', 'beside', '&sound')}
+div.title = orbit.sound
+div.onclick = () => div.firstChild.player.set({ sound: true })` },
+    becomes: 'compiled', ids: ['orbit'], says: [/beside\.json: compiled for raster, .*sound .* separately/],
+  },
   nothing: {
     app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: shows('orbit') }, items: beside }, becomes: 'compiled', ids: ['tag', 'line', 'orbit'],
     says: [/line\.json: compiled for raster, .*; not CSS: a (line changes|tag on the page needs a player)/, /orbit\.json: compiled for raster, .*; not CSS: (\S*line\.json: a line changes|a tag on the page needs a player)/],

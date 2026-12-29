@@ -188,7 +188,7 @@ The build chooses between CSS, a compiled file and the full engine. [What these 
 | Text in a font that the build has | The build turns it into shapes. No engine needed |
 | Text in a font that the build doesn't have | The engine |
 | Arabic, Hebrew, Hindi or emoji | The engine |
-| Sound that you turn on | The engine |
+| Sound that you turn on | Compiled files and the engine |
 | A state machine that plays | The engine |
 | Slots for solid colors that a script changes | CSS or a compiled file |
 | Other slots that a script changes | The engine |

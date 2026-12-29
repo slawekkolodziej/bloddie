@@ -10,6 +10,7 @@ import { ALBUM, broken, canvas, cases, free, halfBroken, hot, NO_CSS, painted, s
 import { follow, kinds, look, middle, watch } from './page.ts'
 import { drip, serve } from './serve.ts'
 import type { Made } from './setup.ts'
+import { listen } from '../../player/test/chirp.ts'
 
 const names = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'esbuild', 'bun', 'astro'].filter((name) => !process.env.ONLY || process.env.ONLY.split(',').includes(name))
 /** Those whose development server knows all scripts of a page, and so chooses as the build does. */
@@ -36,6 +37,7 @@ for (const name of names) {
         if (!items.length || /innerHTML/.test(script ?? '')) continue
         test(`${which}: each animation is what it can be, and plays`, async ({ page }) => {
           const { wrong, wasm } = watch(page)
+          if (which === 'singing') await page.addInitScript(listen)
           await open(page, which)
           if (which === 'far') await page.locator('#door').scrollIntoViewIfNeeded()
           const expected = items.filter(({ becomes }) => !['astro', 'esbuild'].includes(name) || becomes !== 'nothing').map(({ file, becomes, attributes }) => {
@@ -45,6 +47,10 @@ for (const name of names) {
             return [attributes.id, chooses || becomes === attributes.render || becomes === 'nothing' ? becomes : riv ? 'riv' : 'engine']
           })
           await expect.poll(() => kinds(page)).toEqual(expected)
+          if (which === 'singing') {
+            await page.locator('#singing').click()
+            await expect.poll(() => page.evaluate(() => window.heard().level)).toBeGreaterThan(0.01)
+          }
           if (expected.every(([, kind]) => kind === 'css')) {
             await page.waitForTimeout(300)
             expect(wasm()).toEqual([])
@@ -294,6 +300,7 @@ for (const name of names) {
       for (const it of says) expect(said).toMatch(it)
       const host = await serve(folder)
       const { wrong, wasm } = watch(page)
+      if (what === 'a sound button') await page.addInitScript(listen)
       await page.goto(host.url + path(name, 'page'))
       // Next to a player for everything only the files that it asks for tell more.
       const both = ids.includes('optimized')
@@ -311,6 +318,10 @@ for (const name of names) {
         expect(ids.includes('door') ? [2, 3] : mixed && name !== 'astro' ? [2] : [1]).toContain(new Set(wasm()).size)
       }
       await expect(page.locator(`div:has(>#${ids.includes('line') ? 'line' : 'orbit'})`)).toHaveAttribute('title', 'true')
+      if (what === 'a sound button') {
+        await page.locator('#orbit').click()
+        await expect.poll(() => page.evaluate(() => window.heard().level)).toBeGreaterThan(0.01)
+      }
       if (ids.includes('door')) {
         // As a server writes it: the element is there before its player.
         const src = await page.locator('#line').getAttribute('src')

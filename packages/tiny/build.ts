@@ -30,7 +30,7 @@ const common = {
   outdir,
   logLevel: 'warning',
   // The plugin says where the files are. Bundlers must not look for those of the live player.
-  define: { 'import.meta.url': '""', ENGINE: 'false', MAIN: 'false', PROGRAMS: 'false' },
+  define: { 'import.meta.url': '""', ENGINE: 'false', MAIN: 'false', PROGRAMS: 'false', COMPILED_SOUND: 'false' },
 } satisfies BuildOptions
 
 /** The player's own worker, with some of its files replaced by those here. */
@@ -39,20 +39,21 @@ const replace = (files: Record<string, string>): Plugin => ({
   setup: (build) =>
     build.onResolve({ filter: /\.ts$/ }, ({ importer, path }) => {
       const name = files[basename(path)]
-      return name && (importer.startsWith(player) || importer === here('test/draw.ts')) ? { path: here(`src/${name}`) } : undefined
+      return name && !importer.endsWith('/score.ts') && (importer.startsWith(player) || importer === here('test/draw.ts')) ? { path: here(`src/${name}`) } : undefined
     }),
 })
 /** For the pages, and with `test/draw.ts` for whoever wants to see single frames. */
-const worker = (name: string) => {
+const worker = (name: string, sound = false) => {
   const more = name.includes('images') ? '-images' : ''
   const files = { 'engine.ts': name === 'raster' ? 'engine.ts' : `${name}.ts`, 'load.ts': `load${more}.ts`, ...(name.startsWith('canvas') && { 'animation.ts': `painter${more}.ts` }) }
-  return build({ ...common, entryPoints: { [name]: `${player}/worker/main.ts`, [`${name}.test`]: 'test/draw.ts' }, plugins: [replace(files)] })
+  const entryPoints = sound ? { [`${name}-sound`]: `${player}/worker/main.ts` } : { [name]: `${player}/worker/main.ts`, [`${name}.test`]: 'test/draw.ts' }
+  return build({ ...common, define: { ...common.define, COMPILED_SOUND: String(sound) }, entryPoints, plugins: [replace(files)] })
 }
 
 await Promise.all([
-  build({ ...common, entryPoints: { page: 'src/page.ts', films: 'src/films.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }, replace({ 'download.ts': 'download.ts' })] }),
+  ...['', '-sound'].map((suffix) => build({ ...common, entryPoints: { [`page${suffix}`]: 'src/page.ts', [`films${suffix}`]: 'src/films.ts' }, define: { ...common.define, COMPILED_SOUND: String(!!suffix), 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }, replace({ 'download.ts': 'download.ts' })] })),
   build({ ...common, entryPoints: { css: 'src/css.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: here('src/sheet.ts') })) }] }),
-  ...WORKERS.map(worker),
+  ...WORKERS.flatMap((name) => [worker(name), worker(name, true)]),
   // For pages that make a player of the base and a patch.
   build({ ...common, outdir: here('../core/dist/levels'), entryPoints: { patch: 'src/patch-worker.ts' } }),
   // What the plugins write into pages with both kinds of files. It is text for them, not a file of the page.
@@ -89,7 +90,7 @@ await build({
     name: 'players',
     setup({ onLoad, onResolve }) {
       onResolve({ filter: /^players$/ }, () => ({ path: 'players', namespace: 'players' }))
-      onLoad({ filter: /./, namespace: 'players' }, () => ({ contents: factory.outputFiles[0]!.text + 'export const files={' + urls.join() + '};export const patches={' + patches.join() + "};export const patcher=()=>new URL('./plugins/levels/patch.js', import.meta.url);export const levels=" + JSON.stringify(levels), resolveDir: player }))
+      onLoad({ filter: /./, namespace: 'players' }, () => ({ contents: factory.outputFiles[0]!.text + 'export const files={' + urls.join() + '};export const patches={' + patches.join() + "};export const sounding=()=>new URL('./plugins/compiled/raster-images-slots-sound.js', import.meta.url);export const patcher=()=>new URL('./plugins/levels/patch.js', import.meta.url);export const levels=" + JSON.stringify(levels), resolveDir: player }))
       onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: here('src/optimized.ts') }))
     },
   }],

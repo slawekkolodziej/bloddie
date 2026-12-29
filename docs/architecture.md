@@ -66,8 +66,8 @@ them too.
 
 - `packages/tiny/build.ts` bundles the worker of the player, but replaces `engine.ts` with a file that calls `blood/tiny`.
   For the 2D canvas it also replaces `animation.ts`.
-- Code that only the engine can run is behind `ENGINE`, which is `false` there. The bundler then removes state machines and
-  sound. The methods of `Player` stay, and `stateMachineStart()` tells the developer what to write instead.
+- Code that only the engine can run is behind `ENGINE`, which is `false` there. The bundler removes state machines.
+  Only pages that need sound get the page and worker scripts with `COMPILED_SOUND`. They share the engine's timing and Web Audio code.
 - Files with images get a worker that also plays them before all images have arrived
   ([0006](decisions/0006-images-while-playing.md)).
   The compiler records the largest width and height it sees for each image as it checks frames.
@@ -448,7 +448,7 @@ This is how long one drawing keeps the main thread busy in Chromium, and the sam
 
 ## Sound
 
-Of 3757 files in the corpus, two have a sound layer, and one of those has a sound. So nothing for sound is loaded, and nobody looks for sounds, until a page
+The [compiled player](compiled-files.md#play-sound) gets its score from the build. The engine waits until a page
 sets `sound`. Then the page loads `sound.ts` (3.1 KB), and the worker loads `score.ts` (1.9 KB) and the module `sound` (3.6 KB). A page that never sets it
 pays 0.2 KB of the core, 0.15 KB of `index.js` and 0.06 KB of the worker.
 
