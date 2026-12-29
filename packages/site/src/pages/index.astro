@@ -256,7 +256,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         <p>If CSS can play it, a page with one animation is {times(cost.light.kb, css.kb)}× smaller than with <span class="whole">lottie-web</span> light.</p>
         <p>A small animation keeps the main thread busy for <em>{cost.raster.busy || 'less than 1'} ms</em> per second. With <span class="whole">lottie-web</span> it is {cost.lottie.busy} ms.</p>
         <p>We also show where we lose.</p>
-        <p>Don't take our word for it. <a href={`${base}/benchmark${import.meta.env.DEV ? '' : '.html'}`}>Run the benchmark</a> on your own device, next to other players.</p>
+        <p>Don't take our word for it. <a href={`${base}/benchmark${html}#yourself`}>Run the benchmark</a> on your own device, next to other players.</p>
       </div>
       <Tabs id="numbers" label="Measurements" tabs={{ size: 'size', start: 'start', work: 'work', phone: 'phone', frame: 'frame', looks: 'looks', rive: 'rive' }}>
         <div slot="size">

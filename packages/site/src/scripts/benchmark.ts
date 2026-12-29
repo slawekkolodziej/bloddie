@@ -221,6 +221,7 @@ go.onclick = async () => {
   if (running) return running.abort(new Error('Stopped.'))
   part()
   go.textContent = 'stop'
+  by('stage').hidden = false
   copy.hidden = true
   try {
     last = JSON.stringify(await race(format), (_, it) => typeof it === 'number' ? Math.round(it * 10) / 10 : it)
@@ -274,5 +275,6 @@ if (died) {
   notes = { format: was, turns }
   keep()
   go.textContent = 'go on'
+  go.scrollIntoView({ block: 'center', behavior: 'instant' })
   say(during ? `The page ended during: ${during}. Press "go on" for the others.` : 'Press "go on" to continue.')
 }

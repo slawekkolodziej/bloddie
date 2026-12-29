@@ -73,7 +73,7 @@ downloads them only after a visitor presses "start".
 - Under "see it yourself", the same files play on [the stage](#the-stage), as many as the visitor chooses. That part measures nothing for the results.
 - A page can't see everything: a worker looks free there, although it uses the processor. `scripts/bench-lab.ts` measures the same pages from the outside. It counts all threads, all bytes, and what is
   on the screen.
-- The page also shows the results of that script, from `benchmark/lab.json`. To renew them, run `TO=benchmark/lab.json node scripts/bench-lab.ts`. Then check that the text above the tables is still true.
+- The page begins with the results of that script, from `benchmark/lab.json`. Below them, visitors can check it themselves. To renew them, run `TO=benchmark/lab.json node scripts/bench-lab.ts`. Then check that the text above the tables is still true.
 - Each result has the best player first. Another player begins in each round.
 - After you update a player, run `node scripts/bench-loads.ts` and write the sizes into `players.ts`.
 

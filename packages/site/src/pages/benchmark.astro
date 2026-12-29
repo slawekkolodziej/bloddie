@@ -15,33 +15,12 @@ const outside = (['lottie', 'rive'] as const).map((format) => {
 })
 const units = ['KB', 'ms', 'ms', 'ms', 'ms', 'MB'], { kbit, rtt } = lab.lines['4g']
 ---
-<Page title="Bloddie benchmark: Lottie and Rive players on your device" description="Runs Lottie and Rive players one after the other on your device, and shows how many animations each keeps smooth.">
+<Page title="Bloddie benchmark: Lottie and Rive players on your device" description="What Lottie and Rive players cost a web page: download, first frame, CPU, GPU and memory. You can run the same test on your own device.">
   <Nav here="benchmark" />
   <main id="main" class="race">
     <h1>benchmark</h1>
-    <p>Don't take our word for it. Your device plays the same animations in each player, and more of them each time, until they are not smooth any more. Nothing is loaded before you press start.</p>
-    <div class="groups" role="group" aria-label="What to compare">
-      <button type="button" data-format="lottie" aria-pressed="true"><b>Lottie</b>9 ways to play, about 5 minutes</button>
-      <button type="button" data-format="rive" aria-pressed="false"><b>Rive</b>3 ways to play, about 2 minutes</button>
-    </div>
-    <div class="actions"><button type="button" class="push" id="go">start</button><button type="button" class="push quiet" id="copy" hidden>copy the results</button></div>
-    <p id="now" role="status">Keep this page open and don't scroll while it runs.</p>
-    <div class="stage" id="stage"></div>
-    <div id="results"></div>
-
-    <h2>see it yourself</h2>
-    <p>The files of the benchmark play here, with Bloddie, with a competitor, or with both and a line between them. Then make the page work for two seconds, as a shop does when it opens its cart.</p>
-    <Stage>
-      <Fragment slot="more">
-        <label class="many">animations: <b id="count">9</b><input type="range" id="many" min="1" max="20" step="1" value="3" aria-describedby="count" /></label>
-        <div class="actions"><button type="button" class="push" id="block" disabled>keep the page busy for 2 seconds</button></div>
-        <p class="fine">The number says how many new pictures a second you see, and how many your display can show. A player that draws on the page shows nothing new while the page is busy.</p>
-      </Fragment>
-    </Stage>
-
-    <h2>measured from the outside</h2>
-    <p>Your browser can't see all that a player costs. So a script on our computer opens the same pages and watches the whole browser: what is on the screen, what comes over the line, and how much work all of its processes do. No player reports anything about itself here, and a worker is not free.</p>
     <p>Bloddie shows the first frame sooner than the others, and needs the least of everything for Rive files. But for Lottie files, <span class="whole">lottie-web</span> light is smaller, starts to move a little sooner, and needs as little of the CPU.</p>
+    <p class="fine">We measured this on our computer. You can <a href="#yourself">check it yourself</a>.</p>
     {outside.map(({ format, rows, best }) => (
       <div class="wide-table" tabindex="0" role="region" aria-label={`${format === 'rive' ? 'Rive' : 'Lottie'} players, measured from the outside`}>
         <table class="list">
@@ -50,9 +29,31 @@ const units = ['KB', 'ms', 'ms', 'ms', 'ms', 'MB'], { kbit, rtt } = lab.lines['4
         </table>
       </div>
     ))}
+    <p>A script opens the same pages with each player and watches the whole browser from the outside: what is on the screen, what comes over the line, and how much work all of its processes do. No player reports anything about itself, and a worker is not free.</p>
     <p class="fine">Less is better everywhere, and the best of each column is underlined. Player size, first frame and animation starts: a first visit to a page with one animation, over {kbit / 1000} Mbit/s with {rtt} ms for each round trip, the median of all files. The player size is all that such a page downloads, so the animation is in it, too. CPU and GPU: milliseconds of work in each second while 9 animations play at 60 fps. They and the memory are without what an empty page needs. {lab.date}, Chromium {lab.browser.split('.')[0]}, {lab.machine.replace(/ \d+-Core Processor/, '')}, Linux. <a class="out" href={`${repository}/blob/main/packages/site/scripts/bench-lab.ts`}>The script</a></p>
 
-    <h2>how it measures</h2>
+    <h2 id="yourself">check it yourself</h2>
+    <p>Don't take our word for it. The files of the benchmark play here, with Bloddie, with a competitor, or with both and a line between them. Then make the page work for two seconds, as a shop does when it opens its cart.</p>
+    <div class="groups" role="group" aria-label="What to compare">
+      <button type="button" data-format="lottie" aria-pressed="true"><b>Lottie</b>9 ways to play</button>
+      <button type="button" data-format="rive" aria-pressed="false"><b>Rive</b>3 ways to play</button>
+    </div>
+    <Stage>
+      <Fragment slot="more">
+        <label class="many">animations: <b id="count">9</b><input type="range" id="many" min="1" max="20" step="1" value="3" aria-describedby="count" /></label>
+        <div class="actions"><button type="button" class="push" id="block" disabled>keep the page busy for 2 seconds</button></div>
+        <p class="fine">The number says how many new pictures a second you see, and how many your display can show. A player that draws on the page shows nothing new while the page is busy.</p>
+      </Fragment>
+    </Stage>
+
+    <h2>run it on your device</h2>
+    <p>Your device plays the same animations in each player, and more of them each time, until they are not smooth any more. It takes about 5 minutes for Lottie and 2 for Rive, whichever you have chosen above. Nothing of it is loaded before you press start.</p>
+    <div class="actions"><button type="button" class="push" id="go">start</button><button type="button" class="push quiet" id="copy" hidden>copy the results</button></div>
+    <p id="now" role="status">Keep this page open and don't scroll while it runs.</p>
+    <div class="stage" id="stage" hidden></div>
+    <div id="results"></div>
+
+    <h2>how the test on your device works</h2>
     <ul class="fine">
       <li>The files are examples from the public repositories of LottieFiles and Rive. None is ours. <a href={`${base}/bench/LICENSES.txt`}>Licences</a></li>
       <li>Players are the latest from npm, with the settings of their documentation. All draw at most 2 pixels for one CSS pixel. Bloddie may not reduce its resolution here.</li>
