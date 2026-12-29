@@ -38,7 +38,7 @@ node scripts/relative.ts FOLDER   # builds it for any folder, with relative URLs
 
 ## What the page says
 
-Bloddie is an optimizing compiler for Lottie and Rive animations. A visitor should remember this: designers make animations, developers import them, and Bloddie finds out how to ship them.
+Bloddie is an optimizer for Lottie and Rive animations, as SVGO is for SVG files. How it does that, by compiling them, comes later. A visitor should remember this: designers make animations, developers import them, and Bloddie finds out how to ship them.
 
 - First say what a visitor of the reader's page gets. Then say how. Blood, WebAssembly and workers come last.
 - Say what doesn't work or where others are better, at the place where somebody would wonder.

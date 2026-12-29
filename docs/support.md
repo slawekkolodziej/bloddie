@@ -1,6 +1,6 @@
 # What Bloddie supports
 
-Bloddie is an optimizing compiler for animations. For each file, the build decides by itself what your page gets, and tells you if it can't handle the file. Use this page to check a feature before you ask your designer for it.
+Bloddie is an optimizer for animations. For each file, the build decides by itself what your page gets, and tells you if it can't handle the file. Use this page to check a feature before you ask your designer for it.
 
 - [Lottie files](#lottie-files), next to lottie-web and dotlottie-web
 - [Rive files](#rive-files), next to Rive's own players

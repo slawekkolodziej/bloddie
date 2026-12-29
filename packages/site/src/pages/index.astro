@@ -65,14 +65,14 @@ const { players: engines, modules } = playerSizes(workerOf, workerFor), kb = (by
 const engine = Math.round([...engines.engine!, ...modules.filter(([name]) => ['unpacking', 'state machine', 'sound'].includes(name))].reduce((sum, [, bytes]) => sum + bytes, 0) / 1024)
 const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
 ---
-<Page title="Bloddie: an optimizing compiler for Lottie and Rive animations" description="Your build optimizes images, CSS and JavaScript. Bloddie does it for animations: some become pure CSS, others small files, and each page loads only the player it needs.">
+<Page title="Bloddie: the optimizer for Lottie and Rive animations" description="Your build already shrinks images, CSS and JavaScript. Bloddie does the same for animations: some become pure CSS, others small files, and each page loads only the player it needs.">
   <a class="skip" href="#main">skip to the text</a>
   <Nav here="front" />
   <header class="hero">
     <div class="intro">
       <Bloddie src={mark} data-name="mark" segment="0,540" data-inside={`${base}/inside${html}`} autoplay loop role="img" aria-label="bloddie" class="mark" width={700} height={420} />
-      <h1>Meet the missing <span>animation compiler.</span></h1>
-      <p class="lead">Your build optimizes images, CSS and JavaScript. Bloddie adds <em>Lottie</em> and <em>Rive</em> animations. It finds the lightest way to ship each one, and your page gets only the player that it needs. <span class="phrase">Sometimes that is none.</span></p>
+      <h1>Meet the missing <span>animation optimizer.</span></h1>
+      <p class="lead">Your build already shrinks images, CSS and JavaScript. Bloddie does the same for <em>Lottie</em> and <em>Rive</em> animations. It turns them into lighter versions that look the same, and your page loads only the parts of the player that it needs. <span class="phrase">Sometimes that is none.</span></p>
       <p class="actions"><a class="push" href={`${base}/try${html}`}>try your animation</a><a class="push quiet" href={`${base}/benchmark${html}`}>see the benchmark</a></p>
       <Tabs id="get" label="How to get it" tabs={{ npm: 'npm', pnpm: 'pnpm', yarn: 'yarn', bun: 'bun' }}>
         <div slot="npm"><pre tabindex="0"><code>npm install bloddie</code></pre></div>
@@ -168,7 +168,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       <div class="about">
         <h2 id="sample">bring a sample</h2>
         <p>Drop one of your own animations here. You see it before and after, with all sizes, and next to other players.</p>
-        <p>The compiler runs in your browser. Your file is not uploaded.</p>
+        <p>All of it happens in your browser. Your file is not uploaded.</p>
       </div>
       <div class="slide" id="slide" data-to={`${base}/try${html}`}>
         <p class="big">What would Bloddie make of yours?</p>
