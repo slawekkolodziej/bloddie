@@ -28,6 +28,9 @@ pub fn bc_sheets(h: u64, name: [u8], first: f32, last: f32) -> i32 { sheet(h, na
 @export("bc_film")
 pub fn bc_film(h: u64, slots: u32) -> i32 { film(h, slots != 0) }
 
+@export("bc_acts")
+pub fn bc_acts(h: u64, src: [u8], name: [u8]) -> i32 { acts(h, src, name) }
+
 @export("bc_tints")
 pub fn bc_tints(h: u64) -> i32 { tints(h) }
 
