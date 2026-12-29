@@ -6,8 +6,8 @@ import { compiler, here, rivCompiler } from './compiler.ts'
 import { isRiv } from './attributes.ts'
 import type { Converted, ConvertOptions, Step } from './convert.ts'
 
-/** The slowest file of the corpus takes half of that. A slow machine gets some room, and an endless loop an end. */
-const MOST_MS = 60_000
+/** Only an endless loop needs this end. The compiler itself refuses what is far too much, by its size, and `busy` says what takes long. */
+const MOST_MS = 600_000
 const MOST_THREADS = Math.max(1, Math.min(4, availableParallelism() - 1))
 
 /** What a thread is asked. */
@@ -27,7 +27,7 @@ function start() {
   return worker
 }
 
-/** As `convertHere`, but it also fails after a minute, or if it takes more memory than there is. */
+/** As `convertHere`, but it also fails after ten minutes, or if it takes more memory than there is. */
 export async function convert(source: Uint8Array, { load, paint, ...options }: ConvertOptions = {}, most = MOST_MS): Promise<Converted> {
   const riv = isRiv(source) && rivCompiler()
   if (busy >= MOST_THREADS) await new Promise<void>((go) => waiting.push(go))
