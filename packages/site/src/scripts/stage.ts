@@ -46,6 +46,9 @@ type Name = 'original' | 'optimized' | 'other'
 let show: Show | undefined
 let view: View = 'ours'
 let sides: Partial<Record<Name, Side>> = {}
+/** What the same file showed before. It stays on the bed until its successor has something to show. */
+let leaving: Side[] = []
+let late = 0
 let playing = true
 let clock = 0
 /** Each arrangement has a number, so that one which waited knows if it is still wanted. */
@@ -113,7 +116,7 @@ function play(on: boolean) {
   toggle.textContent = on ? 'pause' : 'play'
   cancelAnimationFrame(clock)
   const all = seen().map((name) => sides[name]), first = all[0]
-  for (const side of all) side?.run?.(on)
+  for (const side of [...all, ...leaving]) side?.run?.(on)
   const tick = () => {
     if (first?.at) frame.value = `${first.at()}`
     clock = requestAnimationFrame(tick)
@@ -121,8 +124,8 @@ function play(on: boolean) {
   if (on) tick()
 }
 
-/** Shows what the chosen tab is about, at the moment where the last one was. */
-async function arrange() {
+/** Shows what the chosen tab is about, at the moment where the last one was. `softly`: nothing goes before the next is ready. */
+async function arrange(softly = leaving.length > 0) {
   const turn = ++turns, at = Number(frame.value)
   cancelAnimationFrame(clock)
   for (const [name, tab] of Object.entries(tabs)) tab.ariaPressed = `${name === view}`
@@ -134,16 +137,32 @@ async function arrange() {
   const names = seen()
   // Two state machines are only the same if they start together.
   if (view === 'compare' && show.free) names.forEach(unseat)
-  const all = names.map(seat)
-  for (const side of Object.values(sides)) {
-    side.node.style.visibility = all.includes(side) ? '' : 'hidden'
-    side.run?.(false)
+  const known = new Set(Object.values(sides)), all = names.map(seat), rest = Object.values(sides).filter((it) => !all.includes(it))
+  const hide = () => { for (const { node } of rest) node.style.visibility = 'hidden' }
+  for (const side of all) {
+    side.node.style.visibility = ''
+    if (softly && !known.has(side)) side.node.style.opacity = '0'
+  }
+  if (!softly) {
+    hide()
+    for (const side of Object.values(sides)) side.run?.(false)
   }
   before = []
-  names.forEach((name, i) => say(i, name === 'other' ? nameOf(chosen()!) : `Bloddie, ${name}`, '–'))
+  names.forEach((name, i) => {
+    const is = name === 'other' ? nameOf(chosen()!) : `Bloddie, ${name}`
+    // The next second has the numbers. Until then, those of the same player still hold.
+    if (!softly || labels[i]!.children[0]!.textContent !== is) say(i, is, '–')
+  })
   measure()
   const went = await Promise.allSettled(all.map(({ ready }) => ready))
   if (turn !== turns) return
+  // What is ready has not drawn yet.
+  if (softly) for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+  if (turn !== turns) return
+  for (const { node } of all) node.style.opacity = ''
+  hide()
+  for (const side of rest) side.run?.(false)
+  leave()
   // Not every browser has what every player needs, and not every player reads every file.
   went.forEach((it, i) => { if (it.status === 'rejected') say(i, undefined, `It doesn't play here${(it.reason as Error | undefined)?.message ? `: ${(it.reason as Error).message}` : '.'}`) })
   frame.disabled = !!show.free || all.some((it) => !it.seek)
@@ -169,6 +188,11 @@ function wait(busy: boolean) {
 /** Bloddie's tags don't load what is out of view, and whoever waits for all of them would wait until somebody scrolls. */
 export const inView = () => bed.scrollIntoView({ block: 'nearest', behavior: 'instant' })
 
+function leave() {
+  for (const { node } of leaving) node.remove()
+  leaving = []
+}
+
 /** Another file, or other players. The chosen tab stays. `busy`: somebody makes the optimized version already. */
 export function load(next: Show, busy = false) {
   clear()
@@ -181,14 +205,45 @@ export function load(next: Show, busy = false) {
   told.clear()
   void arrange()
 }
+/**
+ * The same file with something changed. What plays goes on until the changed one is there, and nothing around it moves. If the
+ * optimized version is to be seen, the stage waits a moment for the next one, instead of showing the original in between.
+ * `soon`: somebody makes it already.
+ */
+export function change(next: Show, soon: boolean) {
+  turns++
+  clearTimeout(late)
+  for (const name of Object.keys(sides) as Name[]) {
+    const side = sides[name]!, { node } = side
+    delete sides[name]
+    if (node.style.visibility || node.style.opacity) { node.remove(); continue }
+    // Nobody can click it any more, and whoever looks for the player finds the new one.
+    node.inert = true
+    node.removeAttribute('id')
+    leaving.push(side)
+  }
+  show = next
+  const last = rival.value, held = soon && built.checked && view !== 'other'
+  if ([...rival.options].map(({ value }) => value).join() !== next.rivals.map(({ name }) => name).join()) rival.replaceChildren(...next.rivals.map((it) => new Option(nameOf(it), it.name, false, it.name === last)))
+  frame.value = '0'
+  told.clear()
+  late = setTimeout(() => {
+    built.checked = false
+    wait(true)
+    if (held) void arrange()
+  }, soon ? 1500 : 0) as unknown as number
+  if (!held) void arrange()
+}
 /** The optimized version is there, and plays by itself. Without one, there will be none. */
 export function ready(optimized?: () => Side) {
   if (!show) return
+  clearTimeout(late)
+  const kept = off && !!sides.original && !built.checked && !built.disabled
   Object.assign(show, { optimized, prepare: undefined })
   unseat('optimized')
-  built.checked = !!optimized
+  built.checked = !!optimized && !kept
   wait(false)
-  if (view !== 'other') void arrange()
+  if (view !== 'other' && !kept) void arrange(true)
 }
 /** The player that fits the file, as long as the visitor has not seen another one. */
 export function suggest(name: string) {
@@ -199,7 +254,9 @@ export function suggest(name: string) {
 export function clear() {
   turns++
   cancelAnimationFrame(clock)
+  clearTimeout(late)
   for (const name of Object.keys(sides) as Name[]) unseat(name)
+  leave()
   show = undefined
   for (const i of [0, 1]) say(i, ' ', '–')
 }

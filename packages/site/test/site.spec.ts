@@ -380,6 +380,7 @@ test.describe('the page for own files', () => {
     await expect(offered).toHaveText(['dotlottie-web (as it comes)', 'dotlottie-web (in a worker)'])
     await expect(state.locator(':checked')).toHaveText('empty')
     await expect(save).toBeVisible({ timeout: 30000 })
+    const link = await save.getAttribute('href')
     // It would leave this one at once, if nobody held it.
     const hold = page.getByRole('checkbox', { name: 'hold' })
     await expect(hold).not.toBeChecked()
@@ -387,8 +388,8 @@ test.describe('the page for own files', () => {
     await expect(hold).toBeChecked()
     await expect(page.locator('#built')).toBeChecked({ timeout: 30000 })
     await expect(state.locator(':checked')).toHaveText('charge')
-    // The file is not as it was.
-    await expect(save).toBeHidden()
+    // One can still download the file as it was.
+    await expect(save).toHaveAttribute('href', link!)
     await hold.uncheck()
     await expect(state.locator(':checked')).toHaveText('empty')
     // Rive's machines have layers, and one plays by itself.
@@ -396,8 +397,24 @@ test.describe('the page for own files', () => {
     await expect(machine.locator(':checked')).toHaveText('sea')
     await expect(state.locator('optgroup')).not.toHaveCount(0)
     await expect(page.locator('#built')).toBeChecked({ timeout: 30000 })
+    // Another state changes the animation and nothing else on the page, and there always is a picture.
+    await expect(page.locator('#left')).toHaveText(/fps/, { timeout: 15000 })
+    await page.evaluate(() => {
+      const w = window as unknown as { moves: string[] }, bed = document.getElementById('bed')!
+      w.moves = []
+      const look = () => ['about', 'choices', 'sizes', 'note', 'save', 'name', 'info', 'toggle'].map((it) => (document.getElementById(it) ?? document.querySelector(`.${it}`))!.outerHTML).join('\n'), had = look()
+      new MutationObserver(() => { const now = look(); if (now !== had) w.moves.push(now) }).observe(document.querySelector('main')!, { subtree: true, childList: true, characterData: true, attributes: true })
+      new MutationObserver(() => {
+        if (![...bed.querySelectorAll<HTMLElement>('bloddie-player, iframe')].some(({ style }) => !style.opacity && !style.visibility)) w.moves.push('no picture')
+      }).observe(bed, { subtree: true, childList: true, attributes: true })
+      const height = document.documentElement.scrollHeight
+      new ResizeObserver(() => { if (document.documentElement.scrollHeight !== height) w.moves.push('another height') }).observe(document.body)
+    })
+    const was = await page.locator('#result').elementHandle()
     await state.selectOption({ label: 'lurk' })
+    await page.waitForFunction((old) => !old!.isConnected, was, { timeout: 30000 })
     await expect(page.locator('#built')).toBeChecked({ timeout: 30000 })
+    expect(await page.evaluate(() => (window as unknown as { moves: string[] }).moves)).toEqual([])
     await expect(state.locator(':checked')).toHaveText('lurk')
     await expect(page.locator('#said')).toBeEmpty()
     await pick('hop.json')
@@ -406,6 +423,10 @@ test.describe('the page for own files', () => {
     // dotlottie-web plays it, too. It starts and stops the sounds of this file all the time and complains about that.
     await pick('inside.lottie')
     await machine.selectOption('inside')
+    // Another worker plays it now than before the Rive file, and still its frames count.
+    await expect(page.locator('#left')).toHaveText(/optimized/, { timeout: 15000 })
+    await hold.check()
+    await expect(page.locator('#left')).toHaveText(/optimized.*fps/, { timeout: 15000 })
     await page.locator('#other').click()
     await expect(page.locator('#left span')).toHaveText(/^\d+ of \d+ fps$/, { timeout: 15000 })
     await page.goto('about:blank')

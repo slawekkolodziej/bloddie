@@ -1,11 +1,11 @@
 /** Play the local file first. The compiler runs in its own worker after the player is ready. Then the stage has both versions. */
-import { stats, type AnimationInfo, type Stats } from 'bloddie'
+import { stats, type AnimationInfo } from 'bloddie'
 import 'bloddie/element'
 import type { Report } from 'bloddie/optimize/browser'
 import type { Parts } from '../../scripts/player-sizes.ts'
 import { players as contenders, type Player } from './players.ts'
 import type { Machines, Value } from './machines.ts'
-import { chosen as rival, load, onRival, ready, rivals, suggest, tell as steer, type Show, type Side } from './stage.ts'
+import { change, chosen as rival, load, onRival, ready, rivals, suggest, tell as steer, type Show, type Side } from './stage.ts'
 
 const by = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 type Tag = HTMLElementTagNameMap['bloddie-player']
@@ -13,7 +13,12 @@ type Tag = HTMLElementTagNameMap['bloddie-player']
 const patient = by<Tag>('patient')
 const bed = by('bed'), said = by('said'), save = by<HTMLAnchorElement>('save')
 
-type Read = () => Promise<Stats | undefined>
+/** Each kind of file has its own player with a worker. Which one draws depends on what came before, and only one is ever seen, so all count. */
+const counters = new Set([stats])
+async function count() {
+  const all = (await Promise.all([...counters].map((it) => it()))).filter((it) => it !== undefined)
+  return all.length ? { frames: all.reduce((sum, it) => sum + it.renders, 0), many: 1, busy: all.reduce((sum, it) => sum + it.busy, 0) } : undefined
+}
 let job: AbortController | undefined
 const total = (parts: Parts) => parts.reduce((sum, [, bytes]) => sum + bytes, 0)
 /** Whether a player can open a file as it is. Only dotlottie-web reads the archive. */
@@ -26,6 +31,16 @@ const attributes = { autoplay: true, loop: true }
 let acting: string | undefined
 /** The file is not as the visitor has it: it begins in another state. */
 let moved = false
+/** The state machine that plays, and the one that the numbers on the page are about. Another state of it changes none of them. */
+let acts = '', counted: string | undefined
+/** What the player said about the file with each of its state machines. The next state needs not wait for it. */
+let known = new Map<string, Preview | undefined>()
+/** The address of the optimized file that one can download. */
+let kept = ''
+function keep(url = '') {
+  URL.revokeObjectURL(kept)
+  kept = url
+}
 const asked = () => (acting === undefined ? {} : { 'state-machine': acting || 'false' })
 const { players, modules, preview: translator, previewModules, zip, rich } = JSON.parse(by('build').dataset.sizes!) as ReturnType<typeof import('../../scripts/player-sizes.ts').playerSizes>
 
@@ -93,7 +108,7 @@ let time = { first: 0, frames: 1, rate: 60 }
 /** What the stage has now. */
 let show: Show
 
-function seated(node: Tag, read: Read): Side {
+function seated(node: Tag): Side {
   let now = 0
   node.addEventListener('frame', (event) => { now = (event as CustomEvent<number>).detail })
   return {
@@ -102,7 +117,7 @@ function seated(node: Tag, read: Read): Side {
       node.addEventListener('ready', done, { once: true })
       node.addEventListener('error', (event) => lost((event as CustomEvent<Error>).detail), { once: true })
     }),
-    read: async () => { const it = await read(); return it && { frames: it.renders, many: 1, busy: it.busy } },
+    read: count,
     seek: (part) => node.player?.seek(time.first + part * time.frames),
     run: (on) => on ? node.play() : node.pause(),
     at: () => (now - time.first) / time.frames,
@@ -113,14 +128,14 @@ const blank = patient.cloneNode(false) as Tag
 for (const name of ['src', 'width', 'height', 'autoplay', 'id']) blank.removeAttribute(name)
 
 /** A worker owns its canvas for life, so each player has a new one. */
-function seatedNew(id: 'patient' | 'result', src: string | ArrayBuffer, read: Read) {
+function seatedNew(id: 'patient' | 'result', src: string | ArrayBuffer) {
   const node = blank.cloneNode(false) as Tag
   node.id = id
   node.addEventListener('error', (event) => { said.textContent = `No luck: ${(event as CustomEvent<Error>).detail.message}` })
   for (const [name, value] of Object.entries(asked())) node.setAttribute(name, value)
   hear(node)
   node.src = src
-  return seated(node, read)
+  return seated(node)
 }
 
 function sheet(html: string): Side {
@@ -202,7 +217,8 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   const source = ['your file', archive ? file.size : await packed(file)] as const
   const needs = preview ? [...translator, ...chosen(previewModules, preview.mask), players[preview.build]!.at(-1)!] : [...players.engine!, ...chosen(modules, archive ? zip : 0)]
   signal.throwIfAborted()
-  tell('original', { parts: [source, ...needs] })
+  const again = moved && counted === acts
+  if (!versions.original.parts) tell('original', { parts: [source, ...needs] })
   const { optimize } = await import('bloddie/optimize/browser')
   let report!: Report
   const files = new Map<string, Blob>()
@@ -224,7 +240,7 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   const { player, src } = result
   const variant = player === 'compiled' ? report.build! : /\.((?:acts|reel)-[\w-]+)\.bin$/.exec(src)?.[1] ?? player
   const engine: Parts = [...players.engine!, ...chosen(modules, report.modules | (archive ? zip : 0))]
-  tell('original', { parts: [source, ...(preview ? needs : engine)], note: '' })
+  if (!again) tell('original', { parts: [source, ...(preview ? needs : engine)], note: '' })
   // The small one of lottie-web has no effects and expressions.
   if (!preview && !archive) suggest(report.modules & rich ? 'lottie-svg' : 'lottie-light')
   const now = player === 'engine' ? engine : players[variant] ?? []
@@ -241,16 +257,18 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   const first = result.still ? { src: result.still, bytes: await packed(inside(result.still)) } : undefined
   signal.throwIfAborted()
   const url = URL.createObjectURL(blob)
-  signal.addEventListener('abort', () => URL.revokeObjectURL(url), { once: true })
-  const readOptimized = html || player === 'engine' ? stats : (await import('bloddie/optimized')).stats
+  if (moved) signal.addEventListener('abort', () => URL.revokeObjectURL(url), { once: true })
+  else keep(url)
+  if (!html && player !== 'engine') counters.add((await import('bloddie/optimized')).stats)
   signal.throwIfAborted()
   show.free ||= !!preview?.build.startsWith('acts')
-  tell('optimized', {
+  counted = acts
+  if (!again) tell('optimized', {
     parts: [['your file', after], ...now],
     note: [html ? 'The optimized version is HTML and CSS. The browser plays it without a player.' : '', explain(result.problem)].filter(Boolean).join(' '),
     first, save: moved ? undefined : { url, name: file.name.replace(/\.[^.]+$/, '') + ext },
   })
-  ready(() => html ? sheet(html) : seatedNew('result', url + '#' + ext, readOptimized))
+  ready(() => html ? sheet(html) : seatedNew('result', url + '#' + ext))
 }
 
 function prepare(file: File, bytes: ArrayBuffer, signal: AbortSignal, preview?: Preview) {
@@ -264,6 +282,8 @@ function prepare(file: File, bytes: ArrayBuffer, signal: AbortSignal, preview?: 
 
 /** There will be no optimized version. */
 function none(note: string) {
+  counted = undefined
+  versions.optimized = {}
   tell('optimized', { note })
   ready()
 }
@@ -332,25 +352,31 @@ function hear(node: Tag) {
 async function admit(file: File, pick?: Pick) {
   job?.abort()
   const { signal } = job = new AbortController()
-  versions = { original: {}, optimized: {} }
   acting = pick?.machine
   moved = pick?.state !== undefined
-  loose = undefined
-  if (!pick) {
-    machines = undefined
-    by('acts').hidden = true
+  // With the same file, all that is on the page stays until there is something else to say.
+  if (!moved) {
+    keep()
+    delete versions.optimized.save
   }
-  for (const name of ['original', 'optimized'] as const) tell(name, {})
-  said.textContent = ''
+  if (!pick) {
+    versions = { original: {}, optimized: {} }
+    machines = counted = undefined
+    known = new Map()
+    by('acts').hidden = true
+    panel()
+    said.textContent = ''
+  }
   const refuse = (why: string) => { none(' '); said.textContent = why }
   if (file.size > 60e6) return refuse('Please choose a file of up to 60 MB.')
   const rive = /\.riv$/i.test(file.name)
-  let bytes: ArrayBuffer, read: Read, plain: Blob, machine = pick?.machine ?? '', other: Blob | undefined
+  let bytes: ArrayBuffer, plain: Blob, machine = pick?.machine ?? '', other: Blob | undefined
   const archive = /\.lottie$/i.test(file.name)
   try {
+    if (!pick) loose = undefined
     bytes = await file.arrayBuffer()
     if (rive && new TextDecoder().decode(bytes.slice(0, 4)) !== 'RIVE') throw new Error('This is not a Rive file.')
-    read = rive ? (await import('bloddie/riv')).stats : stats
+    if (rive) counters.add((await import('bloddie/riv')).stats)
     if (rive || archive) {
       const { machinesIn, animationIn } = await import('./machines.ts')
       // Whatever is wrong with them, the file may still play.
@@ -361,7 +387,9 @@ async function admit(file: File, pick?: Pick) {
       if (copy) bytes = copy.bytes
       offer(file, { ...pick, machine }, copy?.values)
       if (archive && !machine) other = await animationIn(bytes).catch(() => undefined)
-      if (other) loose = await packed(other)
+      const size = other && await packed(other)
+      if (signal.aborted) return
+      loose = size
     }
     // A sticker of Telegram is JSON with gzip, which only we open.
     plain = /\.tgs$/i.test(file.name) ? await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).blob() : new Blob([bytes])
@@ -370,6 +398,7 @@ async function admit(file: File, pick?: Pick) {
     if (!signal.aborted) refuse((error as Error).message)
     return
   }
+  acts = machine
   by('name').textContent = file.name
   // The file stays here: the other players get an address that only this browser knows.
   const addressOf = (blob: Blob, type = 'application/json') => {
@@ -378,24 +407,29 @@ async function admit(file: File, pick?: Pick) {
     return url
   }
   const address = addressOf(plain, rive ? 'application/octet-stream' : archive ? 'application/zip' : undefined), second = other && addressOf(other)
-  let begun = false
+  // A file that begins without a choice has the machine it names itself, and the page says so in the same way.
+  let begun = known.has(machine)
   show = {
     original() {
-      const side = seatedNew('patient', bytes, read)
+      const side = seatedNew('patient', bytes)
       side.node.addEventListener('ready', (event) => {
         about(event as CustomEvent<AnimationInfo>)
         if (begun) return
         begun = true
         const { preview } = (event as CustomEvent<{ preview?: Preview }>).detail
+        known.set(machine, preview)
         requestAnimationFrame(() => { if (!signal.aborted) prepare(file, bytes, signal, preview) })
       }, { once: true, signal })
-      side.node.addEventListener('error', () => { if (!versions.original.parts) none(' ') }, { once: true, signal })
+      side.node.addEventListener('error', () => { if (!begun) none(' ') }, { once: true, signal })
       return side
     },
     films: (it) => [{ name: file.name, file: second && !opens(it, file.name) ? second : address, tag: '', machine }], many: 1, free: !!machine,
     rivals: rivalsFor(file.name, !!machine).filter((it) => second || opens(it, file.name)),
   }
-  load(show, true)
+  if (!pick) return load(show, true)
+  change(show, begun)
+  if (!moved) panel()
+  if (begun) void prepare(file, bytes, signal, known.get(machine))
 }
 
 function about({ detail }: CustomEvent<AnimationInfo>) {
@@ -413,7 +447,7 @@ patient.addEventListener('ready', async (event) => {
   const size = await packed(await logo())
   if (!job) tell('original', { parts: [['your file', size], ...players.engine!] })
 }, { once: true })
-show = { original: () => seated(patient, stats), prepare: practise, films: () => [{ name: 'logo', file: patient.src as string, tag: '' }], many: 1, rivals: rivalsFor('logo.json') }
+show = { original: () => seated(patient), prepare: practise, films: () => [{ name: 'logo', file: patient.src as string, tag: '' }], many: 1, rivals: rivalsFor('logo.json') }
 load(show)
 
 by<HTMLInputElement>('file').onchange = ({ target }) => { const file = (target as HTMLInputElement).files?.[0]; if (file) admit(file) }

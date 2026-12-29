@@ -76,7 +76,8 @@ frame gets it as a `blob:` address.
 
 - lottie-web, ThorVG and Skottie can't open `.lottie` archives, so they get the first animation in it, with its images and without its sounds. A `.tgs` file is unpacked for the other players.
 - If a file has state machines, Try lists them with their states and inputs. All players that know state machines get the same file and the same inputs. In a `.lottie` file, only dotlottie-web does.
-- No player can go to a state by itself. So `src/scripts/machines.ts` makes a copy of the file that begins in the chosen state, with inputs that keep it there. This copy can't be downloaded.
+- No player can go to a state by itself. So `src/scripts/machines.ts` makes a copy of the file that begins in the chosen state, with inputs that keep it there. The link still downloads the file as it was.
+- When you change the state, only the animation changes. The old one plays until the new one is ready.
   The readers are those of the [corpus browser](../browser).
 - Rive has no way to seek, and nobody can seek in a state machine. The slider is disabled then.
 - Bloddie's tags don't load what is out of view. So the page scrolls the stage into view when a visitor chooses something on it.
