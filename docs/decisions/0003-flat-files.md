@@ -34,7 +34,7 @@ plays them knows no layers, shapes or modifiers.
 - **The canvas has a guard** (`canvasProblem` in `packages/core/src/compiled.ts`), by what is in a file: blurs, shadows, blend modes, shapes cut
   out of others, more than 60 clips, 12 layers or 1,500 drawings, or five canvases of paint in a frame. 75 of 321 files have one of these and get
   the rasterizer.
-- **No file holds up a build.** Files are compiled in up to four threads (`packages/core/src/apart.ts`) that are ended after a minute, with at most 2 GB of memory
+- **No file holds up a build.** Files are compiled in up to four threads (`packages/core/src/apart.ts`) that are ended after ten minutes, with at most 2 GB of memory
   each. Before that, the compiler gives up by itself. Its limit is a number of points and keys, not a time, so a file has the same result on every machine. It first looks at a few
   moments, to see if all of them would be far too much: a score of 13,000 frames is refused in a second. What fails goes to the engine, and that is
   cached, too. After 10 seconds the build says which file it is working on (`packages/core/src/busy.ts`).
@@ -283,7 +283,7 @@ The product page quotes a [newer count of the whole corpus](../corpus.md#what-a-
 | Of these, holdout | 1,064 | 284 | 748 | 32 | 1,032 (97.0%) |
 | The 352 of the tables above | 352 | 73 | 268 | 11 | 341 (96.9%) |
 
-A build gives up on a file after 60 s, so on a busy machine a few more need the engine: one holdout file here, with the compiler of before as well. The 352 have the same 73 and 341
+A build gave up on a file after 60 s then (now ten minutes), so on a busy machine a few more need the engine: one holdout file here, with the compiler of before as well. The 352 have the same 73 and 341
 that the page quoted before. Of the files that came later more are CSS, 27% instead of 21%: most are from small sites, and simpler. All files can be read and show something, so
 none is left out.
 None came near the limits of a build either: with 12 builds at a time p50 is 0.5 s, p90 2.2 s and the slowest 45 s, and the most memory for a whole process 2.3 GB.

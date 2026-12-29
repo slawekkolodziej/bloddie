@@ -176,7 +176,7 @@ Counted on 2026-12-29: `vite build` for a page with nothing but `<bloddie-player
 - Why Lottie files need the full engine: most often an image or a font is missing, or the file has a rare effect. In about 25 files the build saw a difference.
 - Why Rive files don't work: the most common reason is scripts, in more than a third of them. Only Rive's own player can run those. Data binding and layouts come next.
 - A build compares its result with the original at up to 100 moments. So a file can be in the column *Compiled* and still look different somewhere in between.
-- A build gives up on a file after 60 seconds. With 16 builds at a time, that happened once.
+- A build gave up on a file after 60 seconds then. Now it waits ten minutes. With 16 builds at a time, that happened once.
 
 To count again: `node packages/browser/scripts/count.ts`, then `pnpm animations count count-rive lab` in `packages/site`.
 
