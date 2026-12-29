@@ -12,7 +12,7 @@ pub fn link_mat(v: [f32]) -> geom.Mat {
 
 /// The steps of the note that each thing is, which has a matrix at `mat` and links from `links` on, and
 /// where they lead.
-priv fn steps_of(s: Stage, mut out: Out, part: [u32], mat: u64, links: u64, here: Here) -> (Vec<Step>, Vec<geom.Mat>) {
+priv fn steps_of(s: Stage, mut out: Out, part: [u32], mat: u64, links: u64, here: Here) -> (Vec<Step>, Vec<geom.Mat>) needs { Progress } {
     let (mats, maps): (Vec<geom.Mat>, Vec<geom.Mat>) = ([], [])
     let ids: Vec<u64> = []
     let (first, same) = (true, true)
@@ -48,11 +48,14 @@ priv fn steps_of(s: Stage, mut out: Out, part: [u32], mat: u64, links: u64, here
 }
 
 /// The transform of the file, for everybody who uses it.
-priv fn kept(s: Stage, mut out: Out, key: u64, clock: u64) -> Step {
+priv fn kept(s: Stage, mut out: Out, key: u64, clock: u64) -> Step needs { Progress } {
     if out.made.lookup(key) is .Some(i) { return if i < 1 << 31 { .Moving { link: i } } else { fixed_of(s, key) } }
     let .Some(m) = s.moves.get_view(key) else { return .Fixed { m: geom.IDENTITY } }
     let step = link_of(s, mut out, spread(s, m), m.outer, m.inner, s.hints[clock_of(s, clock)])
     out.made.insert(key, if step is .Moving { link } { link } else { 1 << 31 })
+    let before = out.fitted
+    out.fitted += m.spans.len()
+    if out.total > 0 && before * 100 / out.total != out.fitted * 100 / out.total { Progress.report(3, out.fitted, out.total) }
     step
 }
 

@@ -494,6 +494,13 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .ward #note, .ward #first { margin: 14px 0 0; color: var(--grey); font-size: 14px; line-height: 21px }
 .ward #note { white-space: pre-line }
 .ward #note:empty { display: none }
+.ward #compiling { visibility: hidden; margin-top: 14px; font-size: 14px; line-height: 21px; font-variant-numeric: tabular-nums }
+.ward #compiling.show { visibility: visible }
+.ward #compiling i { display: block; height: 4px; background: var(--box) }
+.ward #compiling i::before { content: ''; display: block; height: 100%; background: currentColor; transform-origin: left; transform: scaleX(var(--share, 0)) }
+@media (prefers-reduced-motion: no-preference) {
+  .ward #compiling.show i::before { transition: transform 150ms linear }
+}
 .ward #first img { display: block; width: 100%; height: 130px; object-fit: contain; background: var(--box); margin-bottom: 10px }
 .ward #save:not([hidden]) { display: inline-block; margin-top: 16px; font-size: 14px }
 /* With the dark scheme of the page around it, a light document gets a white ground. */

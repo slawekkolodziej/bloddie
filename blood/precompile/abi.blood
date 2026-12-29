@@ -1,6 +1,16 @@
 /// The exports, one line each; see job.blood.
 namespace precompile
 
+priv extern service Host {
+    fn report(step: u32, done: u32, total: u32) = "progress";
+}
+
+priv layer Live: flat.Progress needs { Host } {
+    fn report(step: u32, done: u64, total: u64) {
+        Host.report(step, done.to_u32(), total.to_u32())
+    }
+}
+
 @export("bc_open")
 pub fn bc_open(data: [u8]) -> u64 { open(data) }
 
@@ -30,10 +40,10 @@ pub fn bc_image(h: u64, index: u32, data: [u8]) -> i32 { image(h, index, data) }
 pub fn bc_picture(h: u64, frame: f32) -> i32 { picture(h, frame) }
 
 @export("bc_sheets")
-pub fn bc_sheets(h: u64, name: [u8], first: f32, last: f32) -> i32 { sheet(h, name, first, last) }
+pub fn bc_sheets(h: u64, name: [u8], first: f32, last: f32) -> i32 { provide { Host, Live } { sheet(h, name, first, last) } }
 
 @export("bc_film")
-pub fn bc_film(h: u64, slots: u32) -> i32 { film(h, slots != 0) }
+pub fn bc_film(h: u64, slots: u32) -> i32 { provide { Host, Live } { film(h, slots != 0) } }
 
 @export("bc_acts")
 pub fn bc_acts(h: u64, src: [u8], name: [u8]) -> i32 { acts(h, src, name) }
@@ -54,7 +64,7 @@ pub fn bc_theme(h: u64, name: [u8]) -> i32 { theme(h, name) }
 pub fn bc_letters(h: u64, src: [u8]) -> i32 { letters(h, src) }
 
 @export("bc_astray")
-pub fn bc_astray(h: u64, file: [u8]) -> i32 { astray(h, file) }
+pub fn bc_astray(h: u64, file: [u8]) -> i32 { provide { Host, Live } { astray(h, file) } }
 
 @export("bc_terms")
 pub fn bc_terms(h: u64) -> i32 { terms(h) }
@@ -63,7 +73,7 @@ pub fn bc_terms(h: u64) -> i32 { terms(h) }
 pub fn bc_slots(h: u64) -> i32 { slots(h) }
 
 @export("bc_listing")
-pub fn bc_listing(h: u64) -> i32 { listing(h) }
+pub fn bc_listing(h: u64) -> i32 { provide { Host, Live } { listing(h) } }
 
 @export("bc_out")
 pub fn bc_out(h: u64, mut out: [u8]) -> i32 { copy_out(h, mut out) }

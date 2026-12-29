@@ -256,7 +256,7 @@ priv fn rest(j: Job, shots: Vec<sheets.Shot>, last: f32, parts: [f32]) -> f32 {
 }
 
 /// Two moments of each frame. `beyond` is `dlist.BEYOND` or 0.
-priv fn shots_of(mut j: Job, first: f32, last: f32, beyond: u32, mut used: Vec<bool>) -> Vec<sheets.Shot> fails { sheets.Unfit } {
+priv fn shots_of(mut j: Job, first: f32, last: f32, beyond: u32, mut used: Vec<bool>) -> Vec<sheets.Shot> needs { flat.Progress } fails { sheets.Unfit } {
     let shared = engine.Shared.new()
     shared.evaluator.modules |= beyond
     // Scripts that have run once go on only with what they remember, and somebody may have drawn it before.
@@ -268,6 +268,7 @@ priv fn shots_of(mut j: Job, first: f32, last: f32, beyond: u32, mut used: Vec<b
     let points: u64 = 0
     let frame = first
     while frame < last {
+        if (frame - first).to_u64() % 128 == 0 { flat.Progress.report(6, (frame - first).to_u64(), (last - first).ceil().to_u64()) }
         for part in [0.0f32, 0.95] {
             // The end is what the last keyframe has.
             let at = if part > 0.0 && frame + 1.0 >= last { last - 0.002 } else { frame + part }
@@ -289,11 +290,12 @@ priv fn shots_of(mut j: Job, first: f32, last: f32, beyond: u32, mut used: Vec<b
     shots
 }
 
-priv fn sheet_of(mut j: Job, name: str, first: f32, last: f32, beyond: u32) -> str fails { sheets.Unfit } {
+priv fn sheet_of(mut j: Job, name: str, first: f32, last: f32, beyond: u32) -> str needs { flat.Progress } fails { sheets.Unfit } {
     let used: Vec<bool> = [false for _ in j.anim.comp.images]
     let shots = shots_of(mut j, first, last, beyond, mut used)?
     let images = image_texts(j, used) catch { still.Unfit { reason } => fail sheets.Unfit { reason } }
     let rests = "${rest(j, shots, last, [0.5, 0.25, 0.75, 0.0])} ${rest(j, shots, last, [1.0, 0.5, 0.75, 0.0])}"
+    flat.Progress.report(7, 0, 1)
     let page = sheets.page(move shots, last, name, move images)?
     "${page.elements} ${page.area} $rests\n${page.html}\n${page.css}"
 }
@@ -301,7 +303,7 @@ priv fn sheet_of(mut j: Job, name: str, first: f32, last: f32, beyond: u32) -> s
 /// The frames from `from` to `to`, or all if those are the same, as elements and their CSS. The first line has how
 /// many elements there are, how many times the picture they cover, and where a loop and what plays once stand still
 /// for somebody who wants less motion. The elements are the second line. All names in it start with `name`.
-pub fn sheet(h: u64, name: [u8], from: f32, to: f32) -> i32 {
+pub fn sheet(h: u64, name: [u8], from: f32, to: f32) -> i32 needs { flat.Progress } {
     with_job(h) { mut j =>
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
         let (first, last) = if to > from { (from.max(j.anim.comp.in_point), to.min(j.anim.comp.out_point)) } else { (j.anim.comp.in_point, j.anim.comp.out_point) }

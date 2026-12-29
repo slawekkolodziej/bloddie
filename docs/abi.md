@@ -5,6 +5,13 @@ This page is about `engine.wasm`. The other modules have exports of their own:
 - `tn_*` play compiled files and `.riv` files. See `blood/tiny/abi.blood` and `blood/reel/abi.blood`.
 - `bc_*` and `rc_*` compile files in the build. See `blood/precompile` and `blood/rive_compile`.
 
+Both build compilers import `env.memory` and `env.progress(step: u32, done: u32, total: u32) -> void`.
+Supply an empty function if you do not need progress. The compiler calls it synchronously.
+Steps count completed rounds (0), initial samples (1), detailed samples (2), and transform spans fitted (3).
+Step 4 starts writing. Step 5 counts picture checks. Steps 6 and 7 count CSS frames and start writing CSS.
+Step 8 gives the number of transform spans seen in the first `total` samples.
+Counts restart on another pass. The host estimates the share and reports completion after saving the result.
+
 `engine.wasm` has no imports. JavaScript copies bytes into it with `blood_alloc(len, align)` and `blood_free(ptr, len)`.
 
 - A Blood slice parameter is two arguments, `(ptr, count)`.

@@ -1,6 +1,16 @@
 /// The exports, one line each; see job.blood.
 namespace rive_compile
 
+priv extern service Host {
+    fn report(step: u32, done: u32, total: u32) = "progress";
+}
+
+priv layer Live: flat.Progress needs { Host } {
+    fn report(step: u32, done: u64, total: u64) {
+        Host.report(step, done.to_u32(), total.to_u32())
+    }
+}
+
 @export("rc_open")
 pub fn rc_open(data: [u8], board: [u8]) -> u64 { open(data, board) }
 
@@ -17,10 +27,10 @@ pub fn rc_info(h: u64, mut out: [f32]) -> i32 { info(h, mut out) }
 pub fn rc_picture(h: u64, frame: f32) -> i32 { picture(h, frame) }
 
 @export("rc_sheets")
-pub fn rc_sheets(h: u64, name: [u8], first: f32, last: f32) -> i32 { sheet(h, name, first, last) }
+pub fn rc_sheets(h: u64, name: [u8], first: f32, last: f32) -> i32 { provide { Host, Live } { sheet(h, name, first, last) } }
 
 @export("rc_film")
-pub fn rc_film(h: u64) -> i32 { film(h) }
+pub fn rc_film(h: u64) -> i32 { provide { Host, Live } { film(h) } }
 
 @export("rc_program")
 pub fn rc_program(h: u64) -> i32 { program(h) }

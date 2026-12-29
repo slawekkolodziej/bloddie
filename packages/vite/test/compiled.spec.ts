@@ -618,6 +618,20 @@ test('a script that writes a text for a while does not stop who looks at the fil
   expect(made.elementsProblem).toBe('a line changes')
 })
 
+test('a slow build reports the latest progress and a fast build stays quiet', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'no browser takes part')
+  const said: string[] = []
+  const during = busy(text => said.push(text), 20)
+  await during('compiling quick.json', async progress => progress(0.5, '50%'))
+  expect(said).toEqual([])
+  await during('compiling vessel.lottie', async progress => {
+    progress(0.2, '20%')
+    progress(0.45, '45%')
+    await new Promise(done => setTimeout(done, 35))
+  })
+  expect(said).toEqual(['Still compiling vessel.lottie, 45%'])
+})
+
 test('what takes long says what it is doing, less and less often, and what is quick says nothing', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'no browser takes part')
   const said: string[] = []

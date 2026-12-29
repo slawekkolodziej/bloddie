@@ -37,7 +37,7 @@ priv struct Care { finer: f32 = 1.0, exact: f32 = 1.0, literal: bool = false, tu
 /// A line that says what is in the file, with `@` when it needs each of its images, and the file. To be called before what draws `j.anim`.
 ///
 /// With `slots`, the colors of slots can change in it; see `slots.blood` for what that is about.
-pub fn film(h: u64, slots: bool) -> i32 {
+pub fn film(h: u64, slots: bool) -> i32 needs { flat.Progress } {
     with_job(h) { mut j =>
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
         match (move try film_of(mut j, slots)) {
@@ -48,7 +48,7 @@ pub fn film(h: u64, slots: bool) -> i32 {
 }
 
 /// What the file would have in it, for people.
-pub fn listing(h: u64) -> i32 {
+pub fn listing(h: u64) -> i32 needs { flat.Progress } {
     with_job(h) { mut j =>
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
         let (work, tints) = (0.0f32, Tints.new(j.anim.comp, j.pictures))
@@ -68,13 +68,14 @@ priv fn is_endless(comp: model.Comp) -> bool {
 /// In how many parts it looks at each frame: as often as screens show something new.
 priv fn parts_of(comp: model.Comp) -> f32 { geom.clamp((60.0 / comp.fps - 0.1).ceil(), 1.0, 12.0) }
 
-priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
+priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> needs { flat.Progress } fails { flat.Unfit } {
     if is_endless(j.anim.comp) { fail flat.Unfit { reason: TOO_LARGE } }
     let known: Vec<f32> = []
     let (best, idle) = (1e9f32, 0u64)
     let (care, work, tints) = (Care {}, 0.0f32, Tints.new(j.anim.comp, j.pictures))
     let last: u64 = 0
     for round in 0..ROUNDS + LAST.len() {
+        flat.Progress.report(0, round, ROUNDS + LAST.len())
         // Where looking closer does not help, it is what everything may be off that shows.
         if last == 0 { care.exact = if round < 3 { 1.0 } else if round < 5 { 2.0 } else { 4.0 } }
         let scene = scene_of(j.anim.comp, known, care, mut work, mut tints)?
@@ -82,6 +83,7 @@ priv fn film_of(mut j: Job, slots: bool) -> Vec<u8> fails { flat.Unfit } {
         let pictures = pictures_of(j, scene, tints)?
         let total: u64 = 0
         for p in pictures { total += p.data.len() }
+        flat.Progress.report(4, 0, 1)
         let file = flat.write(scene, pictures)
         let pair = Pair.new(j.anim.comp, file, j.pictures, tints)
         let (off, when, bad) = (0.0f32, 0.0f32, 0u32)
@@ -187,10 +189,11 @@ priv fn change(a: dlist.List, b: dlist.List) -> f32 {
 }
 
 /// What the evaluator draws at these moments, for `each`.
-priv fn draw_all(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints, times: Vec<f32>, gap: f32, each: |f32, dlist.List| -> bool) -> bool {
+priv fn draw_all(mut ev: eval.Evaluator, mut comp: model.Comp, mut tints: Tints, times: Vec<f32>, gap: f32, step: u32, each: |f32, dlist.List| -> bool) -> bool needs { flat.Progress } {
     let l = dlist.List.new()
     let done = comp.in_point - 1.0
     for i in 0..times.len() {
+        if i % 256 == 0 { flat.Progress.report(step, i, times.len()) }
         if times[i] <= done { continue }
         // A little later, so that rounding does not make it the moment before. But nothing comes after the last.
         let whole = i == 0 || times[i] - times[i - 1] < gap * 1.2
@@ -234,7 +237,7 @@ priv fn times_of(comp: model.Comp, move whole: Vec<f32>, gap: f32) -> Vec<f32> {
 }
 
 /// `known` are moments to look at besides those that are found. `work` goes up by what there was to do.
-priv fn scene_of(all: model.Comp, known: Vec<f32>, care: Care, mut work: f32, mut tints: Tints) -> flat.Scene fails { flat.Unfit } {
+priv fn scene_of(all: model.Comp, known: Vec<f32>, care: Care, mut work: f32, mut tints: Tints) -> flat.Scene needs { flat.Progress } fails { flat.Unfit } {
     for l in all.layers { if l.blurs != 0.0 && all.shutter[0] > 0.0 { fail flat.Unfit { reason: "it has motion blur, which only the engine draws" } } }
     // Scripts write into it, and stop for good where they fail. So everybody who draws starts with one that is new.
     let comp = all.clone()
@@ -250,7 +253,7 @@ priv fn scene_of(all: model.Comp, known: Vec<f32>, care: Care, mut work: f32, mu
     // Where the picture gets other parts.
     let (turns, start): (Vec<f32>, f32) = ([], comp.in_point)
     let (before, left) = (dlist.List.new(), "it has too many parts")
-    let few = draw_all(mut ev, mut comp, mut tints, frames, gap) { t, l =>
+    let few = draw_all(mut ev, mut comp, mut tints, frames, gap, 1) { t, l =>
         clocks.glance(t, l)
         if clocks.too_many() { return false }
         if colors_left(l) is .Some(why) { left = why; return false }
@@ -271,9 +274,12 @@ priv fn scene_of(all: model.Comp, known: Vec<f32>, care: Care, mut work: f32, mu
     stage.finer(care.exact)
     if care.literal { stage.cut_each() }
     let over: u32 = 0
-    let fits = draw_all(mut ev, mut comp, mut tints, times_of(comp, move frames, gap), gap) { t, l =>
+    let samples = 0u64
+    let fits = draw_all(mut ev, mut comp, mut tints, times_of(comp, move frames, gap), gap, 2) { t, l =>
         work += 200.0 + (l.path.pts.len() + l.nums.len()).to_f32()
         stage.add(t, l)
+        samples += 1
+        if samples == 4096 { flat.Progress.report(8, stage.spans(), samples) }
         over |= l.over
         stage.size() <= MOST_BYTES
     }

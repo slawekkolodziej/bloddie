@@ -20,7 +20,7 @@ Package {
         Dep { name: "rig", caps: [], allow_ffi: true }
         Dep { name: "image", source: .Blood }
     ]
-    ffi: Ffi { symbols: ["bc_*"] }
+    ffi: Ffi { symbols: ["bc_*", "progress"] }
     // acts_tests.blood plays real files.
     test_caps: [.Fs, .Stdio]
 }

@@ -17,5 +17,5 @@ Package {
         Dep { name: "sheets", caps: [] }
         Dep { name: "image", source: .Blood }
     ]
-    ffi: Ffi { symbols: ["rc_*"] }
+    ffi: Ffi { symbols: ["rc_*", "progress"] }
 }

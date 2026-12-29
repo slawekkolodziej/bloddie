@@ -141,7 +141,7 @@ test "a compiled file with a state machine says and shows what the engine does, 
             let h = open(src)
             for action in plan.actions {
                 if action.kind == .Theme {
-                    let _ = film(h, true)
+                    let _ = provide { flat.Quiet } { film(h, true) }
                     break
                 }
             }

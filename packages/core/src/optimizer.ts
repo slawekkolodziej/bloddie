@@ -22,6 +22,8 @@ import { base, css } from './styles.ts'
 type Bytes = Uint8Array | ArrayBuffer
 
 export interface OptimizeOptions {
+  /** Estimated share of the work, from 0 to 1. */
+  progress?: (share: number) => void
   /** The hosts that files may come from: `example.com`, or `*.example.com` for all its subdomains. Needed for a URL. */
   allow?: string[]
   /** How the page plays it, as for `markup()`. Choose `state-machine` for .lottie or .riv and `artboard` for .riv. */
@@ -148,7 +150,7 @@ const nameOf = (name: string, extension: string, data: Uint8Array) => `${name}-$
 /** By that the player knows which they are, also from who gives his files names of his own. */
 const marked = (url: string, extension: string) => (url.endsWith(extension) ? url : `${url}#${extension}`)
 
-export const optimizer = (host: Host): Optimize => async (from, { allow, attributes: given = {}, put, load, seconds = 30 } = {}) => {
+export const optimizer = (host: Host): Optimize => async (from, { allow, attributes: given = {}, put, load, seconds = 30, progress } = {}) => {
   const end = Date.now() + seconds * 1000
   let source: Buffer
   let url: URL | undefined
@@ -162,7 +164,13 @@ export const optimizer = (host: Host): Optimize => async (from, { allow, attribu
   } else source = bufferOf(from)
 
   const attributes = written(given)
-  const file = await open(host, source, end, load, given['state-machine'] === false ? { ...attributes, 'state-machine': 'false' } : attributes)
+  let last = 0
+  progress?.(0)
+  const report = (share: number) => {
+    if (share > last) progress?.(last = share)
+  }
+  const watching: Host = progress ? { ...host, convert: (data, options, most) => host.convert(data, { ...options, progress: report }, most) } : host
+  const file = await open(watching, source, end, load, given['state-machine'] === false ? { ...attributes, 'state-machine': 'false' } : attributes)
   const { about, problems } = file
   // The compiler has already selected the machine. Lottie checks this attribute at playback.
   if (about.riv) delete attributes['state-machine']
@@ -178,7 +186,10 @@ export const optimizer = (host: Host): Optimize => async (from, { allow, attribu
   const it = await file.prepare(name, attributes, { inline, most: STILL }, segment)
   const { still, elements } = it
   const size = { width: it.width || about.width!, height: it.height || about.height! }
-  const finish = (made: Pick<Optimized, 'src' | 'player'> & Partial<Optimized>): Optimized => ({ ...size, ...made, ...(problems.length && { problem: problems.join('; ') }), ...(problems.length && file.late() && { temporary: true }) })
+  const finish = (made: Pick<Optimized, 'src' | 'player'> & Partial<Optimized>): Optimized => {
+    report(1)
+    return { ...size, ...made, ...(problems.length && { problem: problems.join('; ') }), ...(problems.length && file.late() && { temporary: true }) }
+  }
 
   const reason = refusal(attributes) ?? tooMuch(attributes, it) ?? (!put && elements && elements.images.reduce((sum, { data }) => sum + data.length, 0) > inline ? 'the images are too large to put in the page' : undefined)
   host.explain?.(it.before, reason, it.modules)
