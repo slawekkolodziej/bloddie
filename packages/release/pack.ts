@@ -12,8 +12,9 @@ import { folder } from '../core/adapter.ts'
 
 const root = folder(import.meta.url)
 const player = join(root, '../player/')
-/** Bytes, packed and unpacked. What is larger has something in it that should not be. The base and its patches are 0.33 MB of the first. */
-const LIMITS = [5_100_000, 12_100_000] as const
+/** Bytes, packed and unpacked. What is larger has something in it that should not be. The base and its patches are 0.33 MB of the first, and the
+ * players for compiled files with a state machine 0.03 MB (docs/decisions/0013-compiled-state-machines.md). */
+const LIMITS = [5_150_000, 12_100_000] as const
 
 export function pack() {
   const dist = join(root, 'dist/')

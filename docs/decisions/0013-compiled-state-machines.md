@@ -70,6 +70,9 @@ Pages without a state machine: all wasm files are byte for byte the same as befo
 differ by up to 2 bytes packed, because the minifier names variables differently. `machine.js` of the engine grew from 2.58 to
 2.65 KB.
 
+The package is 5.11 MB packed now, with four more files for pages with such a file, and a larger compiler. Its limit was 5.1 MB and
+is 5.15 MB now.
+
 ## What we did not do
 
 - **Imports in scripts** (`import cell from './cell.lottie?bloddie'`). A forced compiled import plays without its state machine,

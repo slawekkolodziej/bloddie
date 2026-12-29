@@ -53,7 +53,7 @@ const worker = (name: string) => {
 /** A page whose compiled files have a state machine gets these in the place of page.js, films.js and its worker, and acts.js when such a file starts. */
 const acting = { define: { ...common.define, ACTS: 'true' } }
 const pages = (define: Record<string, string>, suffix = ''): BuildOptions => ({
-  ...common, entryPoints: { [`page${suffix}`]: 'src/page.ts', [`films${suffix}`]: 'src/films.ts' }, define: { ...define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },
+  ...common, entryPoints: { [`page${suffix}`]: 'src/page.ts', ...(!suffix && { films: 'src/films.ts' }) }, define: { ...define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },
   plugins: [{ name: 'one file', setup: (b) => (b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })), b.onResolve({ filter: /^\.\/interact\.js$/ }, () => ({ path: `${player}/interact.ts` })), b.onResolve({ filter: /^\.\/svg\.js$/ }, () => ({ path: './svg.js', external: true }))) }, replace({ 'download.ts': 'download.ts' })],
 })
 
@@ -110,7 +110,7 @@ writeFileSync(here('../player/dist/optimized.d.ts'), "export { BloddiePlayer } f
 const both = readFileSync(here('../player/dist/optimized.js'))
 console.log(`optimized.js       ${both.length} bytes, ${gzipSync(both, { level: 9 }).length} gzip, ${brotliCompressSync(both).length} brotli`)
 
-for (const name of ['page.js', 'films.js', 'page-acts.js', 'films-acts.js', 'acts.js', 'rig.wasm', 'css.js', ...[...WORKERS, ACTS].map((name) => `${name}.js`), ...Object.keys(BUILDS).map((name) => `${name}.wasm`)]) {
+for (const name of ['page.js', 'films.js', 'page-acts.js', 'acts.js', 'rig.wasm', 'css.js', ...[...WORKERS, ACTS].map((name) => `${name}.js`), ...Object.keys(BUILDS).map((name) => `${name}.wasm`)]) {
   if (!existsSync(resolve(outdir, name))) continue
   const data = readFileSync(resolve(outdir, name))
   console.log(`${name.padEnd(18)} ${data.length} bytes, ${gzipSync(data, { level: 9 }).length} gzip, ${brotliCompressSync(data).length} brotli`)

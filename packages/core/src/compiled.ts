@@ -33,7 +33,7 @@ const dist = slashes(fileURLToPath(new URL('../dist/', import.meta.url)))
 export const runtime = (build: string) => {
   const acts = isActing(build) ? ACTING : ''
   return {
-    css: `${dist}compiled/css.js`, page: `${dist}compiled/page${acts}.js`, films: `${dist}compiled/films${acts}.js`, worker: `${dist}compiled/${workerOf(build)}.js`, wasm: `${dist}compiled/${plain(build).replace(/^clock.*/, 'clock')}.wasm`,
+    css: `${dist}compiled/css.js`, page: `${dist}compiled/page${acts}.js`, films: `${dist}compiled/films.js`, worker: `${dist}compiled/${workerOf(build)}.js`, wasm: `${dist}compiled/${plain(build).replace(/^clock.*/, 'clock')}.wasm`,
     /** For files with a state machine: what the worker loads when the first of them starts. Their URLs go behind that of the wasm, with a `#` before each. */
     acts: acts ? [`${dist}compiled/acts.js`, `${dist}compiled/rig.wasm`] : [],
   }
