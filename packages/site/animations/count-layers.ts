@@ -1,7 +1,7 @@
 /**
  * How high the layers of the two tubes are. The page puts its labels where they begin, so both read it here. A layer has as much room in the tube
  * as its share of the files. The sediment lies in the round bottom, where a little is higher than between straight walls. For Lottie it is what
- * needs the full engine, and for Rive what doesn't work yet.
+ * stays as it is, and for Rive what doesn't work yet.
  */
 import corpus from '../src/data/corpus.json' with { type: 'json' }
 

@@ -91,7 +91,7 @@ import hero from './hero.json?bloddie'
   },
   html: {
     name: 'html',
-    say: 'One element and one line of script, without a build. The full engine loads when an animation is about to be visible.',
+    say: 'One element and one line of script, without a build. The player loads when an animation is about to be visible.',
     code: `<script type="module">
   import 'bloddie/element'
 </script>

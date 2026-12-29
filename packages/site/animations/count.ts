@@ -1,6 +1,6 @@
 /**
  * The blood count: two tubes, for Lottie and for Rive, that have settled into layers, as blood does in a centrifuge. CSS is light and on top, and
- * compiled files are most of it. The sediment is what needs the full engine, or for Rive what doesn't work yet, and that one is still asleep.
+ * compiled files are most of it. The sediment is what stays as it is, or for Rive what doesn't work yet, and that one is still asleep.
  * Now and then somebody shakes them, one after the other, and they settle again.
  */
 import { pupil, white } from './bloddie.ts'

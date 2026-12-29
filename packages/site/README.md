@@ -43,8 +43,10 @@ Bloddie is an optimizer for Lottie and Rive animations, as SVGO is for SVG files
 
 - First say what a visitor of the reader's page gets. Then say how. Blood, WebAssembly and workers come last.
 - Say what doesn't work or where others are better, at the place where somebody would wonder.
+- The three results have names for what happens to the file: *pure css*, *compiled* and *original*. Don't write about a small player and a full engine. Every player starts with a core
+  and gets more parts only if a file needs them. The documents say "full engine" for the player of original files, because the option is called `render="engine"`.
 - Lottie and Rive are not on the same level yet. Never write as if they were.
-- The three results have one color each, in all animations and texts: bone for CSS, red for compiled, dark red for the full engine.
+- The three results have one color each, in all animations and texts: bone for CSS, red for compiled, dark red for original.
 
 ### Layout
 

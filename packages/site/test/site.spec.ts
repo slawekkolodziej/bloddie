@@ -271,7 +271,7 @@ for (const width of [320, 360, 402, 600, 768, 861, 1024, 1241, 1280, 1760, 1920,
       await draws(page.locator(':is(.hero, .ward) bloddie-player').first())
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0)
       // Only the runner and the sea go on beyond the edges.
-      const cut = await page.evaluate(() => [...document.querySelectorAll('main *, header *')].filter((it) => { const { left, right, width } = it.getBoundingClientRect(); return width && (left < 0 || right > innerWidth + 0.5) && !it.closest('.run, footer, pre, svg, .skip, .pair') }).map((it) => it.className || it.tagName))
+      const cut = await page.evaluate(() => [...document.querySelectorAll('main *, header *')].filter((it) => { const { left, right, width } = it.getBoundingClientRect(); return width && (left < 0 || right > innerWidth + 0.5) && !it.closest('.run, footer, pre, svg, .skip, .swipe') }).map((it) => it.className || it.tagName))
       expect(cut, path).toEqual([])
     }
   })
@@ -288,17 +288,32 @@ test('a phone has one tube at a time, and swiping or a tab brings the other', as
   await expect(tubes.locator('ul').last()).toBeInViewport()
   await expect(rive).toHaveAttribute('aria-pressed', 'true')
   await expect(lottie).toHaveAttribute('aria-pressed', 'false')
-  await expect(page.locator('#beads i').last()).toHaveClass('on')
+  await expect(page.locator('#tubes + .beads i').last()).toHaveClass('on')
   await tubes.evaluate((it) => it.scrollTo({ left: 0 }))
   await expect(lottie).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('#beads i').first()).toHaveClass('on')
-  await expect(page.locator('#beads i').last()).not.toHaveClass('on')
+  await expect(page.locator('#tubes + .beads i').first()).toHaveClass('on')
+  await expect(page.locator('#tubes + .beads i').last()).not.toHaveClass('on')
   // Where there is room for both, nothing needs a tab.
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect(lottie).toBeHidden()
-  await expect(page.locator('#beads')).toBeHidden()
+  await expect(page.locator('#tubes + .beads')).toBeHidden()
   await expect(tubes.locator('ul').first()).toBeInViewport()
   await expect(tubes.locator('ul').last()).toBeInViewport()
+})
+
+test('a phone shows the three results one after the other', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  const cards = page.locator('.outcomes'), beads = page.locator('.outcomes + .beads i')
+  await scrollTo(cards)
+  await expect(beads).toHaveCount(await cards.locator('> li').count())
+  for (const i of [1, 2, 0]) {
+    await beads.nth(i).click()
+    await expect(cards.locator('h3').nth(i)).toBeInViewport({ ratio: 1 })
+    await expect(beads.nth(i)).toHaveClass('on')
+    await expect(page.locator('.outcomes + .beads .on')).toHaveCount(1)
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 })
 
 test('a file that somebody brings to the front page plays on Try, and so do the samples', async ({ page }) => {
@@ -323,7 +338,7 @@ test('a file that somebody brings to the front page plays on Try, and so do the 
   await expect(page.locator('#became em')).toHaveText('pure css', { timeout: 20000 })
 })
 
-test('the one that needs the full engine comes when somebody asks for it, and the page keeps the small player', async ({ page }) => {
+test('the one that stays a Lottie file comes when somebody asks for it, and the page keeps its player', async ({ page }) => {
   const loaded: string[] = []
   page.on('request', (request) => loaded.push(new URL(request.url()).pathname))
   await page.goto('/')

@@ -50,16 +50,19 @@ addEventListener('dragover', (event) => { if (files(event)) { event.preventDefau
 addEventListener('dragleave', (event) => { if (!event.relatedTarget) over(false) })
 addEventListener('drop', (event) => { if (files(event)) { event.preventDefault(); over(false); void bring(event.dataTransfer!.files[0]) } })
 
-// On a phone there is one tube at a time.
-const tubes = by('tubes'), [flips, beads] = ['flip', 'beads'].map((id) => [...by(id).children] as HTMLElement[]) as [HTMLElement[], HTMLElement[]]
-for (const all of [flips, beads]) all.forEach((it, i) => { it.onclick = () => tubes.scrollTo({ left: i * tubes.clientWidth }) })
-tubes.addEventListener('scroll', () => {
-  const at = Math.round(tubes.scrollLeft / tubes.clientWidth)
-  flips.forEach((flip, i) => { flip.ariaPressed = `${i === at}` })
-  beads.forEach((bead, i) => bead.classList.toggle('on', i === at))
-}, { passive: true })
+// On a phone there is one card at a time. The drops below, and tabs if there are some, say which, and bring the others.
+for (const cards of document.querySelectorAll<HTMLElement>('.swipe')) {
+  const beads = [...cards.nextElementSibling!.children] as HTMLElement[], flips = cards.previousElementSibling ? ([...cards.previousElementSibling.children] as HTMLElement[]) : []
+  const far = () => cards.scrollWidth - cards.clientWidth, last = beads.length - 1
+  for (const all of [flips, beads]) all.forEach((it, i) => { it.onclick = () => cards.scrollTo({ left: (far() * i) / last }) })
+  cards.addEventListener('scroll', () => {
+    const at = Math.round((cards.scrollLeft / far()) * last)
+    flips.forEach((flip, i) => { flip.ariaPressed = `${i === at}` })
+    beads.forEach((bead, i) => bead.classList.toggle('on', i === at))
+  }, { passive: true })
+}
 
-// The one that needs the full engine has a page of its own.
+// The one that stays a Lottie file has a page of its own.
 by('sing').onclick = () => {
   const place = by('resident'), frame = Object.assign(document.createElement('iframe'), { src: place.dataset.src, title: 'A cell that sings' })
   by('sing').textContent = 'loading'

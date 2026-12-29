@@ -87,9 +87,9 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       <p class="early"><strong>Pre-alpha.</strong> Things can still break and change. <span class="phrase">Please don't use it in life support systems.</span></p>
     </div>
     <figure class="eyepiece">
-      <Bloddie src={lab} data-name="lab" autoplay loop role="img" aria-label="Animation files fall into a machine. A drop in its window looks at each one, and what is left of it goes into one of three test tubes: pure CSS, compiled, or full engine." width={640} height={676} />
+      <Bloddie src={lab} data-name="lab" autoplay loop role="img" aria-label="Animation files fall into a machine. A drop in its window looks at each one, and what is left of it goes into one of three test tubes: pure CSS, compiled, or original." width={640} height={676} />
       <figcaption>
-        <ul class="tubes"><li><b>pure css</b> no player</li><li><b>compiled</b> a small player</li><li><b>full engine</b> for the rest</li></ul>
+        <ul class="tubes"><li><b>pure css</b> no player</li><li><b>compiled</b> a small player</li><li><b>original</b> kept as it is</li></ul>
         <p>This machine is a Lottie file, too: <data value="lab.json"></data> before, <data value="lab.size"></data> after.</p>
       </figcaption>
     </figure>
@@ -100,37 +100,37 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       <div class="about">
         <h2 id="count">blood count</h2>
         <p>We collected {collected.lottie.files} Lottie and {collected.rive.files} Rive files from websites, apps and open source projects. We tested Bloddie on each of them. Here are the results.</p>
-        <p>Bloddie compares its frames with the original ones. If they differ, it keeps the full engine. This catches most mistakes, but it can't promise that every pixel is the same. <a class="out" href={`${repository}/blob/main/docs/corpus.md#what-a-build-makes-of-it`}>How we counted</a></p>
+        <p>Bloddie compares its frames with the original ones. If they differ, it keeps the original Lottie file. This catches most mistakes, but it can't promise that every pixel is the same. <a class="out" href={`${repository}/blob/main/docs/corpus.md#what-a-build-makes-of-it`}>How we counted</a></p>
       </div>
       <div class="counts">
         <div class="flip" id="flip"><button type="button" aria-pressed="true">lottie</button><button type="button" aria-pressed="false">rive</button></div>
-        <div class="pair" id="tubes">
+        <div class="pair swipe" id="tubes">
           <article aria-label="Lottie">
             <div class="count" style={heights(tubes.lottie)}>
               <h3><em>lottie</em></h3>
-              <p class="big"><b>{collected.lottie.light}%</b> don't need the full engine.</p>
-              <Bloddie src={count} data-name="count" autoplay loop role="img" aria-label="A test tube for Lottie. CSS floats on top, compiled files fill most of it, and the full engine is a little sediment at the bottom. Somebody shakes it, and it settles again." width={240} height={620} />
+              <p class="big"><b>{collected.lottie.light}%</b> can be optimized.</p>
+              <Bloddie src={count} data-name="count" autoplay loop role="img" aria-label="A test tube for Lottie. CSS floats on top, compiled files fill most of it, and the few that stay as they are lie at the bottom. Somebody shakes it, and it settles again." width={240} height={620} />
               <ul>
                 <li class="is-css"><b>{collected.lottie.share.css}%</b> <span>pure css</span> <small>{collected.lottie.css} files<i>. No player, no script.</i></small></li>
-                <li class="is-compiled"><b>{collected.lottie.share.compiled}%</b> <span>compiled</span> <small>{collected.lottie.compiled} files. All of them on a page share one small player.</small></li>
-                <li class="is-engine"><b>{collected.lottie.share.rest}%</b> <span>full engine</span> <small>Only {collected.lottie.rest} files needed it, often because a font or an image is missing. Adding it can be enough to get rid of the engine.</small></li>
+                <li class="is-compiled"><b>{collected.lottie.share.compiled}%</b> <span>compiled</span> <small>{collected.lottie.compiled} files. A small player draws them, and a page needs it only once.</small></li>
+                <li class="is-engine"><b>{collected.lottie.share.rest}%</b> <span>original</span> <small>Only {collected.lottie.rest} files stay as they are, often because a font or an image is missing. Adding it can be enough.</small></li>
               </ul>
             </div>
           </article>
           <article aria-label="Rive">
             <div class="count" style={heights(tubes.rive)}>
               <h3><em>rive</em></h3>
-              <p class="big"><b>{collected.rive.light}%</b> don't need Rive's own player.</p>
+              <p class="big"><b>{collected.rive.light}%</b> can be optimized.</p>
               <Bloddie src={countRive} render="raster" data-name="count-rive" autoplay loop role="img" aria-label="A test tube for Rive. A thin layer of CSS floats on top, and compiled files fill most of it. Below them, the files that don't work yet are asleep. Somebody shakes it, and it settles again." width={240} height={620} />
               <ul>
                 <li class="is-css"><b>{collected.rive.share.css}%</b> <span>pure css</span> <small>{collected.rive.css} files</small></li>
                 <li class="is-compiled"><b>{collected.rive.share.compiled}%</b> <span>compiled</span> <small>{collected.rive.compiled} files</small></li>
-                <li class="is-not"><b>{collected.rive.share.rest}%</b> <span>not yet</span> <small>{collected.rive.rest} files don't work yet. Many have scripts, which only Rive's own player can run, and Bloddie has no full engine for Rive. <a href="#plays">See what else is missing</a>.</small></li>
+                <li class="is-not"><b>{collected.rive.share.rest}%</b> <span>not yet</span> <small>{collected.rive.rest} files don't work yet. Many have scripts, which only Rive's own player can run. <a href="#plays">See what else is missing</a>.</small></li>
               </ul>
             </div>
           </article>
         </div>
-        <p class="beads" id="beads" aria-hidden="true"><i class="on"></i><i></i></p>
+        <p class="beads" aria-hidden="true"><i class="on"></i><i></i></p>
       </div>
     </section>
 
@@ -142,12 +142,12 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
           <li>It tries <strong>CSS</strong> first.</li>
           <li>If CSS can't play it, or gets too large, it <strong>compiles</strong> the file.</li>
           <li>It compares the result with the original.</li>
-          <li>If they differ, it keeps the Lottie file and uses the <strong>full engine</strong>.</li>
+          <li>If they differ, it keeps the <strong>original</strong> Lottie file.</li>
         </ol>
-        <p>All Lottie files on a page share one player: the small one or the full engine, never both.</p>
+        <p>The player comes in parts, too. The ones for images or effects, for example, only load if an animation needs them.</p>
       </div>
       <div>
-        <ul class="outcomes">
+        <ul class="outcomes swipe">
           <li class="is-css">
             <Bloddie src={platelet} data-name="platelet" autoplay loop role="img" aria-label="A platelet floats and waves." width={260} height={260} />
             <h3>pure css</h3>
@@ -157,17 +157,18 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
           <li class="is-compiled">
             <Bloddie src={cells} data-name="cells" autoplay loop role="img" aria-label="Under a microscope: red blood cells drift by while a stern white one follows a germ." width={260} height={260} />
             <h3>compiled</h3>
-            <p>The build does the math in advance, so the small player only has to draw.</p>
+            <p>The build does the math in advance, so the player only has to draw.</p>
             <dl><div><dt>lottie</dt><dd><data value="cells.json"></data></dd></div><div><dt>after</dt><dd><data value="cells.size"></data></dd></div><div><dt>player</dt><dd>{player} KB, shared</dd></div></dl>
           </li>
           <li class="is-engine">
             <div class="resident" id="resident" data-src={`${base}/resident${html}`}><img src={red.still} alt="A red blood cell with a smile." width="260" height="260" loading="lazy" /></div>
-            <h3>full engine</h3>
-            <p>This one sings when you tap it. In Lottie files, sound and state machines need the full engine.</p>
+            <h3>original</h3>
+            <p>This one sings when you tap it. Lottie files with sound or a state machine stay as they are, and the player loads extra parts for them.</p>
             <dl><div><dt>lottie</dt><dd>{kb(redSize)}</dd></div><div><dt>after</dt><dd>the same file</dd></div><div><dt>player</dt><dd>{engine} KB</dd></div></dl>
             <p class="hint"><button type="button" class="link" id="sing">load it here</button></p>
           </li>
         </ul>
+        <p class="beads" aria-hidden="true"><i class="on"></i><i></i><i></i></p>
         <p class="fine">A larger file can still make a smaller page. The platelet grew as CSS, but it needs no player. That saves about {player} KB, unless another animation on the page needs the player anyway.</p>
         <details class="made">
           <summary>what the build made of all Lottie files on this page</summary>
@@ -287,9 +288,9 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             { name: 'compiled', value: cost.raster.kb, ours: true, note: 'the default' },
             { name: 'lottie-web light', value: cost.light.kb },
             { name: 'lottie-web', value: cost.lottie.kb },
-            { name: 'full engine', value: cost.live.kb, ours: true, note: 'any file, all features' },
+            { name: 'original file', value: cost.live.kb, ours: true, note: 'any file, all features' },
           ])} />
-          <p class="fine">The zipped download of a page, the player and one animation. More animations add only their own files. The build uses the full engine only when a file needs it.</p>
+          <p class="fine">The zipped download of a page, the player and one animation. More animations add only their own files. An original file needs the most player code, so the build only keeps it when it has to.</p>
         </div>
         <div slot="start">
           <Bars head="until you see it, then until it moves" unit="ms, less is better" rows={best([
@@ -298,7 +299,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             { name: 'lottie-web light', value: cost.light.seen, then: cost.light.ms },
             { name: 'compiled', value: cost.raster.seen, then: cost.raster.ms, ours: true },
             { name: 'lottie-web', value: cost.lottie.seen, then: cost.lottie.ms },
-            { name: 'full engine', value: cost.live.seen, then: cost.live.ms, ours: true, note: 'without a build' },
+            { name: 'original file', value: cost.live.seen, then: cost.live.ms, ours: true, note: 'without a build' },
           ])} />
           <p class="fine">With a build, the first frame comes <a href="#sight">together with the text</a>. <span class="whole">lottie-web</span> light starts to move a little sooner than a compiled file. Measured in Chromium (CPU slowed down 4×, 1.6 Mbit/s, empty cache).</p>
         </div>
@@ -306,7 +307,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
           <Bars head="the main thread, while a small animation plays" unit="ms per second, less is better" rows={best([
             { name: 'css', value: cost.css.busy, ours: true },
             { name: 'compiled', value: cost.raster.busy, ours: true },
-            { name: 'full engine', value: cost.live.busy, ours: true },
+            { name: 'original file', value: cost.live.busy, ours: true },
             { name: 'lottie-web', value: cost.lottie.busy },
             { name: 'lottie-web light', value: cost.light.busy },
           ])} />

@@ -356,9 +356,9 @@ footer a { cursor: pointer }
   .dish { margin: 10px 0 0; width: 100%; max-width: 600px; justify-self: center }
 }
 @media (max-width: 700px) {
-  .outcomes { grid-template-columns: minmax(0, 1fr) }
-  .outcomes li { display: block }
-  .outcomes :is(bloddie-player, .resident) { margin: auto; width: 200px }
+  /* The next one looks in from the side. */
+  .outcomes { grid-template-columns: repeat(3, 86%); gap: 0 16px; margin: 0 -20px; padding: 0 20px; scroll-padding: 0 20px }
+  .outcomes :is(bloddie-player, .resident) { width: 220px }
 }
 @media (max-width: 1100px) {
   .lying .about { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px }
@@ -368,20 +368,22 @@ footer a { cursor: pointer }
   .count i { display: none }
   .count ul { min-height: calc((1 - var(--rest)) * var(--high) + 175px) }
 }
-/* On a phone one card is there at a time, and one swipes to the other. */
+/* On a phone one card is there at a time, and one swipes to the next. */
 @media (max-width: 700px) {
   .lying .about { display: block }
   .js .flip { display: grid; grid-template-columns: 1fr 1fr }
   .js .flip button { font-size: 19px; line-height: 26px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; text-align: center; padding: 10px 0 9px; background: var(--box); border-top: 3px solid var(--red) }
   .js .flip [aria-pressed=false] { background: none; color: var(--grey); border-color: var(--line); font-weight: 400 }
-  .js .pair { grid-template-columns: 100% 100%; gap: 0; background: var(--box); overflow: auto hidden; scroll-snap-type: x mandatory; scroll-behavior: smooth; scrollbar-width: none; overscroll-behavior-x: contain }
-  .js .pair::-webkit-scrollbar { display: none }
-  .js .pair article { scroll-snap-align: start; scroll-snap-stop: always }
+  .js .pair { grid-template-columns: 100% 100%; gap: 0; background: var(--box) }
+  .outcomes, .js .pair { overflow: auto hidden; scroll-snap-type: x mandatory; scroll-behavior: smooth; scrollbar-width: none; overscroll-behavior-x: contain }
+  .swipe::-webkit-scrollbar { display: none }
+  .swipe > * { scroll-snap-align: start; scroll-snap-stop: always }
   .js .pair h3 { display: none }
   .js .count { grid-template-rows: auto 1fr; padding-bottom: 0 }
-  .js .beads { display: flex; justify-content: center; background: var(--box); padding: 4px 0 14px }
+  .js .beads { display: flex; justify-content: center; padding: 14px 0 0 }
+  .js .pair + .beads { background: var(--box); padding: 4px 0 14px }
   .beads i { padding: 8px; cursor: pointer }
-  /* Two drops: the one of the card that is there is full. */
+  /* A drop for each card. The one of the card that is there is full. */
   .beads i::before { content: ""; display: block; width: 13px; height: 13px; border: 2px solid var(--grey); border-radius: 0 50% 50%; rotate: 45deg; transition: background .2s, border-color .2s }
   .beads .on::before { background: var(--red); border-color: var(--red) }
   html:not(.js) .pair { grid-template-columns: minmax(0, 1fr); gap: 28px }
@@ -397,7 +399,7 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .visit { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 10; opacity: 0; color-scheme: dark; pointer-events: none }
 .visit.open { opacity: 1 }
 .visit.open:not(.done) { pointer-events: auto }
-@media (prefers-reduced-motion: reduce) { .js .open #links a, #menu i, #menu i::before, #menu i::after, .js nav::before { transition: none } html, .js .pair { scroll-behavior: auto } .js .egg, .js .trial, .js .about .hint { display: none } .calm { display: block } }
+@media (prefers-reduced-motion: reduce) { .js .open #links a, #menu i, #menu i::before, #menu i::after, .js nav::before { transition: none } html, .outcomes, .js .pair { scroll-behavior: auto } .js .egg, .js .trial, .js .about .hint { display: none } .calm { display: block } }
 
 /* The other page */
 .ward { max-width: 1360px; margin: 34px auto 90px; padding: 0 48px; display: grid; grid-template-columns: 330px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 24px 56px }

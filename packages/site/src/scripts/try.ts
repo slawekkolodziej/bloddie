@@ -268,7 +268,7 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   show.free ||= !!preview?.build.startsWith('acts')
   counted = acts
   if (!again) tell('optimized', {
-    became: html ? 'pure css' : player === 'engine' ? 'full engine' : 'compiled',
+    became: html ? 'pure css' : player === 'engine' ? 'original' : 'compiled',
     parts: [['your file', after], ...now],
     note: [html ? 'The optimized version is HTML and CSS. The browser plays it without a player.' : '', explain(result.problem)].filter(Boolean).join(' '),
     first, save: moved ? undefined : { url, name: file.name.replace(/\.[^.]+$/, '') + ext },

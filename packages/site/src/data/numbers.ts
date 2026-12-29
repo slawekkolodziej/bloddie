@@ -50,7 +50,7 @@ export const phone = ['A', 'B', 'C', 'D', 'E', 'F'].map((file, i) => ({ file, bl
 
 /** docs/decisions/0003-flat-files.md, "Measurements": ms per frame, geometric mean of 10 website files. */
 const frames = table(flat, 'CPU of the whole browser and GPU, ms per frame, geometric mean of 10 files')
-export const frame = ([['compiled', 'Rasterizer'], ['full engine', 'Live engine'], ['lottie-web, svg', 'lottie-web svg'], ['compiled, 2d canvas', '2D canvas']] as const).map(([name, its]) => {
+export const frame = ([['compiled', 'Rasterizer'], ['original file', 'Live engine'], ['lottie-web, svg', 'lottie-web svg'], ['compiled, 2d canvas', '2D canvas']] as const).map(([name, its]) => {
   const [cpu, gpu, cpu1000, gpu1000] = row(frames, its)
   return { name, cpu: cpu!, gpu: gpu!, cpu1000: cpu1000!, gpu1000: gpu1000!, ours: !its.startsWith('lottie-web') }
 })
@@ -68,7 +68,7 @@ const collect = ({ files, css, compiled, ...others }: typeof corpus.lottie) => {
   if (share.css + share.compiled !== light || light + share.rest !== 100) throw new Error('src/data/numbers.ts: the rounded shares do not add up to 100')
   return { files: grouped(files), css: grouped(css), compiled: grouped(compiled), rest: grouped(rest), share, light }
 }
-/** `rest` needs the full engine, or doesn't work if it is a Rive file. */
+/** `rest` stays as it is, or doesn't work if it is a Rive file. */
 export const collected = { lottie: collect(corpus.lottie), rive: collect(corpus.rive) }
 
 /** scripts/bench-lab.ts, as on the benchmark page. */
