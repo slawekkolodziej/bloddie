@@ -7,7 +7,7 @@ import { basename, extname } from 'node:path'
 import { appNeeds, cssNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors, Film } from './convert.ts'
 import { SOUND } from './css.ts'
-import { ACTS, wantsSound, type Attributes, type Backend, type Render } from './elements.ts'
+import { wantsSound, type Attributes, type Backend, type Render } from './elements.ts'
 import type { FontUse } from './fonts.ts'
 import type { Prepared } from './prepare.ts'
 import { codeOf, escaped, ownScripts, type Auto, type Said, type Script } from './scripts.ts'
@@ -44,15 +44,14 @@ export function autos({ render, name, get, open, unfit, letter }: Tools) {
   /** Whether any of these tags needs a player at all. */
   let plays = false
   let decided: { /** Only CSS moves them. */ styled?: Styled[]; /** Why not, and whose reason that is. */ noCss?: { why: string; path?: string }; why?: string; /** Whether the app itself says so. */ sure?: boolean; /** Whose reason that is, if it is one of the files. */ who?: string; made: Map<string, Compiled> } | undefined
-  const keyOf = ({ path, colors }: Pick<Auto, 'path' | 'colors'>) => `${path}\n${colors.theme ?? ''}`
+  const keyOf = ({ path, colors }: Pick<Auto, 'path' | 'colors'>) => JSON.stringify([path, colors.theme, colors.machine])
   // The uncompiled URL of an import depends on its query, even when a script turns sound on later.
   let originals: Auto[] = []
 
   /** Why the engine has to play a file, by what is in it and what the app does. */
-  function fileNeeds({ colors, attributes }: Auto, { film, problem }: Compiled, said: Said) {
+  function fileNeeds({ colors }: Auto, { film, problem }: Compiled, said: Said) {
     if (!film) return problem
-    if (film.facts.acts) return ACTS
-    if (attributes['state-machine'] !== undefined && attributes['state-machine'] !== 'false') return ACTS
+    if (film.unacted) return film.unacted
     return stiffness(film, ownScripts(said).map((it) => ({ ...it, who: it.name })), colors.theme)
   }
 
@@ -64,6 +63,7 @@ export function autos({ render, name, get, open, unfit, letter }: Tools) {
     const some: Styled[] = []
     let used = 0
     for (const { path, colors } of all) {
+      if (typeof colors.machine === 'string') return { path, why: 'a state machine controls it' }
       // One URL stands for one of them.
       if (some.some((it) => it.path === path)) return { path, why: 'it has several themes' }
       const attributes = { autoplay: '', loop: '', ...(colors.theme && { theme: colors.theme }) }

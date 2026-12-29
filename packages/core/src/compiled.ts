@@ -120,8 +120,9 @@ const LIVE = [
  * that runs don't if the tag says which one that is: the build has put it into the file. A script that chooses one itself gets the engine.
  */
 function harmless(code: string, text: string, index: number, attributes?: Attributes) {
+  if (text === 'state-machine' && /[?&]$/.test(code.slice(0, index))) return true
   const called = /^\s*\(/.test(code.slice(index + text.length))
-  if (/^stateMachine(Stop|SetInput|FireEvent)$/.test(text) && called) return !!attributes && isActed(attributes)
+  if (/^stateMachine(Stop|SetInput|FireEvent)$/.test(text) && called) return attributes ? isActed(attributes) : /[?&]state-machine(?:=|&|["'`])/.test(code)
   return /^stateMachine[A-Z]/.test(text) && !(text === 'stateMachineStart' && called)
 }
 

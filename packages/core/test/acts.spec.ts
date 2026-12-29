@@ -1,10 +1,11 @@
 /** Compiled files with a state machine: a page of a build plays them as the engine does, and loads what that takes when they come near. */
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
 import { expect, test, type Page } from '@playwright/test'
-import { zip } from '../../player/test/chirp.ts'
+import { listen, tape, zip } from '../../player/test/chirp.ts'
 import { adapters } from './adapters.ts'
 import type { Case } from './cases.ts'
-import { kinds } from './page.ts'
+import { kinds, watch } from './page.ts'
 import { serve } from './serve.ts'
 
 /** A box of 40 on the left that goes to the right within 60 frames, with a marker at each end. */
@@ -32,13 +33,47 @@ it.addEventListener('frame', ({ detail }) => (window.at = detail))`
 const tag = (file: string, becomes: 'compiled' | 'engine', attributes = {}) => ({ file, becomes, attributes: { id: 'switch', style: 'width:200px;display:block', ...attributes } })
 const line = { file: 'line', becomes: 'compiled' as const, attributes: { id: 'line', autoplay: '', loop: '', style: 'width:200px' } }
 const pages: Record<string, Case> = {
+  red: { script, items: [tag('red.lottie', 'compiled', { 'state-machine': 'red', sound: '' })] },
+  live: { script, items: [tag('red.lottie', 'engine', { 'state-machine': 'red', sound: '', render: 'engine' })] },
   acted: { script, items: [tag('switch.lottie', 'compiled', { 'state-machine': 'm' }), line] },
+  timed: { script, items: [tag('timer.lottie', 'compiled', { 'state-machine': 'm' })] },
+  link: { script, items: [tag('link.lottie', 'compiled', { 'state-machine': 'm', 'open-urls': 'example.org' })] },
   // The file says that it has one, and it is a long way down.
   far: { script, items: [line, tag('starts.lottie', 'compiled', { style: 'width:200px;display:block;margin-top:5000px' })] },
   // Only the engine blends.
   blend: { script, items: [tag('blend.lottie', 'engine', { 'state-machine': 'm' }), { ...line, becomes: 'engine' }] },
 }
 
+for (const [name, make] of Object.entries(adapters)) test(`${name}: a machine on an imported file and a tag beside a Rive program`, async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium' || name === 'webpack-html')
+  test.setTimeout(90_000)
+  const adapter = make({ mixed: {
+    items: [tag('starts.lottie', 'compiled'), { file: 'door.riv', becomes: 'riv', attributes: { id: 'door', style: 'width:100px;display:block' } }],
+    script: `import item from './switch.lottie?bloddie&state-machine=m'
+import { markup } from 'MARKUP'
+document.body.insertAdjacentHTML('beforeend', markup(item, { id: 'imported', style: 'display:block;width:100px' }))`,
+  } }, `mixed-${name}`)
+  writeFileSync(`${adapter.files}switch.lottie`, archive(machine()))
+  writeFileSync(`${adapter.files}starts.lottie`, archive(machine(), { initial: { stateMachine: 'm' } }))
+  const { folder } = await adapter.build()
+  const host = await serve(folder)
+  const { wrong, asked } = watch(page)
+  try {
+    await page.goto(host.url + adapter.path('mixed'))
+    await expect.poll(async () => wrong.length ? wrong : kinds(page), { timeout: 8000, message: name }).toEqual([['switch', 'compiled'], ['door', 'riv'], ['imported', 'compiled']])
+    if (!['webpack', 'rspack'].includes(name)) await expect.poll(() => asked.some(url => /rig.*\.wasm/.test(url))).toBe(true)
+    for (const id of ['switch', 'imported']) {
+      await page.locator('#' + id).evaluate((it: any) => {
+        it.addEventListener('stateMachineStateEntered', (e: CustomEvent) => it.dataset.state = e.detail.state)
+        it.player.stateMachineSetInput('on', true)
+      })
+      await expect(page.locator('#' + id)).toHaveAttribute('data-state', 'b')
+    }
+    expect(wrong).toEqual([])
+  } finally { host.close() }
+})
+
+test.describe('Vite pages', () => {
 // One build for all of them.
 test.describe.configure({ mode: 'serial' })
 
@@ -47,6 +82,14 @@ let said: string
 let site: Awaited<ReturnType<typeof serve>>
 test.beforeAll(async ({ browserName }) => {
   const adapter = adapters.vite!(pages, `acts-${browserName}`)
+  writeFileSync(`${adapter.files}red.lottie`, readFileSync(new URL('../../site/src/anim/red.lottie', import.meta.url)))
+  const timer = machine()
+  Object.assign(timer.states[0]!, { transitions: [{ type: 'Transition', toState: 'b', guards: [{ type: 'Numeric', inputName: '@elapsedTime', conditionType: 'GreaterThan', compareTo: 0.6 }] }] })
+  Object.assign(timer.states[1]!, { transitions: [] })
+  writeFileSync(`${adapter.files}timer.lottie`, archive(timer))
+  const link = machine()
+  link.interactions[0]!.actions.unshift(...['example.org', 'example.net'].map(host => ({ type: 'OpenUrl', url: `https://${host}/`, target: '_blank', inputName: '' })))
+  writeFileSync(`${adapter.files}link.lottie`, archive(link))
   writeFileSync(`${adapter.files}switch.lottie`, archive(machine()))
   writeFileSync(`${adapter.files}starts.lottie`, archive(machine(), { initial: { stateMachine: 'm' } }))
   writeFileSync(`${adapter.files}blend.lottie`, archive(machine({ type: 'Tweened', duration: 0.2, easing: [0, 0, 1, 1] })))
@@ -62,6 +105,89 @@ const requests = (page: Page) => {
 }
 const saidBy = (page: Page) => page.evaluate(() => (window as any).said as unknown[][])
 const frame = (page: Page) => page.evaluate(() => (window as any).at as number)
+
+test('elapsed time stops while the machine is out of view', async ({ page }) => {
+  await page.goto(`${site.url}timed.html`)
+  await expect.poll(() => saidBy(page)).toContainEqual(['StateEntered', 'a'])
+  const it = page.locator('#switch')
+  await it.evaluate(el => el.style.marginTop = '5000px')
+  await page.waitForTimeout(1000)
+  expect(await saidBy(page)).not.toContainEqual(['StateEntered', 'b'])
+  await it.scrollIntoViewIfNeeded()
+  await expect.poll(() => saidBy(page)).toContainEqual(['StateEntered', 'b'])
+})
+
+test('a keyboard control changes state with reduced motion under CSP', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.route('**/acted.html', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, headers: { ...response.headers(), 'Content-Security-Policy': "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:" } })
+  })
+  await page.goto(`${site.url}acted.html`)
+  await expect.poll(() => saidBy(page)).toContainEqual(['StateEntered', 'a'])
+  await page.evaluate(() => {
+    const button = document.body.appendChild(document.createElement('button'))
+    button.onclick = () => (document.getElementById('switch') as any).player.stateMachineSetInput('on', true)
+    button.focus()
+  })
+  await page.keyboard.press('Enter')
+  await expect.poll(() => saidBy(page)).toContainEqual(['StateEntered', 'b'])
+  await expect.poll(() => frame(page)).toBe(60)
+})
+
+test('red plays the same random notes on both clocks', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium')
+  await page.addInitScript(listen)
+  await page.addInitScript(tape)
+  let seed = 42
+  const notes = Array.from({ length: 10 }, () => (seed = seed * 16807 % 2147483647) % 12)
+  const play = async (name: string) => {
+    const sizes = new Map<string, number>()
+    const read: Promise<void>[] = []
+    const collect = (response: import('@playwright/test').Response) => {
+      const path = new URL(response.url()).pathname
+      if (/\.(js|wasm|bin|score|lottie)$/.test(path)) read.push(response.body().then(bytes => {
+        sizes.set(path, Math.min(bytes.length, gzipSync(bytes, { level: 9 }).length))
+      }))
+    }
+    page.on('response', collect)
+    await page.goto(`${site.url}${name}.html`)
+    await expect.poll(() => saidBy(page)).toContainEqual(['StateEntered', 'away'])
+    const cell = page.locator('#switch')
+    await cell.click()
+    const pitches = []
+    for (const note of notes) {
+      const before = await cell.evaluate((it: any, note) => {
+        it.player.stateMachineSetInput('here', true)
+        it.player.stateMachineSetInput('note', note)
+        it.player.stateMachineFireEvent('hit')
+        return window.given.all
+      }, note)
+      await expect.poll(() => page.evaluate(() => window.given.all), { intervals: [10] }).toBeGreaterThan(before)
+      await page.waitForTimeout(120)
+      pitches.push(await page.evaluate(() => window.heard().pitch))
+    }
+    await expect.poll(() => page.evaluate(() => window.given.open)).toBe(0)
+    page.off('response', collect)
+    await Promise.all(read)
+    console.log(name, sizes.size, [...sizes.values()].reduce((a,b) => a+b, 0), pitches)
+    expect([...sizes.keys()].some(path => path.includes('rig-'))).toBe(name === 'red')
+    return pitches
+  }
+  const live = await play('live')
+  const compiled = await play('red')
+  compiled.forEach((value, i) => expect(Math.abs(value - live[i]!)).toBeLessThan(60))
+})
+
+test('open-urls allows only a listed host after a click', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.open = url => { ((window as any).opened ??= []).push(url); return null }
+  })
+  await page.goto(`${site.url}link.html`)
+  await expect.poll(() => saidBy(page)).toContainEqual(['StateEntered', 'a'])
+  await page.locator('#switch').click({ position: { x: 40, y: 100 } })
+  await expect.poll(() => page.evaluate(() => (window as any).opened)).toEqual(['https://example.org/'])
+})
 
 test('a tag with a state machine is compiled, and does what the machine says', async ({ page, browserName }) => {
   const all = requests(page)
@@ -114,4 +240,5 @@ test('a machine that only the engine can run gets the engine, and the build says
   await page.goto(`${site.url}blend.html`)
   await expect.poll(() => kinds(page)).toEqual([['switch', 'engine'], ['line', 'engine']])
   expect(said).toMatch(/blend\.lottie[^\n]*not compiled: its state machine blends from one state into the next/)
+})
 })

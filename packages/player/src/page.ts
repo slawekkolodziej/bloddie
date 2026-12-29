@@ -54,7 +54,7 @@ const margins = new Map<string, IntersectionObserver>()
 
 /** Written out, so that bundlers find them. */
 const helpers: Record<Helper, () => Promise<{ serve(port: MessagePort, canvas?: HTMLCanvasElement): void }>> = {
-  svg: () => import('./svg.js'),
+  svg: ENGINE ? () => import('./svg.js') : undefined!,
   interact: () => import('./interact.js') as Promise<any>,
 }
 

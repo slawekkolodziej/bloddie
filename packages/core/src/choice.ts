@@ -232,7 +232,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
     const plain = ({ film, free, colors }: (typeof both)[number]) => (free && !opens(code, colors) ? { ...film, facts: { ...film.facts, slots: 0 } } : film)
     const { backend, build, notes } = together(both.map(plain), both.map(({ backend }) => backend))
     notes.forEach((note, i) => note && warn(both[i]!.path, `can't use "canvas" and uses "raster" instead: ${note}`))
-    return (app = { backend, build: full ? FULL[backend] : build, sound: both.some(({ film }) => !!film.score) })
+    return (app = { backend, build: full ? FULL[backend] + (build.endsWith('-acts') ? '-acts' : '') : build, sound: both.some(({ film }) => !!film.score) })
   }
 
   /** For a page with a player of its own: forgets what the others share, until somebody calls the answer. */

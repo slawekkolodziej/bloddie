@@ -52,7 +52,8 @@ export default async function (this: LoaderContext<{ choices: Choices; element: 
   const all = riv ? [] : choices.auto.films()
   const sound = !!choices.app()?.sound || all.some(({ film }) => film.score)
   const files = riv ? choices.rivApp() && rivRuntime(choices.rivApp()!) : choices.app() && runtime(choices.app()!.build, sound)
-  const start = `import { start } from ${JSON.stringify(riv ? this.resourcePath : all.length ? runtime('', sound).films : runtime('', sound).page)}\n`
+  const runtimeFiles = runtime(choices.app()?.build ?? '', sound)
+  const start = `import { start } from ${JSON.stringify(riv ? this.resourcePath : all.length ? runtimeFiles.films : runtimeFiles.page)}\n`
   if (!files) return start
   const { worker, wasm } = files
   const known = await Promise.all(all.map(async ({ path, film, loud }) => [url(basename(path), (await choices.live(path, loud)).data), url(`${basename(path, extname(path))}.bin`, film.data) + (film.score ? ` + '#sound=' + ${url(basename(path) + '.score', film.score)}` : '')]))
@@ -60,5 +61,6 @@ export default async function (this: LoaderContext<{ choices: Choices; element: 
   const finished = url(basename(wasm), readFileSync(wasm))
   // With both kinds of files in the build, a page that has both makes each player of the base and a patch.
   const wasmUrl = lends(builds.compiled, builds.riv) ? lend(riv ? 'riv' : 'compiled', builds as Record<'compiled' | 'riv', string>, finished, (path) => url(basename(path), readFileSync(path))) : finished
-  return `${start}start({ workerUrl: ${url(basename(worker), readFileSync(worker))}, wasmUrl: ${wasmUrl} }${known.length ? `, ${known.flat().join(` + '|' + `)}` : ''})`
+  const extra = riv ? '' : runtimeFiles.acts.map((path) => ` + '#' + ${url(basename(path), readFileSync(path))}`).join('')
+  return `${start}start({ workerUrl: ${url(basename(worker), readFileSync(worker))}, wasmUrl: ${wasmUrl}${extra} }${known.length ? `, ${known.flat().join(` + '|' + `)}` : ''})`
 }
