@@ -48,7 +48,7 @@ pub fn score(s: parse.Sounds) -> Vec<Note> {
     let stride = (frames * s.steps.len().to_f32() / MAX_LOOKUPS).ceil().max(1.0)
     let count = (frames / stride).ceil().to_u32()
     for v in s.voices {
-        let decibels = is_ever_negative(s.comp, v.level)
+        let decibels = is_in_decibels(s.comp, v.level)
         let line: Option<Line> = .None
         // The speed of the note before, if this one goes on with it.
         let before: f32 = 0.0
@@ -138,15 +138,22 @@ priv fn place_at(s: parse.Sounds, v: parse.Voice, decibels: bool, frame: f32) ->
     if at >= 0.0 && at < 1.0e5 { .Some(Place { frame, at, gain }) } else { .None }
 }
 
-/// Percent, as lottie-web has it. The plugin for After Effects writes levels as they are there if it is told not to mix
-/// them into the sound, which is in decibels: 0 is as loud as it was, and what is less is below it. No percent is.
+/// Percent, as lottie-web has it, or decibels, where 0 is as loud as it was.
 priv fn gain_at(comp: model.Comp, level: model.Prop, decibels: bool, t: f32) -> f32 {
     let x = num_at(comp, level, t, 100.0)
     unit(if decibels { geom.exp2(x / 6.0206) } else { x * 0.01 })
 }
 
-priv fn is_ever_negative(comp: model.Comp, p: model.Prop) -> bool {
+/// The plugin for After Effects writes levels as they are there if it is told not to mix them into the sound, which is in
+/// decibels. No percent is below 0, and nobody has a sound in a file that is at 0 percent all the time.
+priv fn is_in_decibels(comp: model.Comp, p: model.Prop) -> bool {
     if p.dims == 0 { return false }
-    for i in p.keys.at..p.keys.at + p.keys.len { if comp.nums[comp.keys[i].from] < 0.0 || comp.nums[comp.keys[i].to] < 0.0 { return true } }
-    comp.nums[p.at] < 0.0
+    let (low, high) = (comp.nums[p.at], comp.nums[p.at])
+    for i in p.keys.at..p.keys.at + p.keys.len {
+        for at in [comp.keys[i].from, comp.keys[i].to] {
+            low = low.min(comp.nums[at])
+            high = high.max(comp.nums[at])
+        }
+    }
+    low < 0.0 || high <= 0.0
 }

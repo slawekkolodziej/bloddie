@@ -13,6 +13,9 @@ The picture needs no new drawing commands. CSS remains silent. An active state m
 The scan covered 7,886 of 7,892 open list entries on disk, plus the older collections. Six website files were absent.
 One malformed ZIP could not be enumerated. We counted only animations with all their sounds and fonts available.
 The one complete open animation with sound, Happy birthday, compiled. All six site archives compiled too.
+A second search found 46 more, all from one public collection of learning widgets. All of them compiled too. They showed two mistakes
+in how the engine reads sound, both corrected: it lost the sounds in precomps if the first level had one too, and it took a level of 0 for
+silence. After Effects writes 0 decibels for a sound that nobody changed, and most of these files have that.
 We left out 17 incomplete animations: ten lacked sibling sounds, five needed fonts, and two pointed to files on other computers.
 `optimize()` fell back on `vessel.lottie` at its default 30 seconds. With Try's 120 seconds it finished in 41 seconds.
 In Firefox, Try took over a minute to prepare `drop.lottie` in a browser test. The test now uses the shorter `inside.lottie`.
