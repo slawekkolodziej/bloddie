@@ -264,7 +264,7 @@ for (const name of names) {
       // The door is an import of the site, and has the finished build for it.
       const programs = ['riv/acts-full.wasm', 'riv/acts-shapes-core.wasm', 'riv/acts-sheet.wasm', 'riv/reel-sheet.wasm']
       expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
-        'compiled/all-slots.wasm', 'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', ...(name === 'astro' ? [] : ['compiled/drawings.wasm']), 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/pictures.wasm', 'compiled/shapes.wasm']),
+        'compiled/all-slots.wasm', 'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', ...(name === 'astro' ? [] : ['compiled/drawings.wasm']), 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/pictures.wasm']), 'compiled/rig.wasm', ...(name === 'esbuild' ? [] : ['compiled/shapes.wasm']),
         'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', ...levels, 'machine.wasm', 'rare.wasm', ...programs, 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
       ])
       for (const file of all.filter((file) => /\.(wasm|js|json|bin|score)$/.test(file) && !(name === 'esbuild' && file.replace('.js', '') in cases))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)

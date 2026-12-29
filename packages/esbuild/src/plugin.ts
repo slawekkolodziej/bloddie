@@ -121,8 +121,8 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
     const base = host.modules && !host.publicPath && !serves ? 'import.meta.url' : 'document.baseURI'
     const start = (page: string, files: string[], call: string) => `import { start } from ${JSON.stringify(page)}\n${files.map((id, i) => `import file${i} from ${JSON.stringify(id)}\n`).join('')}const [workerUrl, wasmUrl, ...films] = [${files.map((_, i) => `file${i}`)}].map((it) => new URL(it, ${base}).href)\nstart(${call})`
     async function app(kind: 'compiled' | 'riv', builds: typeof full, films: ReturnType<Choices['auto']['films']> = []): Promise<Loaded> {
-      const sound = !!all.app()?.sound || films.some(({ film }) => film.score)
-      const files = runtime(builds.compiled, sound)
+      const sound = serves || !!all.app()?.sound || films.some(({ film }) => film.score)
+      const files = runtime(serves ? FULL.raster + '-acts' : builds.compiled, sound)
       const { page, worker, wasm } = kind === 'riv' ? rivRuntime(builds.riv) : files
       const known = await Promise.all(films.map(async ({ path, film, loud }) => [out.add(basename(path), (await all.live(path, loud)).data), out.add(`${basename(path, extname(path))}.bin`, film.data)]))
       const scores = films.flatMap(({ path, film }, i) => film.score ? [{ i, id: out.add(basename(path) + '.score', film.score) }] : [])

@@ -250,7 +250,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   if (player && made?.backend !== 'engine' && (open || imports.length || together)) {
     rest.forEach(({ path, attributes }, i) => choices.share(path, asksToCompile(attributes) ? (attributes.render as Backend) : (choices.render as Backend), colors[i]))
     // A development server knows no last import.
-    player = open ? 'auto/auto' : page.put ? 'app/app' : `${made!.backend}/${FULL[made!.backend as Backend]}`
+    player = open ? 'auto/auto' : page.put ? 'app/app' : `${made!.backend}/${FULL[made!.backend as Backend]}${made!.build.endsWith('-acts') ? '-acts' : ''}`
   }
 
   const loud = await Promise.all(rest.map(async ({ attributes, it }) => !player && it.sounds && (await heard(attributes))))

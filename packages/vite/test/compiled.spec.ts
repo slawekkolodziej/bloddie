@@ -672,7 +672,7 @@ test('development shows what a build will, and a build says what became of each'
   rmSync(root, { recursive: true })
 })
 
-test('a file that is to be heard gets the engine, and one that is not says that it is silent', async ({ page }, info) => {
+test('a compiled file can play sound, and a silent build says so', async ({ page }, info) => {
   const root = info.outputPath('site') + '/'
   mkdirSync(root, { recursive: true })
   const [line] = JSON.parse(readFileSync(new URL('../example/orbit.json', import.meta.url), 'utf8')).layers
@@ -694,8 +694,8 @@ test('a file that is to be heard gets the engine, and one that is not says that 
   const customLogger = { ...createLogger('silent'), info: say, warn: say, warnOnce: say }
   await build({ root, base: './', configFile: false, customLogger, cacheDir: root + 'cache', build: { rollupOptions: { input: Object.keys(pages).map((name) => `${root}${name}.html`) } }, plugins: [bloddie()] })
   const text = said.join('\n')
-  expect(text).toMatch(/loud\.json: engine, .*not compiled: sound needs the engine; not CSS: sound needs the engine/)
-  expect(text).toMatch(/loud\.json can't become CSS: sound needs the engine/)
+  expect(text).toMatch(/loud\.json: compiled for raster, .*sound .* separately; not CSS: CSS cannot play sound/)
+  expect(text).toMatch(/loud\.json can't become CSS: CSS cannot play sound/)
   expect(text).toMatch(/loud\.json: CSS, .*, without sound/)
   expect(text).toMatch(/loud\.json: compiled for raster, .*, without sound/)
   expect(text).not.toMatch(/still\.json.*(sound|heard)/)
@@ -932,7 +932,7 @@ test('what an app may do to the colors of its imports', () => {
   expect([opens(`{ theme: 'dark' }`, { theme: 'sun' }), opens('x.setSlot(a)', { theme: 'sun' })]).toEqual([false, true])
   const one = film(['width'], ['ink'])
   expect(asksTooMuch([one], `x.setSlot('ink', a)`)).toEqual([{}])
-  expect(asksTooMuch([{ ...one, facts: { acts: 1 } }], '')).toEqual([{ warning: expect.stringMatching(/starts with a state machine/) }])
+  expect(asksTooMuch([{ ...one, facts: { acts: 1, acted: 1 } }], '')).toEqual([{}])
   expect(asksTooMuch([one], `x.setSlot('width', a)`)).toEqual([{ problem: expect.stringMatching(/"width"/) }])
   // It may be about the other one, or about nothing that is not a color.
   expect(asksTooMuch([one, film([], ['width'])], `x.setSlot('width', a)`)).toEqual([{ warning: expect.stringMatching(/"width"/) }, {}])

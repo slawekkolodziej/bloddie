@@ -117,7 +117,8 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
           if (marked!.includes('data-compiled="app/')) emit.emitFile({ type: 'chunk', id: APP, name: 'bloddie' })
           if (marked!.includes('data-riv="app"')) emit.emitFile({ type: 'chunk', id: RIV_APP, name: 'bloddie-riv' })
           const said = await page.said()
-          const src = needsElement(marked!, writtenFor(said, !server)) ? ELEMENT : marked!.includes('data-compiled="auto/') ? AUTO : undefined
+          // A local tag can point at the very file a script imports. Only a hashed URL identifies a server-built import.
+          const src = needsElement(marked!, writtenFor(said)) ? ELEMENT : marked!.includes('data-compiled="auto/') ? AUTO : undefined
           const own = server && said.settled?.length && (said.element || src === ELEMENT)
           return { html: marked!, tags: [...(src ? [{ tag: 'script', attrs: { type: 'module', src }, injectTo: 'head' as const }] : []), ...(own ? [OWN_ENGINE] : [])] }
         },
