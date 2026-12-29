@@ -122,7 +122,8 @@ const LIVE = [
 function harmless(code: string, text: string, index: number, attributes?: Attributes) {
   if (text === 'state-machine' && /[?&]$/.test(code.slice(0, index))) return true
   const called = /^\s*\(/.test(code.slice(index + text.length))
-  if (/^stateMachine(Stop|SetInput|FireEvent)$/.test(text) && called) return attributes ? isActed(attributes) : /[?&]state-machine(?:=|&|["'`])/.test(code)
+  // An import can select its machine in another module or in the manifest.
+  if (/^stateMachine(Stop|SetInput|FireEvent)$/.test(text) && called) return !attributes || isActed(attributes)
   return /^stateMachine[A-Z]/.test(text) && !(text === 'stateMachineStart' && called)
 }
 

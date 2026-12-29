@@ -65,9 +65,12 @@ export async function whole(source: Buffer, load: ReturnType<typeof loader> | un
       let room = 64 << 20
       let selected = false
       const files = original.map(file => {
-        if (machine !== undefined && file.name === 'manifest.json' && file.size <= room && !selected) {
-          const manifest = JSON.parse(unpack(file, room).toString())
-          room -= file.size
+        if (machine !== undefined && file.name === 'manifest.json' && !selected) {
+          if (file.size > room || (file.method !== 0 && file.method !== 8)) throw new Error('unsupported manifest')
+          const bytes = unpack(file, file.size)
+          if (bytes.length !== file.size) throw new Error('inconsistent manifest size')
+          const manifest = JSON.parse(bytes.toString())
+          room -= bytes.length
           const initial = manifest.initial ??= {}
           if (machine === false) delete initial.stateMachine
           else initial.stateMachine = machine || initial.stateMachine || manifest.stateMachines?.[0]?.id

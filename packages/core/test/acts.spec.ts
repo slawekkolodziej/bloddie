@@ -75,6 +75,25 @@ document.body.insertAdjacentHTML('beforeend', markup(item, { id: 'imported', sty
   } finally { host.close() }
 })
 
+test('a separate script steers the machine from the manifest', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium')
+  const adapter = adapters.vite!({ steered: { items: [], script: `import item from './starts.lottie?bloddie'
+import { markup } from 'MARKUP'
+import { steer } from './steer.js'
+document.body.insertAdjacentHTML('beforeend', markup(item, { id: 'switch', style: 'display:block;width:100px' }))
+${script}
+it.addEventListener('stateMachineStart', () => steer(it.player))` } }, 'steered')
+  writeFileSync(`${adapter.files}steer.js`, `export function steer(player) { player.stateMachineSetInput('on', true) }`)
+  writeFileSync(`${adapter.files}starts.lottie`, archive(machine(), { initial: { stateMachine: 'm' } }))
+  const { folder } = await adapter.build()
+  const host = await serve(folder)
+  try {
+    await page.goto(host.url + adapter.path('steered'))
+    await expect.poll(() => kinds(page)).toEqual([['switch', 'compiled']])
+    await expect.poll(() => page.evaluate(() => (window as any).said)).toContainEqual(['StateEntered', 'b'])
+  } finally { host.close() }
+})
+
 test('a named import starts its machine when a blend requires the engine', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium')
   const adapter = adapters.vite!({ fallback: { items: [], script: `import item from './blend.lottie?bloddie&state-machine=m'
@@ -176,8 +195,12 @@ test('red plays the same random notes on both clocks', async ({ page, browserNam
     const start = AudioBufferSourceNode.prototype.start
     const starts: number[][] = (window as any).starts = []
     AudioBufferSourceNode.prototype.start = function (...args) {
-      const samples = this.buffer?.getChannelData(0)
-      starts.push([this.playbackRate.value, samples?.length ?? 0, samples?.[100] ?? 0])
+      // The scheduler may also queue the next note, eight seconds away. The next hit cancels it.
+      if ((args[0] ?? 0) <= this.context.currentTime + 0.12) {
+        const samples = this.buffer?.getChannelData(0)
+        // The player can speed up a late attack by 1%. Compare the actual semitone.
+        starts.push([Math.round(12 * Math.log2(this.playbackRate.value)), samples?.length ?? 0, samples?.[100] ?? 0])
+      }
       return start.apply(this, args)
     }
   })
@@ -197,18 +220,16 @@ test('red plays the same random notes on both clocks', async ({ page, browserNam
     await expect.poll(() => saidBy(page)).toContainEqual(['StateEntered', 'away'])
     const cell = page.locator('#switch')
     await page.mouse.click(1, 1)
-    const counts = []
     const pitches = []
     for (const note of notes) {
       const before = await cell.evaluate((it: any, note) => {
         it.player.stateMachineSetInput('here', true)
         it.player.stateMachineSetInput('note', note)
         it.player.stateMachineFireEvent('hit')
-        return window.given.all
+        return (window as any).starts.length
       }, note)
-      await expect.poll(() => page.evaluate(() => window.given.all), { intervals: [10] }).toBeGreaterThan(before)
+      await expect.poll(() => page.evaluate(() => (window as any).starts.length), { intervals: [10] }).toBe(before + 1)
       await page.waitForTimeout(120)
-      counts.push(await page.evaluate(() => window.given.all) - before)
       pitches.push(await page.evaluate(() => window.heard().pitch))
     }
     await expect.poll(() => page.evaluate(() => window.given.open)).toBe(0)
@@ -217,10 +238,11 @@ test('red plays the same random notes on both clocks', async ({ page, browserNam
     console.log(name, sizes.size, [...sizes.values()].reduce((a, b) => a + b, 0))
     expect([...sizes.keys()].some(path => path.includes('rig-'))).toBe(name === 'red')
     expect(pitches.filter(pitch => pitch > 0).length).toBeGreaterThan(7)
-    return { counts, starts: await page.evaluate(() => (window as any).starts as number[][]) }
+    return page.evaluate(() => (window as any).starts as number[][])
   }
   const live = await play('live')
   const compiled = await play('red')
+  expect(compiled).toHaveLength(notes.length)
   expect(compiled).toEqual(live)
 })
 
