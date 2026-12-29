@@ -69,14 +69,14 @@ const { players: engines, modules } = playerSizes(workerOf, workerFor), kb = (by
 const engine = Math.round([...engines.engine!, ...modules.filter(([name]) => ['unpacking', 'state machine', 'sound'].includes(name))].reduce((sum, [, bytes]) => sum + bytes, 0) / 1024)
 const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
 ---
-<Page title="Bloddie: the optimizer for Lottie and Rive animations" description="Your build already shrinks images, CSS and JavaScript. Bloddie does the same for animations: some become pure CSS, others small files, and each page loads only the player it needs.">
+<Page title="Bloddie: the optimizer for Lottie and Rive animations" description="Your build already shrinks images, CSS and JavaScript. Bloddie takes care of your animations: some become pure CSS, others small files, and each page loads only the player it needs.">
   <a class="skip" href="#main">skip to the text</a>
   <Nav here="front" />
   <header class="hero">
     <div class="intro">
       <Bloddie src={mark} data-name="mark" segment="0,540" data-inside={`${base}/inside${html}`} autoplay loop role="img" aria-label="bloddie" class="mark" width={700} height={420} />
       <h1>Meet the missing <span>animation optimizer.</span></h1>
-      <p class="lead">Your build already shrinks images, CSS and JavaScript. Bloddie does the same for <em>Lottie</em> and <em>Rive</em> animations. It makes lighter versions that look the same, and ships only the player code that your page needs. <span class="phrase">Sometimes that is none.</span></p>
+      <p class="lead">Your build already shrinks images, CSS and JavaScript. Bloddie takes care of your <em>Lottie</em> and <em>Rive</em> animations. It makes lighter versions that look the same, and ships only the player code that your page needs. <span class="phrase">Sometimes that is none.</span></p>
       <p class="actions"><a class="push" href={`${base}/try${html}`}>try your animation</a><a class="push quiet" href={`${base}/benchmark${html}`}>see the benchmark</a></p>
       <Tabs id="get" label="How to get it" tabs={{ npm: 'npm', pnpm: 'pnpm', yarn: 'yarn', bun: 'bun' }}>
         <div slot="npm"><pre tabindex="0"><code>npm install bloddie</code></pre></div>
