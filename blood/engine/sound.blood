@@ -6,7 +6,7 @@ priv const FILE_WORDS: u64 = 4
 priv const NOTE_WORDS: u64 = 8
 
 @inline(never)
-priv fn write_score(json: [u8], mut out: [u32]) -> i32 {
+pub fn write_score(json: [u8], mut out: [u32]) -> i32 {
     let s = try { parse.read_sounds(json)? } catch { e => return error_code(e) }
     let notes = eval.score(s)
     let size = (HEAD + s.files.len() * FILE_WORDS + notes.len() * NOTE_WORDS) * 4
@@ -35,7 +35,7 @@ priv fn write_score(json: [u8], mut out: [u32]) -> i32 {
 
 /// The bytes of a file in an archive, four in a number.
 @inline(never)
-priv fn unpack_file(data: [u8], name: [u8], mut out: [u32]) -> i32 {
+pub fn unpack_file(data: [u8], name: [u8], mut out: [u32]) -> i32 {
     let file = try { parse.unpacked(data, name)? } catch { e => return error_code(e) }
     if file.len() <= out.len() * 4 {
         for i in 0..file.len() {

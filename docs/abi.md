@@ -128,6 +128,11 @@ The engine only knows which sound plays when. The host loads, decodes and plays 
 animation costs nothing more until somebody wants to hear it. It needs the module `sound` for JSON, and `zip` for an archive or gzip. Without the module it
 returns `-5`. `bl_needs` never asks for `sound`.
 
+The build calls `bc_sound(data: [u8], name: [u8], mut out: [u32]) -> i32` in `precompile.wasm`.
+It uses the same functions and output as `bl_sound`, without a player handle or module downloads.
+Only the compiler exports `bc_flac(data: [u8], mut out: [u8]) -> u32`. It returns the number of FLAC bytes written.
+Zero means keep the input. Pass an output buffer as large as the input, up to 16 MB.
+
 - **JSON** gives a score:
   - the number of files, the number of notes, and the frame rate,
   - for each file four numbers: at which byte its folder `u` starts and how long that is, and the same for its name `p`. JSON escapes are still in them.
@@ -140,7 +145,7 @@ returns `-5`. `bl_needs` never asks for `sound`.
 The rules for the content are those of lottie-web:
 
 - A layer of type 6 plays from `ip` to `op`, and only while the precomps around it play. `st`, `sr` and `tm` say where in the sound it is.
-- `au.lv` is the volume in percent. The left channel counts. If a level is ever below 0, it is in decibels, as in After Effects. Its plugin can write such values.
+- `au.lv` is the volume in percent. The left channel counts. If a level is ever below 0, or never above 0, it is in decibels, as in After Effects: 0 is as loud as it was. The plugin for After Effects writes such values.
 - Hidden layers are silent. There is also silence where time stands still or is faster than 8 times.
 - A file has up to 64 layers with sound, counted once for each use of their precomp, and 4096 notes.
 

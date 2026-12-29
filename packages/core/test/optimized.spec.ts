@@ -4,12 +4,13 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname } from 'node:path'
-import { inflateRawSync } from 'node:zlib'
+import { gunzipSync, inflateRawSync } from 'node:zlib'
 import { door, glow, GREEN, RED, slide } from '../../rive/test/make.ts'
 import { FORMAT } from '../../tiny/format.ts'
 import { markup } from '../src/markup.ts'
 import { optimize, type OptimizeOptions } from '../src/optimize.ts'
 import { photo } from './adapters.ts'
+import { chirp, listen, sounding, zip } from '../../player/test/chirp.ts'
 
 const k = (value: unknown) => ({ a: 0, k: value })
 const rect = (color: number[], line: object[] = []) => ({ ty: 4, ip: 0, op: 120, st: 0, ks: {}, shapes: [{ ty: 'rc', p: k([50, 50]), s: { a: 1, k: [{ t: 0, s: [40, 40], i: { x: 1, y: 1 }, o: { x: 0, y: 0 } }, { t: 120, s: [90, 90] }] }, r: k(0) }, ...line, { ty: 'fl', c: k(color), o: k(100) }] })
@@ -67,21 +68,27 @@ test.setTimeout(60_000)
 // the unpacked animation and every other output, including stills, as-is.
 function unpacked(result: Awaited<ReturnType<typeof optimize>>, saved: Record<string, string>) {
   if (result.player !== 'compiled' && result.player !== 'program') return { result, saved }
-  const [url = '', marker] = result.src.split('#')
+  const [picture = '', sound] = result.src.split('#sound=')
+  const [url = '', marker] = picture.split('#')
   const inline = url.startsWith('data:')
   const encoded = inline ? url.split(',')[1]! : saved[url]!
   const animation = inflateRawSync(Buffer.from(encoded, 'base64'))
   const src = marker ?? (inline ? url.split(',')[0] : url.slice(url.indexOf('.')))
   delete saved[url]
-  return { result: { ...result, src }, animation, saved }
+  const raw = sound && Buffer.from(saved[sound]!, 'base64')
+  const score = raw && raw[0] === 31 && raw[1] === 139 ? gunzipSync(raw) : raw
+  if (sound) delete saved[sound]
+  return { result: { ...result, src }, animation, score, saved }
 }
 
 test('browser and Node emit identical animations after unpacking', async ({ page }) => {
   await page.goto(base)
   files['photo.json'] = file([0, 0, 1], [...lacking[0]], [{ ...lacking[1][0], e: 1, p: `data:image/png;base64,${photo.toString('base64')}` }])
-  for (const name of ['hop.json', 'logo.json', 'drop.lottie', 'sea.riv', 'door.riv', 'slide.riv', 'blue.json', 'photo.json', 'linked.json']) {
+  const song = sounding()
+  files['pcm.json'] = Buffer.from(JSON.stringify({ ...song, layers: [...song.layers, rect([1, 0, 0])] }))
+  for (const name of ['hop.json', 'logo.json', 'drop.lottie', 'pcm.json', 'sea.riv', 'door.riv', 'slide.riv', 'blue.json', 'photo.json', 'linked.json']) {
     const linked = name === 'linked.json'
-    const attributes = name === 'drop.lottie' ? { ...how, render: 'compiled' } : how
+    const attributes = name === 'drop.lottie' || name === 'pcm.json' ? { ...how, render: 'compiled', sound: true } : how
     const data = Buffer.from(files[linked ? 'blue.json' : name] ?? readFileSync(new URL(`../../site/src/anim/${name}`, import.meta.url)))
     const saved: Record<string, string> = {}
     const expected = await optimize(data, { attributes, load: linked ? () => photo : undefined, put(name, data) {
@@ -132,6 +139,39 @@ const SMALL = ['optimized.js', 'plugins/compiled/raster-images-slots.js', 'plugi
 /** What a file that needs more adds to the base. */
 const patch = (level: string) => [`plugins/levels/${level}.patch.wasm`, 'plugins/levels/patch.js']
 const ENGINE = ['engine.wasm', 'optimized.js', 'worker.js']
+
+for (const path of ['inline', 'embedded', 'beside', 'root', 'archive']) test(`compiled sound starts on demand, ${path}`, async ({ page }) => {
+  const song = sounding(path === 'embedded' ? undefined : path === 'root' || path === 'inline' ? '/chirp.wav' : 'chirp.wav')
+  const json = JSON.stringify({ ...song, layers: [...song.layers, rect([1, 0, 0])] })
+  const source = path === 'archive' ? zip({
+    'manifest.json': JSON.stringify({ version: '2', animations: [{ id: 'song' }] }),
+    'a/song.json': json,
+    'u/chirp.wav': chirp(),
+  }) : Buffer.from(json)
+  files['chirp.wav'] = chirp()
+  const result = await optimize(source, {
+    attributes: { sound: true, ...how },
+    load: (name) => Buffer.from(files[name]!),
+    put: path === 'inline' ? undefined : (name, data) => {
+      files[name] = data
+      return `/${name}`
+    },
+  })
+  expect(result).toMatchObject({ player: 'compiled', sound: true })
+  if (path === 'inline') expect(result.src).toContain('#sound=data:')
+  else expect(result.src.length).toBeLessThan(4000)
+  await page.addInitScript(listen)
+  const { asked, wrong } = await open(page, markup(result, { id: 'song', ...how }))
+  await moves(page, 'song')
+  expect(asked.some((url) => url.endsWith('.score'))).toBe(false)
+  await page.locator('#song').click()
+  await page.evaluate(() => (document.querySelector('bloddie-player') as any).player.set({ sound: true, volume: 0.5 }))
+  await expect.poll(() => page.evaluate(() => window.heard().level)).toBeGreaterThan(0.1)
+  expect(asked.some((url) => url.includes('engine.wasm'))).toBe(false)
+  await page.evaluate(() => (document.querySelector('bloddie-player') as any).player.set({ volume: 0 }))
+  await expect.poll(() => page.evaluate(() => window.heard().level)).toBe(0)
+  expect(wrong).toEqual([])
+})
 
 test('a paused compiled image gets sharper on growth and releases the larger size on shrink', async ({ page }) => {
   const uri = `data:image/png;base64,${photo.toString('base64')}`

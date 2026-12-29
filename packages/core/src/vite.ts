@@ -1,5 +1,7 @@
 /** `import hero from './hero.json?bloddie'` in Vite, and the files of the player: for the plugin, and for Astro. */
 import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { keep } from './disk.ts'
 import { basename, dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin, ResolvedConfig, Rolldown, ViteDevServer } from 'vite'
@@ -7,7 +9,7 @@ import { QUERY } from './attributes.ts'
 import type { Choices } from './choice.ts'
 import type { BuiltAnimation } from './markup.ts'
 import { FULL, lend, lends, RIV_FULL, rivRuntime, runtime } from './compiled.ts'
-import { imported, styledFor } from './pages.ts'
+import { filmUrl, imported, styledFor } from './pages.ts'
 import { autoImport, bringsEngine, codeOf, compiledImport, conflict, follow, slashes, type Auto } from './scripts.ts'
 import type { Backend } from './elements.ts'
 
@@ -43,6 +45,12 @@ export const ELEMENT = '/@bloddie-element'
 export const OWN_ENGINE = { tag: 'meta', attrs: { name: 'bloddie-player', content: 'engine' }, injectTo: 'head' } as const
 /** How the development server serves a file from anywhere. */
 export const served = (path: string) => `@fs${path[0] === '/' ? '' : '/'}${path}`
+
+export function serveScore(config: ResolvedConfig, data: Uint8Array) {
+  const file = join(config.cacheDir, 'bloddie', createHash('sha256').update(data).digest('hex') + '.score')
+  keep(file, data)
+  return config.base + served(slashes(file))
+}
 /** Stand for URLs until all modules are known. */
 const LATE = { workerUrl: 'bloddie:late:worker', wasmUrl: 'bloddie:late:wasm' }
 const LATE_FILMS = 'bloddie:late:films'
@@ -53,7 +61,7 @@ const LATE_RIV = { workerUrl: 'bloddie:late:rivworker', wasmUrl: 'bloddie:late:r
 
 /** The file that starts the player, if the bundler has made one of it alone. */
 export const appIn = (bundle: Rolldown.OutputBundle, app = APP) =>
-  Object.values(bundle).find((it) => it.type === 'chunk' && it.moduleIds.includes(`\0${app}`) && it.moduleIds.every((id) => id[0] === '\0' || (app === APP ? /\/compiled\/(page|films)\.js$/ : /\/riv\/page\.js$/).test(id)))?.fileName
+  Object.values(bundle).find((it) => it.type === 'chunk' && it.moduleIds.includes(`\0${app}`) && it.moduleIds.every((id) => id[0] === '\0' || (app === APP ? /\/compiled\/(page|films)(-sound)?\.js$/ : /\/riv\/page\.js$/).test(id)))?.fileName
 
 /** Reads a module as soon as it is there. Else its imports are missing if it is just being loaded, and with Rollup always. */
 export async function read(context: Pick<Rolldown.PluginContext, 'load'>, id: string) {
@@ -169,9 +177,13 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const riv = id === `\0${RIV_APP}`
       if (riv || id.startsWith(`\0${APP}`)) {
         const backend = (id.split('?')[1] ?? 'raster') as Backend
-        const files: { page: string; worker: string; wasm: string } = riv ? rivRuntime(RIV_FULL) : runtime(FULL[backend])
         const films = !riv && build && (plain ? choices.auto.free : await decide(this))
-        if (films) files.page = runtime('').films
+        const requested = [...choices.shared.values()].filter(({ colors }) => colors.sound)
+        // A server can receive another import later. In a build an option on a silent file costs nothing.
+        const sound = !build || choices.auto.films().some(({ film }) => film.score) ||
+          (await Promise.all(requested.map(({ path, colors, free }) => free ? choices.open(path, colors) : choices.compile(path, colors)))).some(({ film }) => film?.score)
+        const files: { page: string; worker: string; wasm: string } = riv ? rivRuntime(RIV_FULL) : runtime(FULL[backend], sound)
+        if (films) files.page = runtime('', sound).films
         const urls = build ? `start(${JSON.stringify(riv ? LATE_RIV : LATE)}${films ? `, ${JSON.stringify(LATE_FILMS)}` : ''})` : `import workerUrl from ${JSON.stringify(files.worker + '?url')}\nimport wasmUrl from ${JSON.stringify(files.wasm + '?url')}\nstart({ workerUrl, wasmUrl })`
         return `import { start } from ${JSON.stringify(files.page)}\n${urls}`
       }
@@ -184,7 +196,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const [path, query] = id.split('?') as [string, string]
       this.addWatchFile(path)
       const put = (name: string, source: Uint8Array | string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source })}__`
-      const { all, backend, auto, riv: own } = await imported(path, query, choices, build ? put : undefined, plain && !build)
+      const { all, backend, auto, riv: own } = await imported(path, query, choices, build ? put : undefined, plain && !build, build ? undefined : (data) => serveScore(config, data))
       // The development server serves the file itself.
       const src = build || all.elements || backend || own ? '' : `import src from ${at(`${path}?url`)}\n`
       const style = all.still ? `import ${at(join(dirname(element), 'still.css'))}\n` : ''
@@ -233,11 +245,11 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
         late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_RIV.workerUrl]: put(basename(worker), readFileSync(worker)), [LATE_RIV.wasmUrl]: put(basename(wasm), readFileSync(wasm)) })
       }
       if (!choices.shared.size) return
-      const { backend, build } = await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))
+      const { backend, build, sound } = await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))
       if (!ids.includes(`\0${APP}`)) return
-      const { worker, wasm } = runtime(build)
+      const { worker, wasm } = runtime(build, sound || choices.auto.films().some(({ film }) => film.score))
       // The first of the two is there already, under the name that its import has.
-      const films = await Promise.all([...choices.auto.films(), ...more].map(async ({ path, film }) => [put(basename(path), (await choices.live(path, false)).data), put(`${basename(path, extname(path))}.bin`, film.data)]))
+      const films = await Promise.all([...choices.auto.films(), ...more].map(async ({ path, film, loud }) => [put(basename(path), (await choices.live(path, loud)).data), filmUrl(basename(path, extname(path)), film, put)]))
       late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE.workerUrl]: put(`${backend}.js`, readFileSync(worker)), [LATE.wasmUrl]: put(`${build}.wasm`, readFileSync(wasm)), [LATE_FILMS]: films.flat().join('|') })
       if (!lends(build, rivBuild)) return
       // With both kinds of files in the build, a page that has both makes each player of the base and a patch.

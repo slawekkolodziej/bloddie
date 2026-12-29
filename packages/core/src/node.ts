@@ -21,4 +21,4 @@ let run: ReturnType<typeof pool> | undefined
 const encode: ReturnType<typeof pool> = (...job) =>
   (run ??= pool((options) => typeof __webpack_require__ === 'function' ? new Worker(join(here, '../dist/encode/encoder.js'), options) : new Worker(new URL('../dist/encode/encoder.js', import.meta.url), options), { precompile: compiler(), ...Object.fromEntries(Object.entries(files).map(([name, file]) => [name, new WebAssembly.Module(readFileSync(file))])) }))(...job)
 
-export const node: Host = { convert, encode, fetch: guardedFetch }
+export const node: Host = { convert, encode, compiler, fetch: guardedFetch }

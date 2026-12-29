@@ -6,7 +6,7 @@ import type { AstroConfig } from 'astro'
 import { AstroError } from 'astro/errors'
 import { attributesOf, TAG } from '../../core/src/attributes.ts'
 import type { Choices } from '../../core/src/choice.ts'
-import { fill, intoHead, mark, needsElement, noCss, played, styledFor, type Page } from '../../core/src/pages.ts'
+import { filmUrl, fill, intoHead, mark, needsElement, noCss, played, styledFor, type Page } from '../../core/src/pages.ts'
 import { runtime } from '../../core/src/compiled.ts'
 import type { Backend } from '../../core/src/elements.ts'
 import { codeOf, conflict, slashes, withPage, type Said } from '../../core/src/scripts.ts'
@@ -117,7 +117,7 @@ export async function finish({ config, root, folder, player, app, live, rivApp, 
     if (problem) throw new AstroError(`${pages[group[0]!]!.name}: ${problem}`)
     const free = together.auto.length > 0
     if (!free && !group.some((i) => ours[i]!.includes('<bloddie-player'))) continue
-    const lives = new Map(await Promise.all(together.auto.map(async ({ path }) => [path, await choices.live(path, false)] as const)))
+    const lives = new Map(await Promise.all(together.auto.map(async ({ path, colors }) => [path, await choices.live(path, !!colors.sound)] as const)))
     const urls = new Map([...lives].map(([path, { data }]) => [path, put(basename(path), data)]))
     const known = new Set(urls.values())
     choices.auto.start()
@@ -144,9 +144,10 @@ export async function finish({ config, root, folder, player, app, live, rivApp, 
       if (problem) throw new AstroError(`${pages[group[0]!]!.name}: ${problem}`)
       if (compiled && own) for (const { path, colors } of together.auto) choices.share(path, choices.render as Backend, colors, true)
       if (compiled && (own || !app)) {
-        const { films: page, worker, wasm } = runtime((own ? await choices.settle(codeOf(together)) : choices.app()!).build)
+        const player = own ? await choices.settle(codeOf(together)) : choices.app()!
+        const { films: page, worker, wasm } = runtime(player.build, player.sound)
         const ours = (path: string) => put(basename(path), readFileSync(path))
-        const films = choices.auto.films().flatMap(({ path, film }) => [urls.get(path)!, put(`${basename(path, extname(path))}.bin`, film.data)])
+        const films = choices.auto.films().flatMap(({ path, film }) => [urls.get(path)!, filmUrl(basename(path, extname(path)), film, put)])
         start = `<script type="module" src="${ours(page)}" data-bloddie data-worker-url="${ours(worker)}" data-wasm-url="${ours(wasm)}" data-films="${films.join('|')}"></script>`
       } else if (choices.auto.styled()) {
         const css = put('css.js', readFileSync(runtime('').css))

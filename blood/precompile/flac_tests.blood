@@ -1,0 +1,41 @@
+namespace precompile
+
+priv fn quiet_wave() -> Vec<u8> {
+    let b: Vec<u8> = []
+    b.push_bytes(b"RIFF")
+    b.push_u32_le(36 + 4098)
+    b.push_bytes(b"WAVEfmt ")
+    b.push_u32_le(16)
+    b.push_u16_le(1)
+    b.push_u16_le(1)
+    b.push_u32_le(16000)
+    b.push_u32_le(32000)
+    b.push_u16_le(2)
+    b.push_u16_le(16)
+    b.push_bytes(b"data")
+    b.push_u32_le(4098)
+    for _ in 0..4098 { b.push(0) }
+    b
+}
+
+test "a one-sample tail is kept and a short output buffer never gets a partial file" {
+    let b = quiet_wave()
+    let out = std.Vec.zeroed_u8(b.len())
+    let size = bc_flac(b, mut out)
+    assert size > 42 && size < 400
+    assert out.view_of()[0..4] == b"fLaC" && out[23] == 0 && out[24] == 8 && out[25] == 1
+    let short = Vec.filled<u8>(size.to_u64() - 1, 123)
+    assert bc_flac(b, mut short) == 0 && short[0] == 123
+}
+
+test "damaged chunk sizes, non-PCM tags and truncated data stay untouched" {
+    let b = quiet_wave()
+    let out = std.Vec.zeroed_u8(b.len())
+    for i in 0..44 {
+        let old = b[i]
+        b[i] = 255
+        assert bc_flac(b, mut out) == 0
+        b[i] = old
+    }
+    for n in 0..b.len() { assert bc_flac(b.view_of()[0..n], mut out) == 0 }
+}

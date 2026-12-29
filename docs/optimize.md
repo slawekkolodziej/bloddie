@@ -145,6 +145,10 @@ when it comes near the viewport. The animations that already play go on.
 
 ### Save large files
 
+For sound, pass `attributes: { sound: true }` to `optimize()` and add `sound` to the player when you want to hear it.
+With `put`, a compiled animation keeps its sound in a separate `.score` file. Keep the whole `src`, including the `#sound=` fragment.
+The worker loads the file when you enable sound. Without `put`, the picture and sound together must fit the inline limit.
+
 Without `put`, everything goes into the HTML. This works for most animations: half of them have less than 3 KB. An animation with more than 40 KB doesn't go into the page:
 
 - For a Lottie URL, the page loads the original file from there. The host has to allow this with the CORS header `Access-Control-Allow-Origin`.

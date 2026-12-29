@@ -95,7 +95,7 @@ export class Stage {
       case Op.Remove:
         return this.#remove(animation)
       case Op.Sound:
-        if (!ENGINE) return
+        if (!ENGINE && !COMPILED_SOUND) return
         return void loadScore().then(({ follow }) => {
           this.#hear = follow(animation, message[2])
           this.#flush()
@@ -373,7 +373,7 @@ export class Stage {
 
   /** All events of a frame travel in one message. */
   #flush() {
-    if (ENGINE) this.#hear?.(this.#hidden, this.#previous)
+    if (ENGINE || COMPILED_SOUND) this.#hear?.(this.#hidden, this.#previous)
     if (!this.#events.length) return
     postMessage(this.#events)
     this.#events = []

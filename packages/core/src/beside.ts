@@ -3,6 +3,10 @@
  * browser would know where that is, so nothing could tell it where they are.
  */
 import type { loader } from './disk.ts'
+import { start } from './convert.ts'
+import { compress } from './pcm.ts'
+import { soundSavings } from './prepare.ts'
+import { entries, archive, packed, unpack } from './images.ts'
 
 type Kind = 'image' | 'sound' | 'font'
 
@@ -34,11 +38,47 @@ export interface Whole {
 
 const objects = (all: unknown): any[] => (Array.isArray(all) ? all.filter((it) => it && typeof it === 'object') : [])
 /** Whether a path is one from the JSON, rather than from the root of a site or another one. */
-const isBeside = (path: unknown): path is string => typeof path === 'string' && !!path && !/^(\/|\w[\w+.-]*:)/.test(path)
+export const isBeside = (path: unknown): path is string => typeof path === 'string' && !!path && !/^(\/|\w[\w+.-]*:)/.test(path)
+
+export const audio = (data: Uint8Array) => starts.sound.some(([, start]) => start.test(String.fromCharCode(...data.subarray(0, 16))))
 
 /** `sounds`: whether anybody wants to hear them. */
-export async function whole(source: Buffer, load: ReturnType<typeof loader>, sounds: boolean): Promise<Whole> {
+export async function whole(source: Buffer, load: ReturnType<typeof loader> | undefined, sounds: boolean, compiler?: WebAssembly.Module): Promise<Whole> {
   const made: Whole = { data: source, note: '', silent: false, problems: [] }
+  const sizes = { before: 0, after: 0 }
+  let left = MOST
+  let remaining = 64
+  let own: ReturnType<typeof start> | undefined
+  const smaller = (data: Buffer) => {
+    if (!sounds || !compiler || data.length > left || !remaining) return data
+    remaining--
+    left -= data.length
+    const result = compress(data, () => own ??= start(compiler), sizes)
+    return result === data ? data : Buffer.from(result)
+  }
+  if (source[0] === 80 && source[1] === 75) {
+    if (!sounds || !compiler) return made
+    try {
+      const original = entries(source)
+      // Do not rebuild truncated directories or expand overlapping entries.
+      if (original.length >= 4096 || original.reduce((n, file) => n + file.body.length, 0) > source.length) return made
+      let room = 64 << 20
+      const files = original.map(file => {
+        if (!remaining || !room || file.size > room || file.size > left || (file.method !== 0 && file.method !== 8)) return file
+        const data = unpack(file, room)
+        if (data.length !== file.size) throw new Error('inconsistent archive size')
+        room -= data.length
+        if (!audio(data)) return file
+        const result = smaller(data)
+        return result === data ? file : { ...file, ...packed(result) }
+      })
+      if (sizes.before) {
+        const data = archive(files)
+        if (data.length < source.length) return { ...made, data, note: soundSavings(sizes) }
+      }
+    } catch { /* Leave unusual archives to the engine. */ }
+    return made
+  }
   let it: any
   try {
     it = JSON.parse(source.toString())
@@ -56,7 +96,7 @@ export async function whole(source: Buffer, load: ReturnType<typeof loader>, sou
 
   let bytes = 0
   await Promise.all(found.map(async ({ kind, path, put }) => {
-    if (!isBeside(path)) return
+    if (!load || !isBeside(path)) return
     if (kind === 'sound' && !sounds) return void (made.silent = true)
     const data = await load(path)
     if (!data) return void made.problems.push(`uses ${path}, but there is no such file`)
@@ -68,6 +108,17 @@ export async function whole(source: Buffer, load: ReturnType<typeof loader>, sou
     put(`data:${type};base64,${data.toString('base64')}`)
     bytes += data.length
   }))
-  if (bytes) Object.assign(made, { data: Buffer.from(JSON.stringify(it)), note: `, files next to it ${(bytes / 1024).toFixed(1)} KB` })
+  if (sounds && compiler) for (const asset of assets) {
+    if (!remaining || !left) break
+    if (used.get(`${asset.id}`) !== 6 || typeof asset.p !== 'string' || !asset.p.startsWith('data:')) continue
+    const comma = asset.p.indexOf(',')
+    if (comma < 0 || !/;base64$/i.test(asset.p.slice(0, comma)) || asset.p.length - comma > MOST * 1.4) continue
+    const data = Buffer.from(asset.p.slice(comma + 1), 'base64')
+    const result = smaller(data)
+    if (result !== data) asset.p = `data:audio/flac;base64,${result.toString('base64')}`
+  }
+  if (bytes || sizes.before) made.data = Buffer.from(JSON.stringify(it))
+  if (bytes) made.note = `, files next to it ${(bytes / 1024).toFixed(1)} KB`
+  made.note += soundSavings(sizes)
   return made
 }

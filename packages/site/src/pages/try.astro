@@ -18,6 +18,7 @@ import { samples } from '../data/samples.ts'
       <p>Drop a <code>.json</code>, <code>.lottie</code>, <code>.tgs</code> or <code>.riv</code> file here. It stays in your browser.</p>
       <p>The original plays right away. Bloddie optimizes it in the background and shows the result when it is ready.</p>
       <p><label class="push pick"><input type="file" id="file" accept=".json,.lottie,.tgs,.riv,application/json" />Pick a file</label></p>
+      <label><input id="listen" type="checkbox" /> Play sound</label>
       <p class="ready">Or one of ours: {Object.entries(samples).map(([id, { name }], i) => <>{i > 0 && ', '}<a href={`#${id}`}>{name}</a></>)}.</p>
       <p id="said" role="status"></p>
     </div>
@@ -58,6 +59,7 @@ import { samples } from '../data/samples.ts'
         <pre tabindex="0"><code id="recipe">{'<bloddie-player src="./logo.json"\n  autoplay loop></bloddie-player>'}</code></pre>
       </div>
       <a id="save" download hidden>Download the optimized file</a>
+      <a id="score" download hidden>Download the sound</a>
     </div>
   </main>
   <script src="../scripts/try.ts"></script>

@@ -1,5 +1,6 @@
 /** What a Lottie file can become without the engine: a picture, elements that CSS moves, or a file for packages/tiny. Knows nothing about bundlers. */
 import { createHash } from 'node:crypto'
+import { soundtrack } from './score.ts'
 import type { Elements } from './elements.ts'
 import type { Named } from '../../tiny/parts.ts'
 import { lettered, type Lettered } from './letters.ts'
@@ -10,6 +11,8 @@ export interface Exports {
   memory: WebAssembly.Memory
   blood_alloc(len: number, align: number): number
   bc_open(ptr: number, len: number): bigint
+  bc_sound(ptr: number, len: number, name: number, size: number, out: number, words: number): number
+  bc_flac(ptr: number, len: number, out: number, size: number): number
   bc_problem(h: bigint): number
   bc_info(h: bigint, out: number, n: number): number
   bc_sources(h: bigint): number
@@ -58,6 +61,8 @@ export interface ConvertOptions {
   elements?: readonly number[]
   /** Also as a file for packages/tiny, or with `'listing'` as text that says what would be in that. */
   film?: boolean | 'listing'
+  /** Keep a score and the sounds it uses beside the picture. */
+  sound?: boolean
   /** Colors in slots can change in that file. */
   slots?: boolean
   /** A number that the file has to have for a player to take it, see `FORMAT` in packages/tiny/format.ts. Files of a build come with their player. */
@@ -80,7 +85,7 @@ export type Step = [kind: number, ...numbers: number[]]
 export type Paint = (image: Uint8Array, steps: Step[]) => Promise<Uint8Array | undefined>
 
 /** Which colors a compiled file has: those of a theme, if not of the one it starts with, and whether scripts can change them. And of a .riv file, which state machine. */
-export type Colors = Pick<ConvertOptions, 'theme' | 'slots' | 'machine'>
+export type Colors = Pick<ConvertOptions, 'theme' | 'slots' | 'machine' | 'sound'>
 
 /** `loop`: it repeats and does not have to start where it starts. */
 export interface Moment {
@@ -113,6 +118,8 @@ export interface Sheets extends Elements {
 
 /** A file for packages/tiny. */
 export interface Film {
+  score?: Uint8Array
+  audio?: { before: number; after: number }
   /** To be packed with raw deflate. */
   data: Uint8Array
   /** How often it has what, and how far off it is at worst, where 1 is the most that is allowed. */
@@ -144,7 +151,7 @@ export interface Converted {
   fonts: FontUse[] | undefined
   /** Whether it has slots. Without the engine they keep their values. */
   slots: boolean
-  /** Whether anything in it sounds, which only the engine can play. */
+  /** Whether anything in it sounds. */
   sounds: boolean
   lettered: Lettered | undefined
   /** For a .riv file: whether a state machine controls it, and what packages/rive plays of it, if that was asked for, or why it cannot. */
@@ -260,7 +267,7 @@ export function arrivals(facts: [string, string | number][]): Arrival[] {
  * Fails if it is no Lottie file, or one that the player would not take either. Nothing else runs meanwhile, which can
  * be seconds: builds use `convert` of apart.ts.
  */
-export async function convertHere(source: Uint8Array, { load, paint, fonts, read, most, still: moment, elements: segment, film: wanted, slots: open, format, theme, letters, machine }: ConvertOptions, precompile: WebAssembly.Module): Promise<Converted> {
+export async function convertHere(source: Uint8Array, { load, paint, fonts, read, most, still: moment, elements: segment, film: wanted, sound, slots: open, format, theme, letters, machine }: ConvertOptions, precompile: WebAssembly.Module): Promise<Converted> {
   const own = start(precompile, most)
   const { x, put } = own
   const h = x.bc_open(...put(source))
@@ -325,6 +332,11 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, read
     const data = length < 0 ? text(all) : wanted === 'listing' ? all : await finished(own, h, all.subarray(start), more, firsts, paint)
     if (typeof data === 'string') filmProblem = data
     else film = { ...(stiff && { stiff }), ...(unacted && { unacted }), data, facts: Object.fromEntries([...(named ? [['slots', 1]] : []), ...(acts ? [['acts', 1]] : []), ...(part ? [['acted', 1]] : []), ...facts.filter(([name]) => name[0] !== '@')]) }
+  }
+  if (film && sounds && sound) {
+    const audio = { before: 0, after: 0 }
+    film.score = await soundtrack(own, source, load, audio)
+    if (audio.after < audio.before) film.audio = audio
   }
   const inside = letters ? (film ? await lettered(own, h, source, (data) => convertHere(data, { film: true, ...(load && { load }), ...(paint && { paint }) }, precompile)) : { problem: filmProblem!, terms: [] }) : undefined
   let still: Still | undefined

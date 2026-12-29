@@ -5,5 +5,8 @@
  */
 export const FORMAT = 1
 
+/** Smallest player level. Keep the table of build budgets out of the browser. */
+export const BASE = 'base'
+
 /** Whether a URL is one of a compiled file. `optimize()` adds the ending behind a `#` where it is missing. */
 export const isCompiled = (url: string) => /^data:application\/octet-stream|\.bin([?#]|$)/.test(url)

@@ -74,7 +74,7 @@ export class Player {
 
   /** Changes any of the options that can change while playing. */
   set(options: Partial<LiveOptions>) {
-    if (ENGINE) {
+    if (ENGINE || COMPILED_SOUND) {
       const { sound = this.#options.sound, volume = this.#options.volume } = options
       this.#options = { ...this.#options, sound, volume }
       this.#hear()
@@ -135,7 +135,7 @@ export class Player {
     if (this.#destroyed) return
     this.#send([Op.Remove, this.#id])
     this.#destroyed = true
-    if (ENGINE) this.#sound?.close()
+    if (ENGINE || COMPILED_SOUND) this.#sound?.close()
     leave(this.#id, this.canvas)
   }
 
@@ -147,7 +147,7 @@ export class Player {
 
   /** Loads what plays sounds, once the page has said whether it wants any. After that it does not wait, for the sake of clicks. */
   #hear() {
-    if (ENGINE && this.#options.sound !== undefined && !this.#waiting && !this.#destroyed) {
+    if ((ENGINE || COMPILED_SOUND) && this.#options.sound !== undefined && !this.#waiting && !this.#destroyed) {
       if (sounds) (this.#sound ??= new sounds.Sound((port) => this.#send([Op.Sound, this.#id, port], port))).set(this.#options)
       else
         import('./sound.js').then(
@@ -206,7 +206,11 @@ export class Player {
     let source = src as Source
     let url: string | undefined
     if (typeof src === 'string') {
-      if (!/^\s*\{/.test(src)) source = url = new URL(src, document.baseURI).href
+      if (!/^\s*\{/.test(src)) {
+        source = url = new URL(src, document.baseURI).href
+        // A relative score URL belongs to the page, even when the worker lives under assets/.
+        if (!ENGINE && COMPILED_SOUND) source = url = url.replace(/#sound=(.+)/, (_, path) => '#sound=' + new URL(path, document.baseURI).href)
+      }
     } else if (!(src instanceof ArrayBuffer || ArrayBuffer.isView(src))) source = JSON.stringify(src)
 
     this.#waiting = undefined
