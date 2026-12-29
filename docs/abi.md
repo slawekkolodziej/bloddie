@@ -145,7 +145,7 @@ Zero means keep the input. Pass an output buffer as large as the input, up to 16
 The rules for the content are those of lottie-web:
 
 - A layer of type 6 plays from `ip` to `op`, and only while the precomps around it play. `st`, `sr` and `tm` say where in the sound it is.
-- `au.lv` is the volume in percent. The left channel counts. If a level is ever below 0, it is in decibels, as in After Effects. Its plugin can write such values.
+- `au.lv` is the volume in percent. The left channel counts. If a level is ever below 0, or never above 0, it is in decibels, as in After Effects: 0 is as loud as it was. The plugin for After Effects writes such values.
 - Hidden layers are silent. There is also silence where time stands still or is faster than 8 times.
 - A file has up to 64 layers with sound, counted once for each use of their precomp, and 4096 notes.
 
