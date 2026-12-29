@@ -67,6 +67,8 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} s`
 const redSize = statSync(new URL('../src/anim/red.lottie', `file://${process.cwd()}/dist/`)).size
 const { players: engines, modules } = playerSizes(workerOf, workerFor), kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
 const engine = Math.round([...engines.engine!, ...modules.filter(([name]) => ['unpacking', 'state machine', 'sound'].includes(name))].reduce((sum, [, bytes]) => sum + bytes, 0) / 1024)
+/** How far it is from one letter of the name to the next in animations/mark.ts, where all of it is 700 wide. */
+const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, e: 100 }
 const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
 ---
 <Page title="Bloddie: the optimizer for Lottie and Rive animations" description="Your build already shrinks images, CSS and JavaScript. Bloddie takes care of your animations: some become pure CSS, others small files, and each page loads only the player it needs.">
@@ -74,17 +76,20 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
   <Nav here="front" />
   <header class="hero">
     <div class="intro">
-      <Bloddie src={mark} data-name="mark" segment="0,540" data-inside={`${base}/inside${html}`} autoplay loop role="img" aria-label="bloddie" class="mark" width={700} height={420} />
+      <div class="logo">
+        {/* So that the name can be selected and copied. It lies behind the drawing, and `--by` makes each letter as wide as the drawn one. */}
+        <span aria-hidden="true">{[...'bloddie'].map((it) => <span style={`--by:${advance[it]}`}>{it}</span>)}</span>
+        <Bloddie src={mark} data-name="mark" segment="0,540" data-inside={`${base}/inside${html}`} autoplay loop role="img" aria-label="bloddie" class="mark" width={700} height={420} />
+      </div>
       <h1>Meet the missing <span>animation optimizer.</span></h1>
       <p class="lead">Your build already shrinks images, CSS and JavaScript. Bloddie takes care of your <em>Lottie</em> and <em>Rive</em> animations. It makes lighter versions that look the same, and ships only the player code that your page needs. <span class="phrase">Sometimes that is none.</span></p>
-      <p class="actions"><a class="push" href={`${base}/try${html}`}>try your animation</a><a class="push quiet" href={`${base}/benchmark${html}`}>see the benchmark</a></p>
+      <p class="actions"><a class="push" href={`${base}/try${html}`}>try your files</a><a class="push quiet" href={`${base}/benchmark${html}`}>benchmarks</a></p>
       <Tabs id="get" label="How to get it" tabs={{ npm: 'npm', pnpm: 'pnpm', yarn: 'yarn', bun: 'bun' }}>
         <div slot="npm"><pre tabindex="0"><code>npm install bloddie</code></pre></div>
         <div slot="pnpm"><pre tabindex="0"><code>pnpm add bloddie</code></pre></div>
         <div slot="yarn"><pre tabindex="0"><code>yarn add bloddie</code></pre></div>
         <div slot="bun"><pre tabindex="0"><code>bun add bloddie</code></pre></div>
       </Tabs>
-      <p class="early"><strong>Pre-alpha.</strong> Things can still break and change. <span class="phrase">Please don't use it in life support systems.</span></p>
     </div>
     <figure class="eyepiece">
       <Bloddie src={lab} data-name="lab" autoplay loop role="img" aria-label="Animation files fall into a machine. A drop in its window looks at each one, and what is left of it goes into one of three test tubes: pure CSS, compiled, or original." width={640} height={676} />

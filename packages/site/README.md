@@ -25,6 +25,8 @@ node scripts/relative.ts FOLDER   # builds it for any folder, with relative URLs
 - `src/data/numbers.ts` collects every number that the build doesn't measure itself. The numbers come from the documents in this repository, or from `measured.json`, which
   `scripts/measure.ts` writes. The build stops if a document doesn't have a number any more. A test fails if the size of the players has changed since the measurement. `scripts/weigh.ts`
   adds the numbers that the build knows.
+- The name at the top can be selected and copied. The letters for that lie behind the drawing, in the color of the page. If you move letters in `animations/mark.ts`, change `advance` in
+  `src/pages/index.astro`. A test compares both.
 - `src/data/links.ts` has the addresses that the page links to. `src/data/snippets.ts` has all examples, written for the package `bloddie`.
 - `src/data/guides.ts` lists the guides for language models. The build writes `llms.txt`, which links to them, and a copy of each guide into `docs/`.
 - `src/pages/try.astro` plays files of visitors, so it is the only page with the full engine. Nothing is uploaded.

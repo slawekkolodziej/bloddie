@@ -306,14 +306,17 @@ if (!still.matches) {
     const { left, top, width } = mark.getBoundingClientRect(), one = width / 700
     return Math.hypot(((clientX - left) / one - 239) / 62, ((clientY - top) / one - 315) / 84) < 1
   }
-  mark.addEventListener('pointerdown', (event) => {
+  // The letters around it are text, which a mouse can select.
+  const logo = mark.parentElement!
+  logo.addEventListener('mousedown', (event) => { if (at(event)) event.preventDefault() })
+  logo.addEventListener('pointerdown', (event) => {
     if (event.button || !at(event)) return
     from = [event.clientX, event.clientY]
     mark.setPointerCapture(event.pointerId)
     voice.wake(event.pointerType === 'mouse', event.pointerType === 'touch')
     press()
   })
-  mark.addEventListener('contextmenu', (event) => { if (waiting) event.preventDefault() })
+  logo.addEventListener('contextmenu', (event) => { if (waiting) event.preventDefault() })
   addEventListener('pointermove', (event) => { if (from && Math.hypot(event.clientX - from[0], event.clientY - from[1]) > 40) release('release') })
   // What was pushed before does not count for somewhere else.
   addEventListener('pointerdown', () => (from = undefined), { capture: true })

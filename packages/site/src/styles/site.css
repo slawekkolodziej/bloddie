@@ -41,18 +41,26 @@ nav .home img { display: block; height: 44px; width: auto }
 #links { display: flex; gap: 28px }
 #menu, #blood { display: none }
 /* It has 80 of its 700 above the letters, for jumps. */
-.mark { --wide: min(480px, 100% + 40px); margin: calc(-34px - 80 / 700 * var(--wide)) 0 0 -20px; width: var(--wide) }
-.hero h1 { font-size: clamp(27px, 3vw, 40px); line-height: 1.2; font-weight: 600; letter-spacing: -.02em; text-wrap: balance; margin-top: 14px }
+.logo { --wide: min(480px, 100% + 40px); margin: calc(-34px - 80 / 700 * var(--wide)) 0 0 -20px; width: var(--wide); position: relative; container-type: inline-size }
+.mark { display: block; width: 100%; position: relative }
+/* The color of the page, so nobody sees it, and it isn't invisible where somebody pastes it. A letter is 102 wide by itself, at a size of 170. */
+.logo > span { --one: calc(100cqw / 700); position: absolute; left: calc(31 * var(--one)); top: calc(228 * var(--one)); font-size: calc(170 * var(--one)); line-height: 1; font-weight: 600; white-space: nowrap; color: var(--ink) }
+.logo > span > span { letter-spacing: calc((var(--by) - 102) * var(--one)) }
+.logo ::selection { color: transparent; background: Highlight }
+/* A finger only gets the drop. */
+@media (hover: hover) and (pointer: fine) { .mark { pointer-events: none } }
+@media not all and (hover: hover) and (pointer: fine) { .logo > span { pointer-events: none } }
+.hero h1 { font-size: clamp(27px, 3vw, 40px); line-height: 1.2; font-weight: 600; letter-spacing: -.02em; text-wrap: balance; margin-top: 22px }
 .hero h1 span { color: var(--red); display: block }
-.hero .actions { margin: 24px 0 30px }
+.hero .actions { margin: 32px 0 36px }
 .hero .actions .push { font-size: 15px; padding: 10px 18px }
 .hero .actions .quiet { padding-inline: 0 }
-.lead { margin-top: 20px; line-height: 28px; font-size: 16px }
-.early { margin: 26px 0 0; color: var(--grey) }
+/* What is on the left begins and ends with the machine, and the rest of the room is in between. */
+.intro { display: flex; flex-direction: column; justify-content: space-between; min-width: 0 }
+.lead { margin-top: 24px; line-height: 28px; font-size: 16px }
 .whole { white-space: nowrap }
 /* On a line of its own if there is room for all of it. */
 .phrase { display: inline-block }
-.early strong { color: var(--red) }
 .eyepiece { align-self: center; justify-self: end; width: min(580px, 100%) }
 .eyepiece figcaption { text-align: center }
 /* One below each test tube of the machine. */
@@ -178,10 +186,11 @@ section { max-width: 1360px; margin: 150px auto 0; padding: 0 48px; display: gri
 dl { margin: 0 0 26px }
 dt { font-size: 13px; line-height: 20px; color: var(--grey) }
 dd { margin: 0 0 10px; font-size: 26px; line-height: 32px; font-weight: 600; color: var(--red); font-variant-numeric: tabular-nums }
-.push { background: var(--rough) 0 0 / 100% 100% no-repeat; color: var(--ink); font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: .02em; padding: 7px 14px }
-.push:hover { color: var(--bone); text-decoration: underline; text-underline-offset: 4px }
+.push { background: var(--rough) 0 0 / 100% 100% no-repeat; color: var(--ink); font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: .02em; padding: 7px 14px; text-decoration: none }
+.push:hover { color: var(--bone) }
 .push:active { translate: 0 1px }
 .push.quiet { background: linear-gradient(var(--line), var(--line)) 0 100% / 100% 1px no-repeat; color: var(--bone); padding: 7px 0 }
+.push.quiet:hover { background-image: linear-gradient(var(--red), var(--red)) }
 .push[disabled] { cursor: wait }
 .actions { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 14px }
 .lab { align-items: start }
@@ -319,8 +328,8 @@ footer a { cursor: pointer }
   .hero, section, .run figcaption { padding-left: 20px; padding-right: 20px }
   nav { height: 53px; padding: 0 20px }
   nav .home img { height: 36px }
-  .mark { --wide: min(380px, 100%); margin: calc(-10px - 80 / 700 * var(--wide)) 0 0 -14px }
-  .lead { margin-top: 18px; font-size: 15px }
+  .logo { --wide: min(380px, 100%); margin: calc(-10px - 80 / 700 * var(--wide)) 0 0 -14px }
+  .lead { margin-top: 20px; font-size: 15px }
   .eyepiece { margin-top: 44px }
   .slide { padding: 30px 54px 26px 20px; grid-template-columns: minmax(0, 1fr) }
   .slide::before { width: 34px }
@@ -535,6 +544,6 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
   /* Before its player is there. */
   .js .plain #links::before { content: ""; position: absolute; z-index: -1; width: 660px; height: 660px; border-radius: 50%; background: var(--red); right: -374px; top: -337px }
 }
-@media (max-width: 380px) { .count ul { min-height: calc((1 - var(--rest)) * var(--high) + 240px) } .count li b { font-size: 20px; margin-right: 0 } .count li span { font-size: 13px } }
+@media (max-width: 380px) { .hero .actions { gap: 12px 18px } .count ul { min-height: calc((1 - var(--rest)) * var(--high) + 240px) } .count li b { font-size: 20px; margin-right: 0 } .count li span { font-size: 13px } }
 @media (max-width: 350px) { nav a.out::after { content: none } }
 @media (max-width: 600px) { .sea > div, .sea > div > div { display: grid; gap: 14px } }

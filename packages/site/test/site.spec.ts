@@ -301,6 +301,34 @@ test('a phone has one tube at a time, and swiping or a tab brings the other', as
   await expect(tubes.locator('ul').last()).toBeInViewport()
 })
 
+test('the name can be selected and copied like text, and lies where it is drawn', async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/')
+  const mark = (await page.locator('.mark').boundingBox())!, one = mark.width / 700
+  const letters = await page.locator('.logo > span > span').evaluateAll((all) => all.map((it) => { const { left, right, top, bottom } = it.getBoundingClientRect(); return [left, right, top, bottom] }))
+  // As in animations/mark.ts. A letter goes on to the next one.
+  for (const [i, x] of [31, 143, 189, 299, 411, 523, 569].entries()) expect(Math.abs(letters[i]![0]! - mark.x - x * one)).toBeLessThan(1.5)
+  expect(Math.abs(letters.at(-1)![1]! - mark.x - 669 * one)).toBeLessThan(1.5)
+  const y = mark.y + 330 * one, selected = () => page.evaluate(() => `${getSelection()}`.trim())
+  await page.mouse.move(mark.x + 36 * one, y)
+  await page.mouse.down()
+  await page.mouse.move(mark.x + 400 * one, y, { steps: 5 })
+  await page.mouse.move(mark.x + 666 * one, y, { steps: 5 })
+  await page.mouse.up()
+  expect(await selected()).toBe('bloddie')
+  // Who pushes the drop selects nothing.
+  await page.evaluate(() => getSelection()!.empty())
+  await page.mouse.move(mark.x + 239 * one, y)
+  await page.mouse.down()
+  await page.mouse.move(mark.x + 245 * one, y)
+  await page.mouse.up()
+  expect(await selected()).toBe('')
+  if (browserName !== 'webkit') {
+    await page.mouse.dblclick(mark.x + 440 * one, y)
+    expect(await selected()).toBe('bloddie')
+  }
+})
+
 test('a phone shows the three results one after the other', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
