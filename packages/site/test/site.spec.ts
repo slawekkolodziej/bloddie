@@ -371,7 +371,21 @@ test('the one that stays a Lottie file comes when somebody asks for it, and the 
   await scrollTo(page.locator('#sing'))
   await page.waitForTimeout(500)
   expect(loaded.filter((it) => /resident|engine|lottie/.test(it))).toEqual([])
+  // It is there all the time: how much of the picture is red, from before the click until it moves.
+  const place = page.locator('#resident'), shots = [await place.screenshot()]
   await page.locator('#sing').click()
+  for (const end = Date.now() + 2500; Date.now() < end;) shots.push(await place.screenshot())
+  const full = await page.evaluate((shots) => Promise.all(shots.map(async (it) => {
+    const image = new Image()
+    image.src = `data:image/png;base64,${it}`
+    await image.decode()
+    const context = Object.assign(document.createElement('canvas'), { width: 60, height: 60 }).getContext('2d')!
+    context.drawImage(image, 0, 0, 60, 60)
+    const { data } = context.getImageData(0, 0, 60, 60)
+    return data.reduce((sum, value, i) => sum + +(i % 4 === 0 && value > 120), 0)
+  })), shots.map((it) => it.toString('base64')))
+  expect(full[0]).toBeGreaterThan(500)
+  expect(Math.min(...full) / full[0]!, `${full}`).toBeGreaterThan(0.85)
   await expect(page.locator('#resident img')).toHaveCount(0, { timeout: 15000 })
   const cell = page.frameLocator('#resident iframe').locator('#red'), first = await draws(cell)
   await expect.poll(() => draws(cell)).not.toBe(first)

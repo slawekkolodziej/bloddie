@@ -22,11 +22,20 @@ import red from '../anim/red.lottie?bloddie'
       import 'bloddie/element'
       const red = document.getElementById('red') as HTMLElementTagNameMap['bloddie-player']
       const say = (event: string) => red.player?.stateMachineFireEvent(event)
-      // It comes when it hears this, and nods to a beat, as inside of the drop. Until then the front page shows its picture.
+      // It is here already: the picture on the front page shows it as it stands. That goes once the same is drawn here, and then it nods to a beat.
       const come = () => {
-        say('burst')
-        frameElement?.parentElement?.querySelector('img')?.remove()
-        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(say, 1000, 'beat')
+        const player = red.player!, shown = player.on('frame', () => {
+          shown()
+          // Both are the same, so a moment of both is better than one of none.
+          setTimeout(() => {
+            frameElement?.parentElement?.querySelector('img')?.remove()
+            if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+            say('beat')
+            setInterval(say, 1000, 'beat')
+          }, 100)
+        })
+        player.stateMachineSetInput('here', true)
+        say('awake')
       }
       if (red.player?.info) come()
       else red.addEventListener('ready', come, { once: true })
