@@ -100,7 +100,8 @@ export function autos({ render, name, get, open, unfit, letter }: Tools) {
       const imports = mine.flatMap(({ auto }) => auto)
       originals = [...new Map(imports.map((it) => [keyOf(it) + wantsSound(it.attributes), it])).values()]
       const listen = mine.some((said) => /\bsound\b/.test(codeOf(said)))
-      for (const it of imports) if (listen || imports.some((other) => other.path === it.path && other.colors.sound)) it.colors.sound = true
+      const requested = new Set(imports.filter(({ colors }) => colors.sound).map(({ path }) => path))
+      for (const it of imports) if (listen || requested.has(it.path)) it.colors.sound = true
       const all = [...new Map(imports.map((it) => [keyOf(it), it])).values()]
       const made: typeof decided & {} = (decided = { made: new Map() })
       // While somebody works on a site it only matters that all have the same player.

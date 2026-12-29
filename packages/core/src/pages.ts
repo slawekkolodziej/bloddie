@@ -215,7 +215,9 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   const { imports, colors, needs, made } = await choose(rest)
   const problem = imports.length && conflict(await said())
   if (problem) throw new Error(problem)
-  if (imports.length && made?.backend === 'engine') {
+  // Vite can serve an automatic import either way. Its module reads the page's engine marker.
+  const automatic = !page.put && imports.length ? (await said()).settled : undefined
+  if (imports.length && made?.backend === 'engine' && !imports.every(({ who }) => automatic?.some((it) => it.who === who))) {
     throw new Error(`A page can only have one player. ${imports[0]!.who}, but the animations in the HTML of that page need the engine: ${made.reasons[0] ?? (await needs())}. Remove "render=${imports[0]!.backend}" from the import to use the engine for all.`)
   }
 

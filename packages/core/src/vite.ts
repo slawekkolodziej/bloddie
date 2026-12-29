@@ -178,7 +178,10 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       if (riv || id.startsWith(`\0${APP}`)) {
         const backend = (id.split('?')[1] ?? 'raster') as Backend
         const films = !riv && build && (plain ? choices.auto.free : await decide(this))
-        const sound = !build || choices.auto.films().some(({ film }) => film.score) || [...choices.shared.values()].some(({ colors }) => colors.sound)
+        const requested = [...choices.shared.values()].filter(({ colors }) => colors.sound)
+        // A server can receive another import later. In a build an option on a silent file costs nothing.
+        const sound = !build || choices.auto.films().some(({ film }) => film.score) ||
+          (await Promise.all(requested.map(({ path, colors, free }) => free ? choices.open(path, colors) : choices.compile(path, colors)))).some(({ film }) => film?.score)
         const files: { page: string; worker: string; wasm: string } = riv ? rivRuntime(RIV_FULL) : runtime(FULL[backend], sound)
         if (films) files.page = runtime('', sound).films
         const urls = build ? `start(${JSON.stringify(riv ? LATE_RIV : LATE)}${films ? `, ${JSON.stringify(LATE_FILMS)}` : ''})` : `import workerUrl from ${JSON.stringify(files.worker + '?url')}\nimport wasmUrl from ${JSON.stringify(files.wasm + '?url')}\nstart({ workerUrl, wasmUrl })`
