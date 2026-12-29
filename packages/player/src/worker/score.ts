@@ -121,25 +121,26 @@ async function read(it: Followed, engine: Engine) {
     if (data.byteLength > MAX_BYTES) throw new Error('it is too large')
     if (it.animation === animation) say(port, { file, data }, [data])
   }
-  if (!ENGINE) return readCompiled(animation, port, send)
-  const file = await animation.bytes()
-  // Of an archive and of gzip.
-  const packed = file[0] === 80 || file[0] === 31
-  // What is missing then has been said there.
-  if ((await engine.extend(packed ? SOUND | ZIP : SOUND)).length) return
-  if (it.animation !== animation) return
-  // It was moved to another engine.
-  if (animation.engine !== engine) return void (it.read = false)
-  const json = packed ? ask(engine, file, '') : file
-  const { buffer } = ask(engine, json, '', SCORE_BYTES)
-  const places = notes(port, buffer)
-  const text = (at: number) => {
-    const text = new TextDecoder().decode(json.subarray(places[at]!, places[at]! + places[at + 1]!))
-    return text.includes('\\') ? JSON.parse(`"${text}"`) : text
-  }
-  for (let i = 0; i < places.length / 4; i++) {
-    fetched(engine, file, animation.url, text(i * 4), text(i * 4 + 2)).then((data) => send(i, data)).catch(skipped)
-  }
+  // Keep the archive reader and the engine ABI out of compiled workers.
+  if (ENGINE) {
+    const file = await animation.bytes()
+    const packed = file[0] === 80 || file[0] === 31
+    // What is missing then has been said there.
+    if ((await engine.extend(packed ? SOUND | ZIP : SOUND)).length) return
+    if (it.animation !== animation) return
+    // It was moved to another engine.
+    if (animation.engine !== engine) return void (it.read = false)
+    const json = packed ? ask(engine, file, '') : file
+    const { buffer } = ask(engine, json, '', SCORE_BYTES)
+    const places = notes(port, buffer)
+    const text = (at: number) => {
+      const text = new TextDecoder().decode(json.subarray(places[at]!, places[at]! + places[at + 1]!))
+      return text.includes('\\') ? JSON.parse(`"${text}"`) : text
+    }
+    for (let i = 0; i < places.length / 4; i++) {
+      fetched(engine, file, animation.url, text(i * 4), text(i * 4 + 2)).then((data) => send(i, data)).catch(skipped)
+    }
+  } else return readCompiled(animation, port, send)
 }
 
 async function bounded(stream: ReadableStream<Uint8Array>) {
