@@ -16,6 +16,7 @@ that look like paths on the author's Mac. The files are missing here, so only on
 Of the other 16, ten lacked sibling audio, five needed fonts first, and one named a Windows drive.
 The engine can still play the picture when sound is missing. All six site archives compiled.
 `optimize()` fell back on `vessel.lottie` at its default 30 seconds. With Try's 120 seconds it finished in 41 seconds.
+In Firefox, Try took over a minute to prepare `drop.lottie` in a browser test. The test now uses the shorter `inside.lottie`.
 
 We compared `bl_sound` in `engine.whole.wasm` with the unpacked compiled scores for those 24 files.
 All 4,285 notes matched bit for bit, including both gains, start, end, rate, offset and joins.
@@ -32,16 +33,17 @@ Sizes are response bodies in KiB, with gzip level 9 on scripts, wasm and JSON. T
 
 | File | Player | KiB | First frame | Requests |
 | --- | --- | ---: | ---: | ---: |
-| Happy birthday | Engine | 319.9 | 46 ms | 10 |
-| Happy birthday | Compiled | 90.7 | 29 ms | 5 |
-| Vessel | Engine | 360.1 | 178 ms | 9 |
-| Vessel | Compiled | 292.7 | 30 ms | 5 |
+| Happy birthday | Engine | 319.9 | 47 ms | 10 |
+| Happy birthday | Compiled | 90.4 | 28 ms | 5 |
+| Vessel | Engine | 360.1 | 176 ms | 9 |
+| Vessel | Compiled | 292.4 | 28 ms | 5 |
 
-After this run we removed the engine's archive reader from the compiled worker. This saves another 359 bytes per page
-with the raster sound worker (10,024 to 9,665 bytes gzip) without changing the requests.
+The raster sound worker weighs 9,665 bytes gzip. Removing the engine's archive reader saved 359 bytes.
 
-With sound off, the same files took four requests each. Happy birthday went from 43,198 bytes and 28 ms to 43,197 bytes and 29 ms.
-Vessel went from 87,570 bytes and 29 ms to 87,569 bytes and 29 ms. The silent page stayed at 5,004 bytes gzip.
+With sound off, the same files took four requests each. Happy birthday went from 43,198 bytes to 43,197 bytes.
+Across 20 alternating pairs its median changed from 26.5 to 27 ms. Vessel went from 87,570 bytes to 87,569 bytes.
+Its median went from 28 to 46 ms in 20 alternating pairs, then from 30 to 27 ms in 41 pairs in random order.
+Both builds sometimes took an extra frame. The silent page stayed at 5,004 bytes gzip.
 The raster worker went from 7,905 to 7,904. Removing build tables from `optimized.js` brought it from 7,342 to 7,097 bytes
 against a fresh build of the parent revision. A page that shares a player with a sounding animation gets the sound scripts too.
 

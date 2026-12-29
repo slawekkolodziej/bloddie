@@ -137,8 +137,8 @@ const SMALL = ['optimized.js', 'plugins/compiled/raster-images-slots.js', 'plugi
 const patch = (level: string) => [`plugins/levels/${level}.patch.wasm`, 'plugins/levels/patch.js']
 const ENGINE = ['engine.wasm', 'optimized.js', 'worker.js']
 
-for (const path of ['embedded', 'beside', 'root', 'archive']) test(`compiled sound starts on demand, ${path}`, async ({ page }) => {
-  const song = sounding(path === 'embedded' ? undefined : path === 'root' ? '/chirp.wav' : 'chirp.wav')
+for (const path of ['inline', 'embedded', 'beside', 'root', 'archive']) test(`compiled sound starts on demand, ${path}`, async ({ page }) => {
+  const song = sounding(path === 'embedded' ? undefined : path === 'root' || path === 'inline' ? '/chirp.wav' : 'chirp.wav')
   const json = JSON.stringify({ ...song, layers: [...song.layers, rect([1, 0, 0])] })
   const source = path === 'archive' ? zip({
     'manifest.json': JSON.stringify({ version: '2', animations: [{ id: 'song' }] }),
@@ -149,13 +149,14 @@ for (const path of ['embedded', 'beside', 'root', 'archive']) test(`compiled sou
   const result = await optimize(source, {
     attributes: { sound: true, ...how },
     load: (name) => Buffer.from(files[name]!),
-    put(name, data) {
+    put: path === 'inline' ? undefined : (name, data) => {
       files[name] = data
       return `/${name}`
     },
   })
   expect(result).toMatchObject({ player: 'compiled', sound: true })
-  expect(result.src.length).toBeLessThan(4000)
+  if (path === 'inline') expect(result.src).toContain('#sound=data:')
+  else expect(result.src.length).toBeLessThan(4000)
   await page.addInitScript(listen)
   const { asked, wrong } = await open(page, markup(result, { id: 'song', ...how }))
   await moves(page, 'song')
