@@ -136,9 +136,15 @@ test "a compiled file with a state machine says and shows what the engine does, 
         let whys: Vec<str> = []
         for f in acted_files()? {
             let src = std.sys.Fs.read(f)?
-            let .Ok(.Some(_)) = try parse.load_machine(src, b"") else { continue }
+            let .Ok(.Some((plan, _))) = try parse.load_machine(src, b"") else { continue }
             machines += 1
             let h = open(src)
+            for action in plan.actions {
+                if action.kind == .Theme {
+                    let _ = film(h, true)
+                    break
+                }
+            }
             let size = acts(h, src, b"")
             let none: Vec<u8> = []
             let part = Vec.filled<u8>(copy_out(h, mut none).to_u64(), 0)

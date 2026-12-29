@@ -291,6 +291,7 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, read
   const bounce = !!(ways! & 1)
   /** It starts with a state machine. */
   const acts = ways! > 1
+  if (slots && machine !== false && (acts || machine !== undefined)) open = true
   const background = new Uint32Array(x.memory.buffer, info, 11)[10]!
   // First, because scripts of the animation leave traces when it is drawn.
   let film: Film | undefined

@@ -21,7 +21,9 @@ interface Exports {
 
 /** Operations of `rg_call` that are not passed on as they are. */
 const FREE = 1
+const OBEY = 10
 const READ = 11
+const THEME = 15
 const POINTER = 16
 /** Answers as the engine gives them. */
 const TOO_BIG = -4
@@ -49,6 +51,14 @@ export async function run(animation: Animation, rig: Promise<WebAssembly.Instanc
   const call = (op: number, a = 0, b = 0, name = '', value = none, out = 0, room = 0) => {
     const text = new TextEncoder().encode(name)
     return lend(text, (n) => lend(value, (v) => x.rg_call(h, op, a, b, n, text.length, v, value.length, out, room)))
+  }
+  const read = (op: number) => {
+    const length = call(op)
+    if (!length) return ''
+    return lend(new Uint8Array(length), (ptr) => {
+      call(op, 0, 0, '', none, ptr, length)
+      return new TextDecoder().decode(new Uint8Array(x.memory.buffer, ptr, length))
+    })
   }
   const clock: Clock = {
     command: (cmd, a, b) => void x.rg_command(h, cmd, a, b),
@@ -84,15 +94,14 @@ export async function run(animation: Animation, rig: Promise<WebAssembly.Instanc
         const [px, py, det] = [a * width - tx, b * height - ty, m0 * m3 - m1 * m2 || 1]
         ;[a, b] = [(m3 * px - m2 * py) / det, (m0 * py - m1 * px) / det]
       }
-      return call(op, a, b, name, value)
+      const answer = call(op, a, b, name, value)
+      if (op === OBEY && film.info.themes?.length) {
+        const theme = read(THEME)
+        if (theme && film.info.themes.includes(theme)) engine.theme(film, theme)
+      }
+      return answer
     },
-    said() {
-      const length = call(READ)
-      return lend(new Uint8Array(length), (ptr) => {
-        call(READ, 0, 0, '', none, ptr, length)
-        return new TextDecoder().decode(new Uint8Array(x.memory.buffer, ptr, length))
-      })
-    },
+    said: () => read(READ),
   }
   return act(animation, rules)
 }

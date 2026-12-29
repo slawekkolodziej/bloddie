@@ -217,7 +217,9 @@ The messages are JSON arrays, each with a comma before it. The first item is a n
 | `rg_command(h, cmd, a, b) -> i32` | A [command](#commands) for the clock of the state machine. |
 | `rg_tick(h, now_ms, out) -> i32` | Moves the clock. Writes the frame and the finished loops into `out`. Returns the bits of `bl_tick` for looped, completed and playing. |
 
-The host shows the frame with `tn_command` of the player. It has no blends, themes or other animations: the build leaves such files to the engine.
+The host shows the frame with `tn_command`. After op 10, op 15 gives the last requested theme name as UTF-8.
+It returns the byte count and clears the name when `out` has room. The host applies the compiled color slots.
+Blends and switches to other animations stay with the engine.
 
 `bc_acts(h, src, name)` of the compiler makes those bytes from the archive `src`. It returns their length, 0 if the archive has no such state machine, or a negative number with the reason as text.
 

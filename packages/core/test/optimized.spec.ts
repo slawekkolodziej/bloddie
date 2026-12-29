@@ -140,6 +140,28 @@ const SMALL = ['optimized.js', 'plugins/compiled/raster-images-slots.js', 'plugi
 const patch = (level: string) => [`plugins/levels/${level}.patch.wasm`, 'plugins/levels/patch.js']
 const ENGINE = ['engine.wasm', 'optimized.js', 'worker.js']
 
+test('a machine action changes a solid color theme on the current frame', async ({ page }) => {
+  const picture = JSON.parse(file([1, 0, 0]))
+  picture.slots = { ink: { p: k([1, 0, 0, 1]) } }
+  picture.layers[0].shapes[1].c.sid = 'ink'
+  const archive = zip({
+    'manifest.json': JSON.stringify({ version: '2', animations: [{ id: 'dot' }], stateMachines: [{ id: 'paint' }], themes: [{ id: 'night' }] }),
+    'a/dot.json': JSON.stringify(picture),
+    't/night.json': JSON.stringify({ rules: [{ id: 'ink', type: 'Color', value: [0, 0, 1, 1] }] }),
+    's/paint.json': JSON.stringify({ initial: 'day', inputs: [{ type: 'Event', name: 'change' }], states: [
+      { type: 'PlaybackState', name: 'day', animation: '', autoplay: false, transitions: [{ type: 'Transition', toState: 'night', guards: [{ type: 'Event', inputName: 'change' }] }] },
+      { type: 'PlaybackState', name: 'night', animation: '', autoplay: false, entryActions: [{ type: 'SetTheme', themeId: 'night' }] },
+    ] }),
+  })
+  const result = await optimize(archive, { attributes: { 'state-machine': 'paint' } })
+  expect(result.player).toBe('compiled')
+  const { wrong } = await open(page, markup(result, { id: 'dot' }))
+  await shows(page, 'dot', 'red')
+  await page.locator('#dot').evaluate((it: any) => it.player.stateMachineFireEvent('change'))
+  await shows(page, 'dot', 'blue')
+  expect(wrong).toEqual([])
+})
+
 test('a compiled machine starts its sound at the chosen marker and silences it on hold', async ({ page }) => {
   const song = sounding()
   const jump = (toState: string, inputName: string) => ({ type: 'Transition', toState, guards: [{ type: 'Event', inputName }] })

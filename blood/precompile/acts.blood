@@ -11,7 +11,16 @@ priv const FAR_OUT: f32 = 64.0
 priv fn beyond(j: Job, p: machine.Plan, here: u32) -> Option<str> {
     for s in p.states { if s.animation != 0 && s.animation != here { return .Some("a state of its state machine shows another animation of the file") } }
     for t in p.transitions { if t.ms > 0.0 && !p.states[t.to].everywhere { return .Some("its state machine blends from one state into the next") } }
-    if j.anim.slots.themes.len() > 0 { for a in p.actions { if a.kind == .Theme { return .Some("its state machine changes the theme") } } }
+    if j.anim.slots.themes.len() > 0 {
+        for a in p.actions {
+            if a.kind != .Theme { continue }
+            // A theme name may come from an input. Every choice must fit the compiled color slots.
+            let count = 0u64
+            for line in std.text.lines(j.named) { if line.starts_with("theme\t") { count += 1 } }
+            if count != j.anim.slots.themes.len() { return .Some("its state machine changes a theme that needs more than solid colors") }
+            break
+        }
+    }
     if j.anim.comp.out_point - j.anim.comp.in_point > MOST_FRAMES { return .Some("it is too long for a state machine in a compiled file") }
     .None
 }
@@ -86,7 +95,10 @@ priv fn put_spots(mut j: Job, p: machine.Plan, mut o: Vec<u8>) {
 /// opened with. Answers `UNFIT` with the reason if only the engine can run it, and 0 if there is none.
 pub fn acts(h: u64, src: [u8], name: [u8]) -> i32 {
     with_job(h) { mut j =>
-        let found = try { parse.load_machine(src, name)? } catch { _ => return unfit(mut j, "its state machine cannot be read") }
+        let found = try { parse.load_machine(src, name)? } catch {
+            parse.Error.NotLottie => return unfit(mut j, "its state machine cannot be read")
+            parse.Error.Limits => return unfit(mut j, "its state machine is too large")
+        }
         let .Some((p, here)) = move found else { return answer(mut j, "") }
         if beyond(j, p, here) is .Some(reason) { return unfit(mut j, reason) }
         if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }

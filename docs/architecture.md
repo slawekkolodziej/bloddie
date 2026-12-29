@@ -517,7 +517,7 @@ option `stateMachine`, or a manifest that starts with a state machine.
   opens links. Links are off by default, only work with `http` and `https`, and only after a click or a key press.
 - **An engine that is replaced after a trap** starts its state machines again.
 - **A compiled file** has its state machine in `blood/rig`, and `machine.js` talks to that through the same `Rules`
-  ([0013](decisions/0013-compiled-state-machines.md)). Blends, themes and other animations of the archive stay with the engine.
+  ([0013](decisions/0013-compiled-state-machines.md)). It can switch solid color themes. Blends and other animations of the archive stay with the engine.
 
 Files are untrusted, so there are limits:
 

@@ -82,7 +82,7 @@ The state machine runs in `rig.wasm`, which the page loads when such a file come
 
 ## What it cannot do
 
-- A state machine that blends between states, shows another animation of the file, or changes the theme needs the engine. The build tells you.
+- A state machine can change themes that use solid color slots. Blends and switches to another animation in the file need the engine.
 
 - Scripts can only change solid colors that are not animated. For everything else, use the original file.
 - After compiling, Bloddie compares the result with the original at 100 moments. If they differ, it tries again more exactly. If that doesn't help, it keeps the original file, and tells you why.

@@ -1,5 +1,5 @@
 /// One compiled file with its state machine. What blood/engine/machine.blood does for the engine, without what a compiled file
-/// cannot do: blends, themes and other animations of the archive. The build leaves such files to the engine.
+/// cannot do: blends and other animations of the archive. The build leaves such files to the engine.
 ///
 /// The clock is here, not in the player for the pictures. That one is told which frame to draw, and stays as it is.
 namespace rig
@@ -18,6 +18,7 @@ priv const READ: u32 = 11
 priv const FINISH: u32 = 12
 priv const TAKE_OVER: u32 = 13
 priv const WAIT: u32 = 14
+priv const THEME: u32 = 15
 /// And the cue on top.
 priv const POINT: u32 = 16
 
@@ -55,6 +56,7 @@ pub struct Rig {
     /// When what is to be done was asked for, on the clock of the ticks.
     priv at: Option<f64>
     priv background: u32
+    priv theme: Vec<u8>
     /// The user wants less motion: what would play for ever stands still.
     priv calm: bool
 }
@@ -71,7 +73,7 @@ pub fn Rig.new(data: [u8]) -> Option<Rig> {
     let runner = machine.Runner.new(plan)
     .Some(Rig {
         plan: move plan, runner: move runner, clock: playback.Player.new(first, last, fps), first, last, segments: move segments, spots: move spots
-        next: 0, ended: false, at: .None, background: 0, calm: false
+        next: 0, ended: false, at: .None, background: 0, theme: [], calm: false
     })
 }
 
@@ -104,6 +106,14 @@ pub fn Rig.call(mut r: Rig, op: u32, a: f32, b: f32, name: [u8], value: [u8], mu
             return n.to_i32()
         },
         WAIT => return (r.runner.wait(r.plan).min(1.0e6) * 1000.0).ceil().to_i32(),
+        THEME => {
+            let n = r.theme.len()
+            if out.len() >= n {
+                for i in 0..n { out[i] = r.theme[i] }
+                r.theme.clear()
+            }
+            return n.to_i32()
+        },
         SET_NUMBER | SET_FLAG | SET_TEXT | FIRE => {
             let i = r.plan.input(name)
             let kind: machine.Type = if op == SET_NUMBER { .Number } else if op == SET_FLAG { .Flag } else if op == SET_TEXT { .Text } else { .Event }
@@ -168,10 +178,14 @@ priv fn Rig.obey(mut r: Rig) {
             }
             .Frame { x } => r.seek(x, trace)
             .Progress { x } => r.seek(r.first + (r.last - r.first) * x * 0.01, trace)
-            .Theme { .. } => r.runner.words = model.Strings.new()
+            .Theme { word } => {
+                r.theme.clear()
+                for byte in r.runner.words.at(word) { r.theme.push(byte) }
+            }
         }
         r.next += 1
     }
+    if r.runner.words.len() > 0 { r.runner.words = model.Strings.new() }
     r.runner.orders.clear()
     r.next = 0
 }

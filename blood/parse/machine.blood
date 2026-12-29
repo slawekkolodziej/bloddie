@@ -288,6 +288,7 @@ priv fn action(mut l: Loader, v: u32) -> Option<machine.Action> {
     let ranged = kind == .Clamp || kind == .Random
     let first = if kind == .OpenUrl { K_URL } else if ranged { K_MIN } else { K_VALUE }
     let a = if kind == .Tell { machine.Operand.Text { text: id_name(mut l, get(l, v, first)) } } else { operand(mut l, get(l, v, first), of) }
+    if kind == .Theme && a == .Missing { a = operand(mut l, get(l, v, K_THEME_ID), of) }
     if kind == .Set && a == .Missing { a = if of == .Text { .Text { text: 0 } } else { .Number { x: if of == .Flag { 1.0 } else { 0.0 } } } }
     let b = operand(mut l, get(l, v, if ranged { K_MAX } else { K_TARGET }), of)
     .Some(machine.Action { kind, input, a, b, whole: flag(l, get(l, v, K_INTEGER)) })
@@ -378,6 +379,7 @@ priv const K_SET_PROGRESS: u32 = key("SetProgress")
 priv const K_SET_RANDOM: u32 = key("SetRandom")
 priv const K_SET_STRING: u32 = key("SetString")
 priv const K_SET_THEME: u32 = key("SetTheme")
+priv const K_THEME_ID: u32 = key("themeId")
 priv const K_STATES: u32 = key("states")
 priv const K_STATE_MACHINE: u32 = key("stateMachine")
 priv const K_STATE_MACHINES: u32 = key("stateMachines")
