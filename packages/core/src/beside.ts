@@ -34,7 +34,9 @@ export interface Whole {
 
 const objects = (all: unknown): any[] => (Array.isArray(all) ? all.filter((it) => it && typeof it === 'object') : [])
 /** Whether a path is one from the JSON, rather than from the root of a site or another one. */
-const isBeside = (path: unknown): path is string => typeof path === 'string' && !!path && !/^(\/|\w[\w+.-]*:)/.test(path)
+export const isBeside = (path: unknown): path is string => typeof path === 'string' && !!path && !/^(\/|\w[\w+.-]*:)/.test(path)
+
+export const audio = (data: Uint8Array) => starts.sound.some(([, start]) => start.test(String.fromCharCode(...data.subarray(0, 16))))
 
 /** `sounds`: whether anybody wants to hear them. */
 export async function whole(source: Buffer, load: ReturnType<typeof loader>, sounds: boolean): Promise<Whole> {

@@ -128,6 +128,9 @@ The engine only knows which sound plays when. The host loads, decodes and plays 
 animation costs nothing more until somebody wants to hear it. It needs the module `sound` for JSON, and `zip` for an archive or gzip. Without the module it
 returns `-5`. `bl_needs` never asks for `sound`.
 
+The build calls `bc_sound(data: [u8], name: [u8], mut out: [u32]) -> i32` in `precompile.wasm`.
+It uses the same functions and output as `bl_sound`, without a player handle or module downloads.
+
 - **JSON** gives a score:
   - the number of files, the number of notes, and the frame rate,
   - for each file four numbers: at which byte its folder `u` starts and how long that is, and the same for its name `p`. JSON escapes are still in them.
