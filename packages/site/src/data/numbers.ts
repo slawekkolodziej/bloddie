@@ -67,7 +67,10 @@ export const collected = {
   all: grouped(lottie.files + rive.files), lottie: grouped(lottie.files), rive: grouped(rive.files),
   css: grouped(lottie.css), compiled: grouped(lottie.compiled), engine: grouped(lottie.engine + lottie.failed),
   share: { css: percent(lottie.css), compiled: percent(lottie.compiled), engine: percent(lottie.engine + lottie.failed), light: percent(lottie.css + lottie.compiled), rive: Math.round((plays / rive.files) * 100) },
-  riv: ([['is-css', 'pure css', rive.css], ['is-compiled', 'compiled', rive.compiled], ['is-not', 'not yet', rive.refused]] as const).map(([look, name, files]) => ({ look, name, files: grouped(files), share: percent(files, rive.files) })),
+  riv: {
+    works: percent(plays, rive.files), not: percent(rive.refused, rive.files), css: percent(rive.css, rive.files), compiled: percent(rive.compiled, rive.files),
+    refused: grouped(rive.refused), light: grouped(rive.css), built: grouped(rive.compiled),
+  },
 }
 
 /** scripts/bench-lab.ts, as on the benchmark page. */

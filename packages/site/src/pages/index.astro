@@ -3,6 +3,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import Bloddie from 'bloddie/astro/Bloddie.astro'
 import count from '../anim/count.json?bloddie'
+import countRive from '../anim/count-rive.json?bloddie'
 import cells from '../anim/cells.json?bloddie'
 import amoeba from '../anim/germ-amoeba.json?bloddie'
 import blob from '../anim/germ-blob.json?bloddie'
@@ -24,7 +25,7 @@ import Code from '../components/Code.astro'
 import Nav from '../components/Nav.astro'
 import Page from '../components/Page.astro'
 import Tabs from '../components/Tabs.astro'
-import { HIGH, layers } from '../../animations/count-layers.ts'
+import { HIGH, type Layers, tubes } from '../../animations/count-layers.ts'
 import { blood, repository } from '../data/links.ts'
 import { best, collected, cost, faithful, frame, large, outside, over, phone, player } from '../data/numbers.ts'
 import { how } from '../data/snippets.ts'
@@ -55,6 +56,8 @@ const types = [
   { type: 'AB', attributes: ['autoplay', 'bounce', 'loop'], say: 'Starts by itself, there and back.', autoplay: true, loop: true, bounce: true },
   { type: 'O', attributes: [], say: 'Plays once when you click.', autoplay: false, loop: false, bounce: false },
 ]
+/** Where the labels of a tube go. */
+const heights = (it: Layers) => (['empty', 'css', 'engine'] as const).map((name) => `--${name}:${(it[name] / HIGH).toFixed(4)}`).join(';')
 const made = [['mark', 'logo'], ['lab', 'machine'], ['count', 'tube'], ['cells', 'lens'], ['pulse', 'runner'], ['germ-virus', 'germ'], ['press', 'press'], ['hop', 'drop'], ['platelet', 'platelet']] as const
 /** Two pages that load, with what has been measured of them. */
 const visits = [{ name: 'bloddie', ours: true, ...cost.raster }, { name: 'lottie-web light', ours: false, ...cost.light }]
@@ -95,26 +98,33 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
     <section aria-labelledby="count">
       <div class="about">
         <h2 id="count">blood count</h2>
-        <p>We collected {collected.lottie} Lottie files from websites, apps and open source projects. Then we ran a normal build on each of them. The tube shows what came out.</p>
-        <p>The build compares every result with the original at many moments. If it sees a difference, it keeps the full engine. That finds most mistakes, but it can't promise that every pixel is the same.</p>
-        <p>We did the same with {collected.rive} Rive files. They have their own numbers, below the tube.</p>
+        <p>We collected {collected.lottie} Lottie and {collected.rive} Rive files from websites, apps and open source projects. Then we ran a normal build on each of them. Each format has its own tube.</p>
+        <p>The build compares every result with the original at many moments. If it sees a difference in a Lottie file, it keeps the full engine. That finds most mistakes, but it can't promise that every pixel is the same.</p>
         <p><a class="out" href={`${repository}/blob/main/docs/corpus.md#what-a-build-makes-of-it`}>How we counted</a></p>
       </div>
-      <div>
-        <p class="big"><b>{collected.share.light}%</b> of the Lottie files don't need the full engine.</p>
-        <div class="count">
-          <Bloddie src={count} data-name="count" autoplay loop role="img" aria-label="A test tube. CSS floats on top, compiled files fill most of it, and the full engine is a little sediment at the bottom. Somebody shakes it, and it settles again." width={240} height={620} />
-          <ul style={`--css:${(layers.css / HIGH) * 100}%;--engine:${(layers.engine / HIGH) * 100}%`}>
-            <li class="is-css"><b>{collected.share.css}%</b> <span>pure css</span> <small>{collected.css} files<i>. No player, no script.</i></small></li>
-            <li class="is-compiled"><b>{collected.share.compiled}%</b> <span>compiled</span> <small>{collected.compiled} files<i>. All of them on a page share one small player.</i></small></li>
-            <li class="is-engine"><b>{collected.share.engine}%</b> <span>full engine</span> <small>Only {collected.engine} files needed it. Often a font or an image is missing. If the author adds it, the file may not need the engine any more.</small></li>
-          </ul>
+      <div class="counts">
+        <div>
+          <p class="big"><b>{collected.share.light}%</b> of the Lottie files don't need the full engine.</p>
+          <div class="count" style={heights(tubes.lottie)}>
+            <Bloddie src={count} data-name="count" autoplay loop role="img" aria-label="A test tube for Lottie. CSS floats on top, compiled files fill most of it, and the full engine is a little sediment at the bottom. Somebody shakes it, and it settles again." width={240} height={620} />
+            <ul>
+              <li class="is-css"><b>{collected.share.css}%</b> <span>pure css</span> <small>{collected.css} files<i>. No player, no script.</i></small></li>
+              <li class="is-compiled"><b>{collected.share.compiled}%</b> <span>compiled</span> <small>{collected.compiled} files<i>. All of them on a page share one small player.</i></small></li>
+              <li class="is-engine"><b>{collected.share.engine}%</b> <span>full engine</span> <small>Only {collected.engine} files needed it. Often a font or an image is missing. If the author adds it, the file may not need the engine any more.</small></li>
+            </ul>
+          </div>
         </div>
-        <div class="riv">
-          <p class="big"><b>{collected.share.rive}%</b> of the Rive files work today.</p>
-          <p class="bar" aria-hidden="true">{collected.riv.map((it) => <i class={it.look} style={`flex-grow:${it.share}`} />)}</p>
-          <ul>{collected.riv.map((it) => <li class={it.look}><b>{it.share}%</b> <span>{it.name}</span> <small>{it.files} files</small></li>)}</ul>
-          <p class="fine">There is no full engine for Rive. Many of the files that don't work yet have scripts, which only Rive's own player can run. <a href="#plays">See what else is missing</a>.</p>
+        <div>
+          <p class="big"><b>{collected.riv.works}%</b> of the Rive files don't need Rive's own player.</p>
+          <div class="count" style={heights(tubes.rive)}>
+            <Bloddie src={countRive} data-name="count-rive" autoplay loop role="img" aria-label="A test tube for Rive. It is not full yet: a mark shows how far the files that don't work would fill it. Below that is a thin layer of CSS, and compiled files fill the rest." width={240} height={620} />
+            <ul>
+              <li class="is-not"><b>{collected.riv.not}%</b> <span>not yet</span> <small>{collected.riv.refused} files</small></li>
+              <li class="is-css"><b>{collected.riv.css}%</b> <span>pure css</span> <small>{collected.riv.light} files</small></li>
+              <li class="is-compiled"><b>{collected.riv.compiled}%</b> <span>compiled</span> <small>{collected.riv.built} files</small></li>
+              <li class="is-rest"><small>There is no full engine for Rive. Many of the files that don't work yet have scripts, which only Rive's own player can run. <a href="#plays">See what else is missing</a>.</small></li>
+            </ul>
+          </div>
         </div>
       </div>
     </section>

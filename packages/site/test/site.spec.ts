@@ -25,7 +25,7 @@ const test = base.extend<{ said: string[] }, { url: string }>({
 })
 
 /** Everything that plays, in the order of the page. */
-const players = ['.mark', '.eyepiece bloddie-player', '.count bloddie-player', '.is-css bloddie-player', '.outcomes .is-compiled bloddie-player', '#pulse', '.germ >> nth=18', '.type >> nth=0', '#sea']
+const players = ['.mark', '.eyepiece bloddie-player', '.count bloddie-player >> nth=0', '.count bloddie-player >> nth=1', '.is-css bloddie-player', '.outcomes .is-compiled bloddie-player', '#pulse', '.germ >> nth=18', '.type >> nth=0', '#sea']
 const scrollTo = (it: Locator) => it.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
 
 async function moves(page: Page, it: Locator, within = 8000) {

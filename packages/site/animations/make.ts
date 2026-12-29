@@ -14,6 +14,7 @@ const all: Record<string, () => Promise<object>> = {
   platelet: async () => (await import('./platelet.ts')).platelet,
   lab: async () => (await import('./lab.ts')).lab,
   count: async () => (await import('./count.ts')).count,
+  'count-rive': async () => (await import('./count.ts')).countRive,
   menu: async () => (await import('./menu.ts')).menu,
 }
 for (const name of ['blob', 'rod', 'virus', 'chain', 'amoeba', 'twins'] as const) all[`germ-${name}`] = async () => (await import('./germs.ts')).germs[name]

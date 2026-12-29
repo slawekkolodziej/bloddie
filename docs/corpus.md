@@ -178,7 +178,7 @@ Counted on 2026-12-29: `vite build` for a page with nothing but `<bloddie-player
 - A build compares its result with the original at up to 100 moments. So a file can be in the column *Compiled* and still look different somewhere in between.
 - A build gives up on a file after 60 seconds. With 16 builds at a time, that happened once.
 
-To count again: `node packages/browser/scripts/count.ts`, then `pnpm animations count` in `packages/site`.
+To count again: `node packages/browser/scripts/count.ts`, then `pnpm animations count count-rive` in `packages/site`.
 
 ## How far to trust it
 
