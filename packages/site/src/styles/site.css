@@ -167,10 +167,6 @@ section { max-width: 1360px; margin: 150px auto 0; padding: 0 48px; display: gri
 .outcomes :is(dt, dd) { font-size: 14px; line-height: 22px; margin: 0; font-weight: 400 }
 .outcomes dd { color: var(--bone); text-align: right }
 .js .outcomes .hint { display: block; padding-top: 10px }
-.made { margin-top: 26px }
-.made summary { cursor: pointer; color: var(--red); width: fit-content }
-.made summary:hover { color: var(--bone) }
-.made[open] summary { margin-bottom: 40px }
 
 /* Where one brings a file. All of the page takes it. */
 .slide { background: var(--box); padding: 48px 126px 44px 40px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 26px 56px }
@@ -250,8 +246,6 @@ thead th { color: var(--grey); font-size: 13px; padding-bottom: 12px }
 .grid th:first-child { width: 200px }
 .grid .bar { height: 11px }
 
-.press { margin: -30px 0 20px; max-width: 640px }
-.press bloddie-player { width: 100%; height: auto; aspect-ratio: 16 / 9 }
 .list caption { text-align: left; padding-bottom: 12px }
 .list td, .list tbody th { padding: 5px 20px 5px 0; border-top: 1px solid #231f1d }
 .list td { white-space: nowrap }

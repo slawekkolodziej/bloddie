@@ -16,7 +16,6 @@ import drop from '../anim/hop.json?bloddie&still=40'
 import lab from '../anim/lab.json?bloddie'
 import mark from '../anim/mark.json?bloddie'
 import platelet from '../anim/platelet.json?bloddie'
-import press from '../anim/press.json?bloddie'
 import pulse from '../anim/pulse.json?bloddie'
 import red from '../anim/red.lottie?bloddie&state-machine=false&still=176'
 import sea from '../anim/sea.riv?bloddie'
@@ -51,7 +50,6 @@ const once = (name: string) => (said.has(name) ? undefined : (said.add(name), `g
 
 /** Where the labels of a tube go. */
 const heights = (it: Layers) => `--css:${(it.css / HIGH).toFixed(4)};--rest:${(it.sediment / HIGH).toFixed(4)}`
-const made = [['mark', 'logo'], ['lab', 'machine'], ['count', 'tube'], ['cells', 'lens'], ['pulse', 'runner'], ['germ-virus', 'germ'], ['press', 'press'], ['hop', 'drop'], ['platelet', 'platelet']] as const
 /** Two pages that load, with what has been measured of them. */
 const visits = [{ name: 'bloddie', ours: true, ...cost.raster }, { name: 'lottie-web light', ours: false, ...cost.light }]
 const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} s`
@@ -166,19 +164,6 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
         </ul>
         <p class="beads" aria-hidden="true"><i class="on"></i><i></i><i></i></p>
         <p class="fine">A larger file can still make a smaller page. The platelet grew as CSS, but it needs no player. That saves about {player} KB, unless another animation on the page needs the player anyway.</p>
-        <details class="made">
-          <summary>what the build made of all Lottie files on this page</summary>
-          <figure class="press">
-            <Bloddie src={press} data-name="press" autoplay loop role="img" aria-label="A sheet of JSON rolls under a stamp. What is left is a small drop, which hops away." width={640} height={360} />
-          </figure>
-          <table class="list">
-            <thead><tr><th scope="col">file</th><th scope="col">lottie</th><th scope="col">became</th><th scope="col">size</th></tr></thead>
-            <tbody>
-              {made.map(([id, name]) => <tr><th scope="row">{name}</th><td><data value={`${id}.json`}></data></td><td class="ours"><data value={`${id}.tier`}></data></td><td><data value={`${id}.size`}></data></td></tr>)}
-            </tbody>
-          </table>
-          <p class="fine">All sizes are zipped.</p>
-        </details>
       </div>
     </section>
 

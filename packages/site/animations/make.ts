@@ -8,7 +8,6 @@ const all: Record<string, () => Promise<object>> = {
   mark: async () => (await import('./mark.ts')).mark,
   logo: async () => (await import('./mark.ts')).logo,
   pulse: async () => (await import('./pulse.ts')).pulse,
-  press: async () => (await import('./press.ts')).press,
   cells: async () => (await import('./cells.ts')).cells,
   hop: async () => (await import('./hop.ts')).hop,
   platelet: async () => (await import('./platelet.ts')).platelet,

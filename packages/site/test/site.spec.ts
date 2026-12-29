@@ -124,7 +124,7 @@ test('nothing below is downloaded before it is near', async ({ page }) => {
   page.on('request', (request) => loaded.push(request.url()))
   await page.goto('/')
   expect(await moves(page, page.locator('.mark'))).toBe(true)
-  expect(loaded.filter((it) => /(press|hop)\.[\w-]+\.bin/.test(it))).toEqual([])
+  expect(loaded.filter((it) => /hop\.[\w-]+\.bin/.test(it))).toEqual([])
   // The page has Lottie files and the sea, a .riv file: so the player for the first is the base and a patch. The sea's patch waits until it is near.
   const wasm = () => loaded.filter((it) => /\.wasm/.test(it)).map((it) => it.split('/').at(-1)!.replace(/\.[\w-]+\.wasm$/, '')).sort()
   expect(wasm()).toEqual(['base', 'lines.patch'])
