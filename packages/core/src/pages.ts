@@ -28,6 +28,8 @@ export interface Page {
   find(src: string): string | undefined
   /** Not there in a development server that has no output: then images are in the page and `src` stays. */
   put?: Put
+  /** Development servers can serve large sounds even without a build output. */
+  score?(data: Uint8Array): string
   /** Without `put`, the URL of a file that is ours. */
   at?(path: string): string
   /** What all scripts of the page say and bring. */
@@ -87,9 +89,9 @@ const programFor = (it: Prepared, { program, acts }: Riv) => `compiled for the .
 const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled, open = !!film!.facts.slots) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(film!.data.length)}`)}${textIn(fonts)}${open ? ', colors in slots can change' : it.slots ? FIXED : ''}${film?.score ? `, sound ${kb(film.score.length)} separately` : it.sounds ? SILENT : ''}`
 
 /** A fragment stays out of the picture request. Only the worker that plays sound asks for this file. */
-export function filmUrl(name: string, { data, score }: NonNullable<Compiled['film']>, put?: Put) {
+export function filmUrl(name: string, { data, score }: NonNullable<Compiled['film']>, put?: Put, serve?: Page['score']) {
   const url = (suffix: string, bytes: Uint8Array) => put?.(name + suffix, bytes) ?? `data:application/octet-stream;base64,${Buffer.from(bytes).toString('base64')}`
-  return url('.bin', data) + (score ? `#sound=${url('.score', score)}` : '')
+  return url('.bin', data) + (score ? `#sound=${serve?.(score) ?? url('.score', score)}` : '')
 }
 
 /** Between the two times that a page is looked at, tags say what plays them, and whether that is to be heard. */
@@ -361,7 +363,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
       if (files) {
         const film = (await choices.compile(path, { slots: !!open, sound: HEARD in attributes, ...(attributes.theme && { theme: attributes.theme }) })).film!
         if (app && !plays(app.build, film)) throw new Error(`The player of this page can't play ${choices.name(path)}. The build chose it for the animations that scripts import. Also import this file in a script, with "?bloddie&render=${app.backend}${film.facts.slots ? '&slots' : ''}".`)
-        animation.src = filmUrl(it.name, film, page.put)
+        animation.src = filmUrl(it.name, film, page.put, page.score)
         // It finds the other two by its own tag; see packages/tiny/src/page.ts.
         if (backend !== 'auto' && !(app && page.app)) own.compiled = [app?.build ?? build!, ours(files.wasm)]
         start = backend === 'auto' ? '' : app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
@@ -436,7 +438,7 @@ export function played(choices: Choices, it: Prepared, live: Whole, auto?: Pick<
  * With `backend` the module also has to start the player for compiled files; `engine` takes that of the engine instead. `auto`: the
  * build decides later which of them it is, see auto.ts, and this module is the same for both.
  */
-export async function imported(path: string, query: string, choices: Choices, put?: Put, engine = false) {
+export async function imported(path: string, query: string, choices: Choices, put?: Put, engine = false, serve?: Page['score']) {
   const attributes: Attributes = Object.fromEntries(new URLSearchParams(query))
   // Who imports it may do anything with it, so CSS has to be asked for. How it plays is up to `markup()`.
   const wanted = choices.forced(attributes)
@@ -462,7 +464,7 @@ export async function imported(path: string, query: string, choices: Choices, pu
       choices.share(path, backend, colors, true)
       how = () => compiledFor(backend!, it, made, !!film.facts.slots && choices.isOpen())
       fonts = made.fonts
-      all.src = filmUrl(it.name, film, put)
+      all.src = filmUrl(it.name, film, put, serve)
       if (film.score) all.sound = true
     }
   }

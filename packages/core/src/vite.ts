@@ -1,5 +1,7 @@
 /** `import hero from './hero.json?bloddie'` in Vite, and the files of the player: for the plugin, and for Astro. */
 import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { keep } from './disk.ts'
 import { basename, dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin, ResolvedConfig, Rolldown, ViteDevServer } from 'vite'
@@ -43,6 +45,12 @@ export const ELEMENT = '/@bloddie-element'
 export const OWN_ENGINE = { tag: 'meta', attrs: { name: 'bloddie-player', content: 'engine' }, injectTo: 'head' } as const
 /** How the development server serves a file from anywhere. */
 export const served = (path: string) => `@fs${path[0] === '/' ? '' : '/'}${path}`
+
+export function serveScore(config: ResolvedConfig, data: Uint8Array) {
+  const file = join(config.cacheDir, 'bloddie', createHash('sha256').update(data).digest('hex') + '.score')
+  keep(file, data)
+  return config.base + served(slashes(file))
+}
 /** Stand for URLs until all modules are known. */
 const LATE = { workerUrl: 'bloddie:late:worker', wasmUrl: 'bloddie:late:wasm' }
 const LATE_FILMS = 'bloddie:late:films'
@@ -185,7 +193,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const [path, query] = id.split('?') as [string, string]
       this.addWatchFile(path)
       const put = (name: string, source: Uint8Array | string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source })}__`
-      const { all, backend, auto, riv: own } = await imported(path, query, choices, build ? put : undefined, plain && !build)
+      const { all, backend, auto, riv: own } = await imported(path, query, choices, build ? put : undefined, plain && !build, build ? undefined : (data) => serveScore(config, data))
       // The development server serves the file itself.
       const src = build || all.elements || backend || own ? '' : `import src from ${at(`${path}?url`)}\n`
       const style = all.still ? `import ${at(join(dirname(element), 'still.css'))}\n` : ''

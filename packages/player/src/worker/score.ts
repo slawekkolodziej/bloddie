@@ -89,44 +89,39 @@ function look(it: Followed, hidden: boolean, time: number) {
 
 const skipped = (error: Error) => console.warn(`bloddie: Sound was skipped: ${error.message}`)
 
+async function readCompiled({ url: source }: Animation, port: MessagePort, send: (file: number, data: ArrayBuffer) => void) {
+  const url = source?.split('#sound=')[1]
+  if (!url) return
+  const response = url.startsWith('data:') ? dataUri(url) : await get(url)
+  const raw = await bounded('stream' in response ? response.stream() : response.body!)
+  // A raw score starts with the file count (0 to 64), gzip with 31, 139.
+  const bytes = new Uint8Array(raw)
+  const buffer = bytes[0] === 31 && bytes[1] === 139 ? await bounded(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))) : raw
+  const [files, count] = new Uint32Array(buffer, 0, 2) as unknown as [number, number]
+  if (files > 64 || count > 4096) throw new Error('invalid score')
+  let remaining = MAX_BYTES
+  const places = notes(port, buffer)
+  for (let i = 0; i < files; i++) {
+    const start = places[4 * i]!
+    const size = places[4 * i + 1]!
+    if (!size) continue
+    remaining -= size
+    if (remaining < 0 || start + size > buffer.byteLength) throw new Error('invalid sound')
+    if (places[4 * i + 2]) {
+      const path = new TextDecoder().decode(new Uint8Array(buffer, start, size))
+      if (!/^(\/|https?:\/\/)/i.test(path)) throw new Error('invalid sound URL')
+      get(new URL(path, location.origin).href).then((r) => bounded(r.body!)).then((data) => send(i, data)).catch(skipped)
+    } else send(i, buffer.slice(start, start + size))
+  }
+}
+
 async function read(it: Followed, engine: Engine) {
   const { animation, port } = it
-  if (!ENGINE) {
-    const url = animation.url?.split('#sound=')[1]
-    if (!url) return
-    const response = url.startsWith('data:') ? dataUri(url) : await get(url)
-    const raw = await bounded('stream' in response ? response.stream() : response.body!)
-    // A raw score starts with the file count (0 to 64), gzip with 31, 139.
-    const bytes = new Uint8Array(raw)
-    const buffer = bytes[0] === 31 && bytes[1] === 139 ? await bounded(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))) : raw
-    if (it.animation !== animation) return
-    const [files, count] = new Uint32Array(buffer, 0, 2) as unknown as [number, number]
-    if (files > 64 || count > 4096) throw new Error('invalid score')
-    let remaining = MAX_BYTES
-    const places = notes(port, buffer)
-    for (let i = 0; i < files; i++) {
-      const start = places[4 * i]!
-      const size = places[4 * i + 1]!
-      if (!size) continue
-      remaining -= size
-      if (remaining < 0 || start + size > buffer.byteLength) throw new Error('invalid sound')
-      if (places[4 * i + 2]) {
-        const path = new TextDecoder().decode(new Uint8Array(buffer, start, size))
-        if (!/^(\/|https?:\/\/)/i.test(path)) throw new Error('invalid sound URL')
-        get(new URL(path, location.origin).href).then((r) => bounded(r.body!)).then((data) => send(i, data)).catch(skipped)
-      } else send(i, buffer.slice(start, start + size))
-    }
-    return
-  }
   function send(file: number, data: ArrayBuffer) {
     if (data.byteLength > MAX_BYTES) throw new Error('it is too large')
     if (it.animation === animation) say(port, { file, data }, [data])
   }
-  return readOriginal(it, engine, send)
-}
-
-async function readOriginal(it: Followed, engine: Engine, send: (file: number, data: ArrayBuffer) => void) {
-  const { animation, port } = it
+  if (!ENGINE) return readCompiled(animation, port, send)
   const file = await animation.bytes()
   // Of an archive and of gzip.
   const packed = file[0] === 80 || file[0] === 31

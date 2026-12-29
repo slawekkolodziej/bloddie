@@ -564,6 +564,17 @@ test.describe('the page for own files', () => {
     await expect(page.locator('#left span')).toHaveText(/^\d+ of \d+ fps$/, { timeout: 15000 })
   })
 
+  test('Try keeps the sound of an archive in its own download', async ({ page }) => {
+    await page.goto('/try.html')
+    await page.locator('#listen').check()
+    await page.locator('#file').setInputFiles(new URL('../src/anim/drop.lottie', import.meta.url).pathname)
+    await expect(page.locator('#built')).toBeChecked({ timeout: 30_000 })
+    await expect(page.locator('#score')).toHaveAttribute('download', /\.score$/)
+    await expect(page.locator('#result')).toHaveAttribute('src', /#sound=blob:/)
+    await expect(page.locator('#recipe')).toContainText('loop sound')
+    await expect(page.locator('#left span')).toHaveText(/^\d+ of \d+ fps$/, { timeout: 15_000 })
+  })
+
   for (const width of [1280, 390]) test(`plays and saves results at ${width}px`, async ({ page, browserName }) => {
     // Three files, and another player for each.
     test.setTimeout(90_000)

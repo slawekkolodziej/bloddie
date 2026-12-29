@@ -13,6 +13,7 @@ type Tag = HTMLElementTagNameMap['bloddie-player']
 // The menu has a player, too, and comes first.
 const patient = by<Tag>('patient')
 const bed = by('bed'), said = by('said'), save = by<HTMLAnchorElement>('save')
+const listen = by<HTMLInputElement>('listen'), score = by<HTMLAnchorElement>('score')
 
 /** Each kind of file has its own player with a worker. Which one draws depends on what came before, and only one is ever seen, so all count. */
 const counters = new Set([stats])
@@ -42,8 +43,8 @@ function keep(url = '') {
   URL.revokeObjectURL(kept)
   kept = url
 }
-const asked = () => (acting === undefined ? {} : { 'state-machine': acting || 'false' })
-const { players, modules, preview: translator, previewModules, zip, rich } = JSON.parse(by('build').dataset.sizes!) as ReturnType<typeof import('../../scripts/player-sizes.ts').playerSizes>
+const asked = () => ({ ...(acting !== undefined && { 'state-machine': acting || 'false' }), ...(listen.checked && { sound: '' }) })
+const { players, modules, preview: translator, previewModules, zip, sound: soundModule, rich } = JSON.parse(by('build').dataset.sizes!) as ReturnType<typeof import('../../scripts/player-sizes.ts').playerSizes>
 
 /** The file as a visitor would get it, with all that it takes to play it. */
 interface Version { parts?: Parts; note?: string; /** What the build has made of it. */ became?: string; first?: { src: string; bytes: number }; save?: { url: string; name: string } }
@@ -241,26 +242,37 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
     },
   })
   signal.throwIfAborted()
-  const { player, src } = result
+  const { player } = result
+  const [src = '', sound] = result.src.split('#sound=')
+  const audio = sound && files.get(sound)
   const variant = player === 'compiled' ? report.build! : /\.((?:acts|reel)-[\w-]+)\.bin$/.exec(src)?.[1] ?? player
-  const engine: Parts = [...players.engine!, ...chosen(modules, report.modules | (archive ? zip : 0))]
+  const engine: Parts = [...players.engine!, ...chosen(modules, report.modules | (archive ? zip : 0) | (result.sound ? soundModule : 0))]
   if (!again) tell('original', { parts: [source, ...(preview ? needs : engine)], note: '' })
   // The small one of lottie-web has no effects and expressions.
   if (!preview && !archive) suggest(report.modules & rich ? 'lottie-svg' : 'lottie-light')
-  const now = player === 'engine' ? engine : players[variant] ?? []
+  const now = player === 'engine' ? engine : players[variant + (audio ? '-sound' : '')] ?? []
   let html = ''
   let blob: Blob
   if (player === 'css') {
     const { markup } = await import('bloddie/markup')
     html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><style>body{margin:0}bloddie-player{display:block;width:100vw;height:100vh}</style>${markup(result, attributes)}`
     blob = new Blob([html], { type: 'text/html' })
-  } else if (files.has(src)) blob = files.get(src)!
+  } else if (files.has(src.split('#')[0]!)) blob = files.get(src.split('#')[0]!)!
   else blob = inside(src.split('#')[0]!)
   const ext = html ? '.html' : player === 'engine' ? file.name.slice(file.name.lastIndexOf('.')).toLowerCase() : `.${variant}.bin`
   const after = html || ext === '.json' ? await packed(blob) : blob.size
   const first = result.still ? { src: result.still, bytes: await packed(inside(result.still)) } : undefined
   signal.throwIfAborted()
   const url = URL.createObjectURL(blob)
+  let suffix = ''
+  if (audio) {
+    const address = URL.createObjectURL(audio)
+    signal.addEventListener('abort', () => URL.revokeObjectURL(address), { once: true })
+    suffix = '#sound=' + address
+    score.href = address
+    score.download = sound!
+    score.hidden = false
+  }
   if (moved) signal.addEventListener('abort', () => URL.revokeObjectURL(url), { once: true })
   else keep(url)
   if (!html && player !== 'engine') counters.add((await import('bloddie/optimized')).stats)
@@ -269,11 +281,11 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   counted = acts
   if (!again) tell('optimized', {
     became: html ? 'pure css' : player === 'engine' ? 'original' : 'compiled',
-    parts: [['your file', after], ...now],
+    parts: [['your file', after], ...now, ...(audio ? [['sound', audio.size] as const] : [])],
     note: [html ? 'The optimized version is HTML and CSS. The browser plays it without a player.' : '', explain(result.problem)].filter(Boolean).join(' '),
     first, save: moved ? undefined : { url, name: file.name.replace(/\.[^.]+$/, '') + ext },
   })
-  ready(() => html ? sheet(html) : seatedNew('result', url + '#' + ext))
+  ready(() => html ? sheet(html) : seatedNew('result', url + '#' + ext + suffix))
 }
 
 function prepare(file: File, bytes: ArrayBuffer, signal: AbortSignal, preview?: Preview) {
@@ -356,6 +368,8 @@ function hear(node: Tag) {
 /** `pick`: the same file with another state machine, or in another state. */
 async function admit(file: File, pick?: Pick) {
   job?.abort()
+  score.hidden = true
+  listen.onchange = () => void admit(file, pick)
   const { signal } = job = new AbortController()
   acting = pick?.machine
   moved = pick?.state !== undefined
@@ -442,7 +456,7 @@ async function admit(file: File, pick?: Pick) {
 function recipe(name: string) {
   const plain = /^[\w.@-]+$/.test(name) ? name : `animation${name.slice(name.lastIndexOf('.')).toLowerCase()}`
   const machine = acting === undefined || acting === machines?.starts ? '' : ` state-machine="${acting || 'false'}"`
-  by('recipe').textContent = `<bloddie-player src="./${plain}"${machine}\n  autoplay loop></bloddie-player>`
+  by('recipe').textContent = `<bloddie-player src="./${plain}"${machine}\n  autoplay loop${listen.checked ? ' sound' : ''}></bloddie-player>`
 }
 
 function about({ detail }: CustomEvent<AnimationInfo>) {
