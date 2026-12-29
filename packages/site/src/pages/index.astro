@@ -185,21 +185,23 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       </div>
     </section>
 
-    <section aria-labelledby="sample">
+    <section aria-labelledby="sample" class="lying">
+      <div class="slide" id="slide" data-to={`${base}/try${html}`}>
       <div class="about">
         <h2 id="sample">bring a sample</h2>
         <p>Drop one of your own animations here. You see it before and after, with all sizes, and next to other players.</p>
         <p>All of it happens in your browser. Your file is not uploaded.</p>
       </div>
-      <div class="slide" id="slide" data-to={`${base}/try${html}`}>
+      <div class="bring">
         <p class="big">What would Bloddie make of yours?</p>
         <p class="actions"><label class="push pick hint"><input type="file" id="mine" accept=".json,.lottie,.tgs,.riv,application/json" />pick a file</label><a class="push nojs" href={`${base}/try${html}`}>open the lab</a></p>
         <p class="fine hint">A <code>.json</code>, <code>.lottie</code>, <code>.tgs</code> or <code>.riv</code> file. <span id="lost" role="status"></span></p>
         <p class="ready hint">No file at hand? Take one of ours: {Object.entries(samples).map(([id, { name }], i) => <>{i > 0 && ', '}<a href={`${base}/try${html}#${id}`}>{name}</a></>)}.</p>
       </div>
+      </div>
     </section>
 
-    <section aria-labelledby="sight">
+    <section aria-labelledby="sight" class="turned roomy">
       <div class="about">
         <h2 id="sight">at first sight</h2>
         <p>An animation usually is a hole in your page until its player has loaded. With Bloddie, your visitors see the animation <strong>together with your text</strong>.</p>
@@ -235,7 +237,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       <figcaption><span id="rate">60 bpm</span><span class="hint"> · scroll to raise the pulse</span></figcaption>
     </figure>
 
-    <section aria-labelledby="idle">
+    <section aria-labelledby="idle" class="test">
       <div class="about">
         <h2 id="idle">a steady pulse</h2>
         <p>Your page stays quick while animations play, and the animations go on while your page is busy.</p>
@@ -271,7 +273,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       </div>
     </section>
 
-    <section aria-labelledby="vital">
+    <section aria-labelledby="vital" class="turned">
       <div class="about">
         <h2 id="vital">vital signs</h2>
         <p>If CSS can play it, a page with one animation is {times(cost.light.kb, css.kb)}× smaller than with <span class="whole">lottie-web</span> light.</p>
@@ -365,12 +367,11 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       </Tabs>
     </section>
 
-    <section aria-labelledby="types">
+    <section aria-labelledby="types" class="lying">
       <div class="about">
         <h2 id="types">blood types</h2>
         <p>Attributes decide how an animation plays. These are the four types. Click one to play it.</p>
-        <p><button type="button" class="push" id="rhesus" aria-pressed="false">Rhesus <span>+</span></button></p>
-        <p class="fine">Rhesus negative plays backwards.</p>
+        <div class="actions"><button type="button" class="push" id="rhesus" aria-pressed="false">Rhesus <span>+</span></button> <p class="fine">Rhesus negative plays backwards.</p></div>
       </div>
       <ul class="types" id="bank">
         {types.map(({ type, attributes, say, autoplay, loop, bounce }) => (
@@ -384,7 +385,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       </ul>
     </section>
 
-    <section aria-labelledby="plays">
+    <section aria-labelledby="plays" class="turned">
       <div class="about">
         <h2 id="plays">compatibility</h2>
         <p>Bloddie plays most of what After Effects can export to Lottie.</p>
