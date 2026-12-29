@@ -105,7 +105,7 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } f
     let p = if argv[3] == "machine" { begun(f, command == "parts")? } else { made(f, number(argv[2])?, number(argv[3])?, command == "film")? }
     let album = rive_compile.album_of(p, f, bytes_of(argv[1])?)
     if command == "film" && argv.len() == 5 {
-        let file = std.slice.to_vec(cut(try { rive_compile.film_of(p, album)? } catch { rive_compile.Unfit { reason } => fail Failure { message: reason } }))
+        let file = std.slice.to_vec(cut(try { provide { flat.Quiet } { rive_compile.film_of(p, album)? } } catch { rive_compile.Unfit { reason } => fail Failure { message: reason } }))
         try { std.sys.Fs.write(argv[4], file)? } catch { std.sys.IoError { .. } => fail Failure { message: "cannot write" } }
         return
     }
@@ -121,7 +121,7 @@ priv fn run(argv: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } f
     if command == "parts" { return say(rive_compile.parts_of(p))? }
     if command == "facts" { return say(rive_compile.facts_of(p, p))? }
     if command == "pace" && argv.len() == 5 { return say(pace(p, number(argv[4])?))? }
-    if command == "css" { return say(try { rive_compile.css_of(p, album, "r", p.clips[0].start, p.clips[0].end)? } catch { rive_compile.Unfit { reason } => fail Failure { message: reason } })? }
+    if command == "css" { return say(try { provide { flat.Quiet } { rive_compile.css_of(p, album, "r", p.clips[0].start, p.clips[0].end)? } } catch { rive_compile.Unfit { reason } => fail Failure { message: reason } })? }
     if command == "list" { return say(prog.show(p))? }
     if command == "sheet" && argv.len() == 6 { return sheet(p, f, bytes_of(argv[1])?, argv[4], number(argv[5])?)? }
     if command == "frames" && argv.len() == 8 { return frames(p, f, bytes_of(argv[1])?, number(argv[4])?, argv[5], number(argv[6])?, number(argv[7])?)? }

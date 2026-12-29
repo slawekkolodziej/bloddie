@@ -30,6 +30,10 @@ Do you use React, Vue or Svelte? Add [the component](#react-vue-and-svelte) as w
 
 The build chooses the lightest version of each animation that looks the same. Most people don't need any option.
 
+After ten seconds, the build prints a line such as `Still compiling vessel.lottie, 45%`.
+The percentage is an estimate. For CSS checks and extra passes, the build shows the current step.
+You get updates about every ten seconds while progress changes, less often while it stays the same.
+
 | Version | What it is |
 |---|---|
 | CSS | The animation becomes HTML and CSS. The page loads no player for it. If a script controls it, the page loads a script of about 4 KB. |

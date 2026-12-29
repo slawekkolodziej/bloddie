@@ -64,12 +64,15 @@ pub fn Stage.glance(mut s: Stage, at: f32, l: dlist.List) { survey(mut s, at, l,
 /// Whether it has more parts than a file may have, as far as [[Stage.glance]] has seen.
 pub fn Stage.too_many(s: Stage) -> bool { s.seen.len() > MOST_PARTS }
 
-/// About how many bytes it takes.
-pub fn Stage.size(s: Stage) -> u64 {
-    let n = s.reel.size()
-    for m in s.moves.values_view() { n += m.spans.len() * 44 }
+/// How many runs of equal transforms there are to fit.
+pub fn Stage.spans(s: Stage) -> u64 {
+    let n = 0u64
+    for m in s.moves.values_view() { n += m.spans.len() }
     n
 }
+
+/// About how many bytes it takes.
+pub fn Stage.size(s: Stage) -> u64 { s.reel.size() + s.spans() * 44 }
 
 /// Finds out how the compositions' times go with that of the picture.
 pub fn Stage.settle(mut s: Stage, comp: model.Comp) {

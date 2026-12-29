@@ -19,6 +19,8 @@ compiler() {
   name=$1
   file=$2.wasm
   shift 2
+  # Only wasm imports env.progress. Native tests link with the quiet layer.
+  sed -i.old 's/ffi: Ffi {/ffi: Ffi { common: Link { ld_flags: ["--allow-undefined"] },/' "$tmp/blood/$name/package.blood"
   (cd "$tmp" && blood build "$name" --release "$@" --target wasm32-unknown-unknown --emit cdylib -o "$tmp/raw.wasm") > "$tmp/log" || { cat "$tmp/log"; exit 1; }
   wasm-opt $features -O2 $strip -S --print "$tmp/raw.wasm" -o /dev/null > "$tmp/whole.wat"
   # The host brings the memory so it can set a lower limit on Workers.

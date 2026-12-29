@@ -47,6 +47,7 @@ self.onmessage = async ({ data }: MessageEvent<Job | Answer>) => {
     })
     const result = await optimize(data.source, {
       ...data.options,
+      progress: data.reports ? share => send({ share }) : undefined,
       put: data.put ? (...file) => ask<string>({ file }) : undefined,
       load: data.load ? path => ask<Uint8Array | undefined>({ path }) : undefined,
     })

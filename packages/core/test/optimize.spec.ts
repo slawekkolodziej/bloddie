@@ -12,6 +12,7 @@ import { markup } from '../src/markup.ts'
 import { node } from '../src/node.ts'
 import { optimize } from '../src/optimize.ts'
 import { optimizer, type OptimizeOptions } from '../src/optimizer.ts'
+import { tracking } from '../src/progress.ts'
 import { photo } from './adapters.ts'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'needs no browser')
@@ -45,6 +46,33 @@ const web = (source: Buffer) => {
   const make = optimizer({ ...node, fetch: async () => new Response(Uint8Array.from(source)) })
   return (options: OptimizeOptions = {}) => make('https://cms.example.com/a/my%20hero.v2.json', { allow: ['cms.example.com'], ...options })
 }
+
+test('extra passes identify the work and leave completion to the host', () => {
+  const shares: number[] = [], details: string[] = []
+  const step = tracking((share, detail) => { shares.push(share); details.push(detail) })
+  for (let round = 0; round < 11; round++) {
+    step(0, round, 11)
+    step(1, 0, 1000)
+    step(2, 256, 2000)
+    step(3, 10, 10)
+    step(4, 0, 1)
+    step(5, 95, 100)
+  }
+  expect(details).toContain('pass 2, sample 0 of 1000')
+  expect(shares.every((share, i) => share < 0.99 && (!i || share >= shares[i - 1]!))).toBe(true)
+})
+
+test('progress rises through compilation and ends at one without changing the result', async () => {
+  for (const source of [simple, slide()]) for (const attributes of [{}, how]) {
+    const shares: number[] = []
+    const made = await optimize(source, { attributes, progress: share => shares.push(share) })
+    expect(made).toEqual(await optimize(source, { attributes }))
+    expect(shares[0]).toBe(0)
+    expect(shares.at(-1)).toBe(1)
+    expect(shares.length).toBeGreaterThan(2)
+    expect(shares.every((share, i) => !i || share > shares[i - 1]!)).toBe(true)
+  }
+})
 
 test('one call gives all that a page needs', async () => {
   const hero = await optimize(simple)
@@ -258,6 +286,10 @@ test('what is asked for twice at once is made once', async () => {
 test('where there is only one thread the same comes out, and what takes too much memory is for the engine', async () => {
   const wasm = Object.fromEntries(['encode/webp', 'encode/unwebp', 'encode/png', 'encode/jpeg', 'precompile'].map((name) => [name.replace('encode/', ''), new WebAssembly.Module(readFileSync(new URL(`../dist/${name}.wasm`, import.meta.url)))]))
   const alone = optimizer({ ...isolate(wasm), fetch: node.fetch })
+  const shares: number[] = []
+  await alone(simple, { progress: share => shares.push(share) })
+  expect(shares.length).toBeGreaterThan(2)
+  expect(shares.at(-1)).toBe(1)
   for (const source of [simple, inside, lacking]) for (const attributes of [{}, how, { render: 'engine' }]) {
     const [here, there] = [bucket(), bucket()]
     expect(await alone(source, { attributes, put: here.put })).toEqual(await optimize(source, { attributes, put: there.put }))

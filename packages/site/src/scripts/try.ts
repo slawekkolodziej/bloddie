@@ -216,7 +216,7 @@ function explain(problem: string | undefined) {
 type Preview = { build: string; mask: number }
 const chosen = <T>(all: readonly T[], mask: number) => all.filter((_, i) => mask & (1 << i))
 
-async function build(file: File, original: ArrayBuffer, signal: AbortSignal, preview?: Preview) {
+async function build(file: File, original: ArrayBuffer, signal: AbortSignal, progress: (share: number) => void, preview?: Preview) {
   // Packed files already are what gets sent.
   const archive = /\.(lottie|tgs)$/i.test(file.name)
   const source = ['your file', archive ? file.size : await packed(file)] as const
@@ -228,7 +228,7 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
   let report!: Report
   const files = new Map<string, Blob>()
   const result = await optimize(original, {
-    attributes: { ...attributes, ...asked() }, signal, seconds: 120, report: value => { report = value },
+    attributes: { ...attributes, ...asked() }, signal, seconds: 120, progress, report: value => { report = value },
     put(name, data, type) {
       const blob = new Blob([data.slice().buffer], { type })
       files.set(name, blob)
@@ -289,12 +289,29 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pre
 }
 
 function prepare(file: File, bytes: ArrayBuffer, signal: AbortSignal, preview?: Preview) {
-  const timer = setTimeout(() => {
-    if (!signal.aborted) tell('original', { note: 'Large files take a while. You can keep watching or choose another file.' })
-  }, 5000)
-  return build(file, bytes, signal, preview).catch((error) => {
+  const bar = by('compiling')
+  const progress = (share: number) => {
+    if (signal.aborted) return
+    const percent = Math.round(share * 100)
+    bar.style.setProperty('--share', String(share))
+    bar.setAttribute('aria-valuenow', String(percent))
+    bar.querySelector('span')!.textContent = `Optimizing… ${percent}%`
+  }
+  progress(0)
+  bar.hidden = false
+  const timer = setTimeout(() => bar.classList.add('show'), 5000)
+  const hide = () => {
+    clearTimeout(timer)
+    bar.hidden = true
+    bar.classList.remove('show')
+  }
+  signal.addEventListener('abort', hide, { once: true })
+  return build(file, bytes, signal, progress, preview).catch((error) => {
     if (!signal.aborted) none(failure(error.message))
-  }).finally(() => clearTimeout(timer))
+  }).finally(() => {
+    signal.removeEventListener('abort', hide)
+    if (!signal.aborted) hide()
+  })
 }
 
 /** There will be no optimized version. */

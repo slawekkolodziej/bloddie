@@ -713,8 +713,11 @@ test.describe('the page for own files', () => {
     await started
     await page.locator('#toggle').click({ timeout: 2000 })
     await expect(page.locator('#toggle')).toHaveText('play')
-    await expect(page.locator('#note')).toContainText('Large files take a while', { timeout: 7000 })
+    const bar = page.getByRole('progressbar', { name: 'Optimizing animation' })
+    await expect(bar).toBeVisible({ timeout: 7000 })
+    await expect(bar).toHaveAttribute('aria-valuenow', '0')
     await pick('hop.json')
+    await expect(bar).toBeHidden()
     await expect(page.locator('body')).toHaveAttribute('data-stopped', 'yes', { timeout: 2000 })
     await expect(page.locator('#built')).toBeChecked({ timeout: 15000 })
     await expect(page.locator('#note')).toContainText('HTML and CSS', { timeout: 15000 })

@@ -61,7 +61,7 @@ let rivVersion: string | undefined
 const hashOf = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex').slice(0, 16)
 
 /** Compiles a file, or takes what an earlier build has left in `cache`. It can take seconds. */
-export async function compile(source: Uint8Array, cache: string, { load, paint }: { load: NonNullable<ConvertOptions['load']>; paint?: Paint }, files: FontFile[] = [], colors: Colors = {}): Promise<Compiled> {
+export async function compile(source: Uint8Array, cache: string, { load, paint, progress }: { load: NonNullable<ConvertOptions['load']>; paint?: Paint; progress?: ConvertOptions['progress'] }, files: FontFile[] = [], colors: Colors = {}): Promise<Compiled> {
   version ??= hashOf(readFileSync(`${dist}precompile.wasm`), readFileSync(fileURLToPath(import.meta.url)))
   const riv = isRiv(source)
   if (riv) rivVersion ??= hashOf(version, rivBytes())
@@ -83,6 +83,7 @@ export async function compile(source: Uint8Array, cache: string, { load, paint }
   try {
     const { film, filmProblem, fonts, riv } = await convert(source, {
       film: true,
+      progress,
       fonts: files,
       ...colors,
       ...(paint && { paint }),

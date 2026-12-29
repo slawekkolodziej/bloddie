@@ -18,5 +18,5 @@ Package {
         Dep { name: "score", caps: [] }
         Dep { name: "image", source: .Blood }
     ]
-    ffi: Ffi { symbols: ["bc_*"] }
+    ffi: Ffi { symbols: ["bc_*", "progress"] }
 }

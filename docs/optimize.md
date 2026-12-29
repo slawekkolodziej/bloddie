@@ -108,6 +108,11 @@ import 'bloddie/optimized'
 | `put` | A function that saves a file and returns its URL, see [below](#save-large-files) |
 | `load` | A function that returns the bytes of a file next to the JSON, such as `images/a.png`. With a URL, `optimize()` downloads these files by itself |
 | `seconds` | The time limit. The default is 30. After that, the page can get the original Lottie file. A `.riv` file gives an error |
+| `progress(share)` | Show estimated progress, for example `progress: share => bar.value = share`. It starts at 0 and reaches 1 when the result is ready. |
+
+You can use `progress` in the browser, on Node.js and in Cloudflare Workers.
+The estimate can pause while the compiler checks pictures, tries again or saves files.
+If the compiler falls back to the engine, 1 means that the fallback is ready.
 
 You can pass a URL or the bytes of a file.
 

@@ -105,8 +105,8 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined, theme: string | undefined, machine: string | false | undefined) => {
     const { source, sizes } = await slimmed(file)
-    const made = prepare(file, source, moment, { convert, limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), ...(machine !== undefined && { machine }), original, sizes, rough: images().rough })
-    return during(segment ? `checking if CSS can play ${name(file)}` : `drawing the still of ${name(file)}`, made)
+    return during(segment ? `checking if CSS can play ${name(file)}` : `drawing the still of ${name(file)}`, progress =>
+      prepare(file, source, moment, { convert: (data, options) => convert(data, { ...options, progress }), limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), ...(machine !== undefined && { machine }), original, sizes, rough: images().rough }))
   })
   /** A .riv file says itself whether a state machine controls it, and the build knows. */
   const plain = (file: string, { 'state-machine': name, ...attributes }: Attributes): Attributes => (isRivFile(file) || name === undefined ? attributes : { 'state-machine': name, ...attributes })
@@ -197,7 +197,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   const every = kept(async (file, _, colors: Colors) => {
     const { source } = await slimmed(file)
-    return during(`compiling ${name(file)}`, compile(source, host().cache, { load: load(file), paint: images().paint }, fonts(), colors))
+    return during(`compiling ${name(file)}`, progress => compile(source, host().cache, { load: load(file), paint: images().paint, progress }, fonts(), colors))
   })
   const compiled = (file: string, { slots, theme, machine, sound }: Colors = {}) => every(file, { ...(slots && { slots }), ...(theme && { theme }), ...(machine !== undefined && { machine }), ...(sound && { sound }) })
 

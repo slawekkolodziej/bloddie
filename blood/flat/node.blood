@@ -1,7 +1,7 @@
 /// One thing of the display lists as nodes.
 namespace flat
 
-priv fn one(s: Stage, mut out: Out, part: [u32], here: Here, depth: u32) -> Vec<Node> fails { Unfit } {
+priv fn one(s: Stage, mut out: Out, part: [u32], here: Here, depth: u32) -> Vec<Node> needs { Progress } fails { Unfit } {
     let f = first_of(part)
     match s.reel.what(part[f]) {
         .Clip { even_odd, .. } => {
@@ -90,7 +90,7 @@ priv fn join(mut all: Vec<Step>, x: Step) {
 }
 
 /// The frame of a composition cuts what is in it, unless all of the picture is in there.
-priv fn framed(s: Stage, mut out: Out, part: [u32], here: Here, depth: u32) -> Vec<Node> fails { Unfit } {
+priv fn framed(s: Stage, mut out: Out, part: [u32], here: Here, depth: u32) -> Vec<Node> needs { Progress } fails { Unfit } {
     // Where all of it spreads, what is outside of the frame would come back into it.
     let (needed, box) = (here.spread, geom.ORIGIN)
     let mats: Vec<geom.Mat> = []
@@ -184,7 +184,7 @@ priv fn overlap(s: Stage, part: [u32], here: Here, alpha: tween.Values) -> bool 
     false
 }
 
-priv fn group(s: Stage, mut out: Out, part: [u32], here: Here, blend: u8, fx: u32, depth: u32) -> Vec<Node> fails { Unfit } {
+priv fn group(s: Stage, mut out: Out, part: [u32], here: Here, blend: u8, fx: u32, depth: u32) -> Vec<Node> needs { Progress } fails { Unfit } {
     let nodes = build(s, mut out, part, Here { maps: here.maps.clone(), outer: here.outer, chain: here.chain, spread: here.spread || fx > 0 }, depth + 1)?
     if nodes.is_empty() { return [] }
     for n in nodes { if n is .Matte { inside, .. } && inside.is_empty() { return [] } }
@@ -375,7 +375,7 @@ priv fn line_of(r: Reel, id: u32) -> Line {
     }
 }
 
-priv fn draw(s: Stage, mut out: Out, part: [u32], here: Here) -> Vec<Node> fails { Unfit } {
+priv fn draw(s: Stage, mut out: Out, part: [u32], here: Here) -> Vec<Node> needs { Progress } fails { Unfit } {
     let line = line_of(s.reel, part[first_of(part)])
     let (steps, maps) = if !gone(line.mat) {
         steps_of(s, mut out, part, 1, if s.reel.note(line.mat)[0] == dlist.NOTE_DRAW { 8 } else { 1000000 }, here)

@@ -8,7 +8,7 @@ priv fn turning(more: str) -> str {
 /// The elements of a file, and what `slots` says about them.
 priv fn elements(json: str) -> (str, str) {
     let h = open(std.bytes.of_str(json))
-    let out = Vec.filled<u8>(sheet(h, b"x", 0.0, 0.0).to_u64(), 0)
+    let out = Vec.filled<u8>(provide { flat.Quiet } { sheet(h, b"x", 0.0, 0.0) }.to_u64(), 0)
     let _ = copy_out(h, mut out)
     let named = Vec.filled<u8>(slots(h).to_u64(), 0)
     let _ = copy_out(h, mut named)

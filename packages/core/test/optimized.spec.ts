@@ -100,12 +100,16 @@ test('browser and Node emit identical animations after unpacking', async ({ page
       const { optimize } = await import(path) as typeof import('../src/browser.ts')
       const saved: Record<string, string> = {}
       const read = (text: string) => Uint8Array.from(atob(text), c => c.charCodeAt(0))
-      const result = await optimize(read(bytes), { attributes, load: image ? () => read(image) : undefined, put(name, data) {
+      const progress: number[] = []
+      const result = await optimize(read(bytes), { attributes, progress: share => progress.push(share), load: image ? () => read(image) : undefined, put(name, data) {
         saved[name] = btoa(Array.from(data, c => String.fromCharCode(c)).join(''))
         return name
       } })
-      return { result, saved }
+      return { result, saved, progress }
     }, { bytes: data.toString('base64'), attributes, image: linked ? photo.toString('base64') : '' })
+    expect(actual.progress.at(-1)).toBe(1)
+    expect(actual.progress.every((share, i) => !i || share > actual.progress[i - 1]!)).toBe(true)
+    if (name === 'drop.lottie') expect(actual.progress.length).toBeGreaterThan(10)
     expect(unpacked(actual.result, actual.saved), name).toEqual(unpacked(expected, saved))
   }
 })

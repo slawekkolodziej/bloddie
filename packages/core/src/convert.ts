@@ -1,6 +1,7 @@
 /** What a Lottie file can become without the engine: a picture, elements that CSS moves, or a file for packages/tiny. Knows nothing about bundlers. */
 import { createHash } from 'node:crypto'
 import { soundtrack } from './score.ts'
+import { tracking } from './progress.ts'
 import type { Elements } from './elements.ts'
 import type { Named } from '../../tiny/parts.ts'
 import { lettered, type Lettered } from './letters.ts'
@@ -41,6 +42,7 @@ export interface Exports {
 }
 
 export interface ConvertOptions {
+  progress?: (share: number, detail: string) => void
   /** Font files to choose from for text without outlines; see fonts.ts. */
   fonts?: FontFile[]
   /** Reads those. */
@@ -166,13 +168,13 @@ const MOST = 2048
 const PAGES = 16
 
 /** A compiler of its own, which leaves nothing behind when it traps, and whose memory is freed as a whole. */
-export function instance(precompile: WebAssembly.Module, most = MOST) {
+export function instance(precompile: WebAssembly.Module, most = MOST, report?: ConvertOptions['progress']) {
   const memory = new WebAssembly.Memory({ initial: 2 * PAGES, maximum: most * PAGES })
-  return new WebAssembly.Instance(precompile, { env: { memory } }).exports
+  return new WebAssembly.Instance(precompile, { env: { memory, progress: tracking(report) } }).exports
 }
 
-export function start(precompile: WebAssembly.Module, most = MOST) {
-  const x = instance(precompile, most) as unknown as Exports
+export function start(precompile: WebAssembly.Module, most = MOST, progress?: ConvertOptions['progress']) {
+  const x = instance(precompile, most, progress) as unknown as Exports
   const put = (data: Uint8Array): [ptr: number, len: number] => {
     const ptr = x.blood_alloc(data.length || 1, 16) >>> 0
     if (!ptr) throw new Error('out of memory')
@@ -261,8 +263,8 @@ export function arrivals(facts: [string, string | number][]): Arrival[] {
  * Fails if it is no Lottie file, or one that the player would not take either. Nothing else runs meanwhile, which can
  * be seconds: builds use `convert` of apart.ts.
  */
-export async function convertHere(source: Uint8Array, { load, paint, fonts, read, most, still: moment, elements: segment, film: wanted, sound, slots: open, format, theme, letters }: ConvertOptions, precompile: WebAssembly.Module): Promise<Converted> {
-  const own = start(precompile, most)
+export async function convertHere(source: Uint8Array, { load, paint, fonts, read, most, progress, still: moment, elements: segment, film: wanted, sound, slots: open, format, theme, letters }: ConvertOptions, precompile: WebAssembly.Module): Promise<Converted> {
+  const own = start(precompile, most, progress)
   const { x, put } = own
   const h = x.bc_open(...put(source))
   const bytes = () => own.bytes(h)
