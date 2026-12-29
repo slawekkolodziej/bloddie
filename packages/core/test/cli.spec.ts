@@ -27,6 +27,14 @@ function folder(at: string, all: Record<string, string | Buffer> = files) {
   return at
 }
 
+test('a compiled archive keeps its selected machine and a separate score', ({}, info) => {
+  const at = folder(info.outputPath('in'), { 'red.lottie': readFileSync(new URL('../../site/src/anim/red.lottie', import.meta.url)) })
+  const result = run(at, 'optimize', 'red.lottie', '--format', 'compiled', '--state-machine', 'red', '--sound')
+  expect(result.status).toBe(0)
+  expect(result.stdout).toContain('red.lines-acts.bin#sound=red.lines-acts.bin.score')
+  expect(readdirSync(at)).toEqual(['red.lines-acts.bin', 'red.lines-acts.bin.score', 'red.lottie'])
+})
+
 test('one file gets a smaller one next to it, and a table says how much', ({}, info) => {
   const at = folder(info.outputPath('in'))
   const { status, stdout } = run(at, 'optimize', 'hero.json')

@@ -24,7 +24,7 @@ type Bytes = Uint8Array | ArrayBuffer
 export interface OptimizeOptions {
   /** The hosts that files may come from: `example.com`, or `*.example.com` for all its subdomains. Needed for a URL. */
   allow?: string[]
-  /** How the page plays it, as for `markup()`. For .riv files you can also choose `artboard` and `state-machine`. */
+  /** How the page plays it, as for `markup()`. Choose `state-machine` for .lottie or .riv and `artboard` for .riv. */
   attributes?: Given
   /** Keeps a file and gives its URL. The name changes with the content, so browsers can keep it for ever. Without it all goes into the page. */
   put?: (name: string, data: Uint8Array, type: string) => Promise<string> | string

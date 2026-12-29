@@ -207,6 +207,7 @@ In Astro, if such a page also has imported animations, add `<script>import 'blod
 ```sh
 npx bloddie optimize hero.json
 npx bloddie optimize toggle.riv --artboard Controls --state-machine Switch
+npx bloddie optimize red.lottie --format compiled --state-machine red --sound
 npx bloddie optimize animations -o public --format compiled
 ```
 
@@ -226,7 +227,8 @@ You can pass files, folders and URLs.
 | `--format compiled` | The default for `.riv` files. A small binary file for the Bloddie player |
 | `--format svg` | The first frame as an image, for example for emails and link previews |
 | `--artboard` | The name of the artboard in a `.riv` file |
-| `--state-machine` | The name of a `.riv` state machine, or `false` for the first animation |
+| `--state-machine` | The name of a `.lottie` or `.riv` state machine, or `false` to disable it |
+| `--sound` | With `--format compiled`, write a separate `.score` file. Keep the `#sound=` part of the printed URL |
 
 - **The large gain is in `compiled`**, which needs our player. In our test, half of the files got at least 57% smaller than the original after gzip.
 - With `--format lottie`, a file without images stays as it is.

@@ -1,5 +1,4 @@
 /** Puts animations into HTML and into modules. What a bundler does differently is in `Page`. */
-import { readFileSync } from 'node:fs'
 import { asset } from './asset.ts'
 import { basename } from 'node:path'
 import { appNeeds, attributesNeed, colorsOf, cssNeeds, FULL, lend, lends, OTHER, plan, plays, RIV_FULL, rivPlayer, rivPlays, rivRuntime, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
