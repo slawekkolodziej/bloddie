@@ -153,7 +153,7 @@ const attempt = () =>
       for (const [id, type, detail] of data) {
         if (type === 'stats') statsWaiters.splice(0).forEach((resolve) => resolve(detail))
         else if (type === 'calls') note(...detail)
-        else if (ENGINE && type === 'helper') helpers[detail[0]]().then(({ serve }) => serve(detail[1], clients.get(id)?.canvas), (error) => detail[1].postMessage(error))
+        else if (ACTS && type === 'helper') helpers[detail[0]]().then(({ serve }) => serve(detail[1], clients.get(id)?.canvas), (error) => detail[1].postMessage(error))
         else clients.get(id)?.receive(type, detail)
       }
     }

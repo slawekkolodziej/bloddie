@@ -21,7 +21,7 @@ const common: BuildOptions = {
   minify: true,
   outdir: 'dist',
   logLevel: 'warning',
-  define: { ENGINE: 'true', MAIN: 'true' },
+  define: { ENGINE: 'true', ACTS: 'true', MAIN: 'true' },
 }
 await Promise.all([
   // The entries stay separate files that import each other, so nothing is shipped twice.

@@ -3,6 +3,8 @@
  *
  * The engine knows the rules (`bl_machine` in docs/abi.md). This brings it what happens, does what only a worker can do
  * about it, and tells the page. What the page has to do itself, like listening to the pointer, is in `interact.ts`.
+ *
+ * A compiled file has its rules in a module of its own, and packages/tiny/src/acts.ts hands them over as `Rules`.
  */
 import { Listen, type Clicked, type FromWorker, type MachineEvents, type Told } from '../protocol.ts'
 import type { PlayerOptions } from '../types.ts'
@@ -69,19 +71,57 @@ const events: [string, ...string[]][] = [
 
 export type Machine = Awaited<ReturnType<typeof run>>
 
-/** Has the machine that `animation.options` names play it, and takes `animation.inputs` from then on. */
-export async function run(animation: Animation) {
+/** Who knows the rules of one machine. */
+export interface Rules {
+  /** Opens the machine `name`, or the one that the file starts with. Answers its cues, or a number below 0. */
+  open(name: string): number
+  /** An operation of `bl_machine` for the animation with this handle. */
+  call(handle: Animation['handle'], op: number, a: number, b: number, name: string, value?: Uint8Array): number
+  /** What it has to say, as the text of a JSON array without its brackets, and a comma first. */
+  said(handle: Animation['handle']): string
+}
+
+/** Those of the engine, for the archive `bytes`. */
+function inEngine(engine: Engine, bytes: Uint8Array): Rules {
+  let rig = 0n
+  const call = (handle: number, op: number, a = 0, b = 0, name = '', value: Uint8Array = encode(''), out = 0, room = 0) => {
+    const text = encode(name)
+    return engine.lend(text, (n) => engine.lend(value, (v) => engine.ask((x, h) => x.bl_machine(h, handle, rig, op, a, b, n, text.length, v, value.length, out, room))))
+  }
+  return {
+    open: (name) =>
+      engine.ask((_, h, nums) => {
+        const answer = call(0, Do.Open, 0, 0, name, bytes, nums, 8)
+        rig = new BigUint64Array(engine.numbers(2).buffer)[0]!
+        return answer
+      }),
+    call,
+    said(handle) {
+      const length = call(handle, Do.Read)
+      return engine.lend(new Uint8Array(length), (ptr) => {
+        call(handle, Do.Read, 0, 0, '', undefined, ptr, length)
+        return new TextDecoder().decode(engine.bytes.subarray(ptr, ptr + length))
+      })
+    },
+  }
+}
+
+/**
+ * Has the machine that `animation.options` names play it, and takes `animation.inputs` from then on. `given` are the rules of a
+ * compiled file. Without them the engine has them.
+ */
+export async function run(animation: Animation, given?: Rules) {
   const engine = animation.engine!
   const { wake } = animation
   const { stateMachine } = animation.options
-  const bytes = await animation.bytes()
+  const bytes = ENGINE ? await animation.bytes() : new Uint8Array()
   const file = archives.get(bytes) ?? bytes
-  const failed = await engine.extend(MACHINE | ZIP)
+  const failed = ENGINE ? await engine.extend(MACHINE | ZIP) : []
+  const rules = ENGINE ? inEngine(engine, bytes) : given!
   /** The animations of the archive that were shown, by name. That of the first one is not known. */
   const others = new Map<string, Animation>([['', animation]])
   let current = animation
   let own = wayOf(animation.options)
-  let handle = 0n
   let port: MessagePort | undefined
   let page: FromWorker[] = []
   let timer: ReturnType<typeof setTimeout>
@@ -104,12 +144,7 @@ export async function run(animation: Animation) {
     say('Error', { error })
   }
 
-  const call = (op: number, a = 0, b = 0, name = '', value: Uint8Array = encode(''), out = 0, room = 0) => {
-    const text = encode(name)
-    return engine.lend(text, (n) =>
-      engine.lend(value, (v) => engine.ask((x, h) => x.bl_machine(h, current.handle, handle, op, a, b, n, text.length, v, value.length, out, room))),
-    )
-  }
+  const call = (op: number, a = 0, b = 0, name = '', value?: Uint8Array) => rules.call(current.handle, op, a, b, name, value)
 
   /** Modules that a theme may have made necessary. */
   const gather = () => {
@@ -142,12 +177,7 @@ export async function run(animation: Animation) {
       gather()
     }
     if (!(answer & 2)) return
-    const length = call(Do.Read)
-    const said = engine.lend(new Uint8Array(length), (ptr) => {
-      call(Do.Read, 0, 0, '', undefined, ptr, length)
-      return new TextDecoder().decode(engine.bytes.subarray(ptr, ptr + length))
-    })
-    for (const [kind, ...what] of JSON.parse(`[${said.slice(1)}]`)) hear(kind, what)
+    for (const [kind, ...what] of JSON.parse(`[${rules.said(current.handle).slice(1)}]`)) hear(kind, what)
   }
 
   const hear = (kind: number, what: any[]) => {
@@ -159,7 +189,7 @@ export async function run(animation: Animation) {
     const event = events[kind]
     if (event) return say(event[0], Object.fromEntries(event.slice(1).map((key, i) => [key, what[i]])))
     if (kind === 11) reach({ url: a, target: b, allowed: current.options.openUrls })
-    if (kind === 12) switchTo(a)
+    if (ENGINE && kind === 12) switchTo(a)
     if (kind === 13) reach({ background: a && `#${a.toString(16).padStart(8, '0')}` })
     if (kind === 14) moves(a, b, c, float(d), float(what[4]), float(what[5]))
   }
@@ -326,11 +356,7 @@ export async function run(animation: Animation) {
   }
   if (failed.length) return refuse(failed[0]!)
   const name = typeof stateMachine === 'string' ? stateMachine : ''
-  cues = engine.ask((_, h, nums) => {
-    const answer = call(Do.Open, 0, 0, name, bytes, nums, 8)
-    handle = new BigUint64Array(engine.numbers(2).buffer)[0]!
-    return answer
-  })
+  cues = rules.open(name)
   if (cues === -4) return refuse('The state machine is too large')
   if (cues < 0) return refuse(name ? `There is no state machine "${name}"` : 'This file has no state machine')
   animation.machine = machine

@@ -29,6 +29,8 @@ const live: { [name: string]: (value: string) => Partial<LiveOptions> } = {
   ...(ENGINE && {
     sound: (v) => ({ sound: flag(v) }),
     volume: (v) => ({ volume: number(v) }),
+  }),
+  ...(ACTS && {
     'state-machine': (v) => ({ stateMachine: flag(v) && (v || true) }),
     'open-urls': (v) => ({ openUrls: flag(v) && (!v || v.split(/[\s,]+/)) }),
   }),
@@ -52,7 +54,8 @@ const defaults: Partial<LiveOptions> = {
   // That depends on what plays it.
   maxPixels: undefined,
   adaptiveResolution: true,
-  ...(ENGINE && { sound: false, volume: 1, stateMachine: null, openUrls: false }),
+  ...(ENGINE && { sound: false, volume: 1 }),
+  ...(ACTS && { stateMachine: null, openUrls: false }),
 }
 
 function read(name: string, value: string | null): Partial<LiveOptions> {
