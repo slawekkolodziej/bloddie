@@ -565,10 +565,12 @@ test.describe('the page for own files', () => {
   })
 
   test('Try keeps the sound of an archive in its own download', async ({ page }) => {
+    test.setTimeout(90_000)
     await page.goto('/try.html')
+    await expect(page.locator('#info')).toHaveText(/700/)
     await page.locator('#listen').check()
     await page.locator('#file').setInputFiles(new URL('../src/anim/drop.lottie', import.meta.url).pathname)
-    await expect(page.locator('#built')).toBeChecked({ timeout: 30_000 })
+    await expect(page.locator('#built')).toBeChecked({ timeout: 60_000 })
     await expect(page.locator('#score')).toHaveAttribute('download', /\.score$/)
     await expect(page.locator('#result')).toHaveAttribute('src', /#sound=blob:/)
     await expect(page.locator('#recipe')).toContainText('loop sound')

@@ -448,7 +448,9 @@ This is how long one drawing keeps the main thread busy in Chromium, and the sam
 
 ## Sound
 
-The [compiled player](compiled-files.md#play-sound) gets its score from the build. The engine waits until a page
+The [compiled player](compiled-files.md#play-sound) gets its score from the build.
+See [compiled sound](decisions/0014-compiled-sound.md) for first-frame times, transfer sizes and the audio inventory.
+The engine waits until a page
 sets `sound`. Then the page loads `sound.ts` (3.1 KB), and the worker loads `score.ts` (1.9 KB) and the module `sound` (3.6 KB). A page that never sets it
 pays 0.2 KB of the core, 0.15 KB of `index.js` and 0.06 KB of the worker.
 

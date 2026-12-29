@@ -10,7 +10,8 @@ The compiler calls the engine's [score writer](../abi.md#sounds) and archive rea
 The worker sends the same notes and the same playback positions to `sound.ts`. Web Audio schedules them on the page.
 The picture needs no new drawing commands. CSS remains silent. An active state machine still needs the engine.
 
-In the open corpus scan, 18 files had sounds. Two compiled with sound as supplied. One of those has two root-relative URLs
+The scan covered 7,886 of 7,892 open list entries on disk, plus the older collections. Six website files were absent.
+One malformed ZIP could not be enumerated. Of the 18 files with scores, two compiled with sound as supplied. One of those has two root-relative URLs
 that look like paths on the author's Mac. The files are missing here, so only one has playable audio locally.
 Of the other 16, ten lacked sibling audio, five needed fonts first, and one named a Windows drive.
 The engine can still play the picture when sound is missing. All six site archives compiled.
@@ -35,6 +36,9 @@ Sizes are response bodies in KiB, with gzip level 9 on scripts, wasm and JSON. T
 | Happy birthday | Compiled | 90.7 | 29 ms | 5 |
 | Vessel | Engine | 360.1 | 178 ms | 9 |
 | Vessel | Compiled | 292.7 | 30 ms | 5 |
+
+After this run we removed the engine's archive reader from the compiled worker. This saves another 359 bytes per page
+with the raster sound worker (10,024 to 9,665 bytes gzip) without changing the requests.
 
 With sound off, the same files took four requests each. Happy birthday went from 43,198 bytes and 28 ms to 43,197 bytes and 29 ms.
 Vessel went from 87,570 bytes and 29 ms to 87,569 bytes and 29 ms. The silent page stayed at 5,004 bytes gzip.

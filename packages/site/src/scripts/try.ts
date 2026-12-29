@@ -182,7 +182,7 @@ function reasonFor(text: string) {
   if (/too many elements|too many parts/.test(text)) return 'the animation needs too many elements'
   if (/too large to compare|too much work|nested too deeply/.test(text)) return 'the animation is too complex to check every frame'
   if (/does not move|no animation/.test(text)) return 'the picture does not move'
-  if (/sound/.test(text)) return 'the animation has sound'
+  if (/sound/.test(text)) return 'the build could not include a sound'
   if (/plays only once/.test(text)) return 'the animation could finish before you see it'
   if (/no such file|another server/.test(text)) return 'a linked file is missing'
   if (/image|SVG/.test(text)) return 'an image needs a player'
@@ -205,7 +205,7 @@ function explain(problem: string | undefined) {
     if (issue.startsWith('images not changed:')) return 'Bloddie kept the original images.'
     if (!issue.startsWith('not compiled:')) return 'Bloddie could not include every linked file.'
     const why = issue.slice('not compiled: '.length)
-    const detail = /looks different|not valid/.test(why) ? 'the result might look different' :
+    const detail = /sound/.test(why) ? reasonFor(why) : /looks different|not valid/.test(why) ? 'the result might look different' :
       /mask|matte|blend|effect|shadow|blur|soft edges|style|moves pixels|image|SVG|font|text|letters/.test(why)
         ? 'only the full player can draw this file' : reasonFor(why)
     return `Bloddie kept the Lottie file because ${detail}.`
