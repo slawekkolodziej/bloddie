@@ -271,11 +271,31 @@ for (const width of [320, 360, 402, 600, 768, 861, 1024, 1241, 1280, 1760, 1920,
       await draws(page.locator(':is(.hero, .ward) bloddie-player').first())
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0)
       // Only the runner and the sea go on beyond the edges.
-      const cut = await page.evaluate(() => [...document.querySelectorAll('main *, header *')].filter((it) => { const { left, right, width } = it.getBoundingClientRect(); return width && (left < 0 || right > innerWidth + 0.5) && !it.closest('.run, footer, pre, svg, .skip') }).map((it) => it.className || it.tagName))
+      const cut = await page.evaluate(() => [...document.querySelectorAll('main *, header *')].filter((it) => { const { left, right, width } = it.getBoundingClientRect(); return width && (left < 0 || right > innerWidth + 0.5) && !it.closest('.run, footer, pre, svg, .skip, .pair') }).map((it) => it.className || it.tagName))
       expect(cut, path).toEqual([])
     }
   })
 }
+
+test('a phone has one tube at a time, and swiping or a tab brings the other', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  const [lottie, rive] = [page.locator('#flip button').first(), page.locator('#flip button').last()], tubes = page.locator('#tubes')
+  await scrollTo(tubes)
+  expect(await tubes.evaluate((it) => it.scrollWidth / it.clientWidth)).toBe(2)
+  await expect(tubes.locator('ul').last()).not.toBeInViewport()
+  await rive.click()
+  await expect(tubes.locator('ul').last()).toBeInViewport()
+  await expect(rive).toHaveAttribute('aria-pressed', 'true')
+  await expect(lottie).toHaveAttribute('aria-pressed', 'false')
+  await tubes.evaluate((it) => it.scrollTo({ left: 0 }))
+  await expect(lottie).toHaveAttribute('aria-pressed', 'true')
+  // Where there is room for both, nothing needs a tab.
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(lottie).toBeHidden()
+  await expect(tubes.locator('ul').first()).toBeInViewport()
+  await expect(tubes.locator('ul').last()).toBeInViewport()
+})
 
 test('a file that somebody brings to the front page plays on Try, and so do the samples', async ({ page }) => {
   const loaded: string[] = []

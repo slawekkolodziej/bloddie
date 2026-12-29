@@ -21,6 +21,7 @@ node scripts/relative.ts FOLDER   # builds it for any folder, with relative URLs
 - `src/anim/` has the animations that these scripts wrote. The build turns them into CSS or compiled files.
 - `src/data/corpus.json` says what a build makes of all files of the corpus. `packages/browser/scripts/count.ts` writes it. After that, run `pnpm animations count count-rive`, because the
   two tubes have these shares, too. `animations/count-layers.ts` works out how high their layers are, for the drawings and for the labels next to them.
+  The shares on the page are rounded. The build stops if they don't add up to 100.
 - `src/data/numbers.ts` collects every number that the build doesn't measure itself. The numbers come from the documents in this repository, or from `measured.json`, which
   `scripts/measure.ts` writes. The build stops if a document doesn't have a number any more. A test fails if the size of the players has changed since the measurement. `scripts/weigh.ts`
   adds the numbers that the build knows.

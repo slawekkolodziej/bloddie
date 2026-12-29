@@ -102,27 +102,35 @@ section { max-width: 1360px; margin: 150px auto 0; padding: 0 48px; display: gri
 .is-compiled { --its: var(--red) }
 .is-engine { --its: var(--dark) }
 
-/* The blood count. A tube is 240 by 620, and its liquid is from 100 to 580 of that: animations/count.ts. All of it is `--k` times that size here. */
-.counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 60px 28px; --k: .8px }
-.counts .big { min-height: 3.9em }
-.count { display: grid; grid-template-columns: calc(240 * var(--k)) minmax(0, 1fr); margin: 12px 0 0 calc(-25 * var(--k)) }
-.count bloddie-player { width: calc(240 * var(--k)); height: calc(620 * var(--k)) }
+/* The blood count: the text lies on top, and below it each format has a card. */
+.lying { grid-template-columns: minmax(0, 1fr); gap: 34px }
+.lying .about { display: grid; grid-template-columns: 270px repeat(2, minmax(0, 1fr)); gap: 0 56px }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px }
+.pair article { display: grid; grid-template-rows: auto 1fr; justify-items: start; min-width: 0 }
+.pair h3, .flip button { font-size: 19px; line-height: 26px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; padding: 10px 26px 9px; background: var(--box); border-top: 3px solid var(--red) }
+.flip { display: none }
+/* A tube is 240 by 620, and its liquid is from 100 to 580 of that: animations/count.ts. All of it is `--k` times that size here. */
+.count { --k: clamp(.5333px, .0667vw, .9px); --high: calc(480 * var(--k)); --row: 68px; width: 100%; display: grid; grid-template: auto 1fr / calc(222 * var(--k)) minmax(0, 1fr); background: var(--box); padding: 26px 28px 30px }
+.count .big { grid-column: 1 / -1; margin-bottom: 22px }
+.count bloddie-player { width: calc(240 * var(--k)); height: calc(620 * var(--k)); margin-left: calc(-18 * var(--k)) }
 /* A label is where its layer begins, but never on the one before. */
-.count ul { list-style: none; padding: 0; margin: calc(100 * var(--k)) 0 160px; height: calc(480 * var(--k)); position: relative; --row: 66px; --high: calc(480 * var(--k)) }
+.count ul { list-style: none; padding: 0; margin-top: calc(100 * var(--k)); position: relative; min-height: calc((1 - var(--rest)) * var(--high) + 130px) }
 .count li { border-top: 1px solid var(--its); padding-top: 7px; position: absolute; left: 0; right: 0 }
-.count li b { font-size: 26px; line-height: 32px; font-weight: 600; color: var(--its); margin-right: 4px }
+.count li b { font-size: 28px; line-height: 34px; font-weight: 600; color: var(--its); margin-right: 4px }
 .count li span { font-weight: 600 }
 .count li small { display: block }
 .count i { font-style: normal }
 .count .is-engine b { color: #d0203c }
-.count .is-not { --its: var(--grey); top: 0; border-top-style: dashed }
-.count .is-css { top: calc(var(--empty) * var(--high)) }
-.count .is-compiled { top: max(calc((var(--empty) + var(--css)) * var(--high)), calc(var(--empty) * var(--high) + var(--row))) }
-.count .is-engine { top: calc((1 - var(--engine)) * var(--high)) }
-.count .is-rest { top: calc(.979 * var(--high)); border: 0 }
-/* The lines go on to the glass, which is round where the sediment is. */
-.count li:not(.is-rest)::before { content: ""; position: absolute; top: -1px; right: 100%; width: calc(37 * var(--k)); border-top: inherit }
-.count .is-engine::before { width: calc(62 * var(--k)) !important }
+.count .is-not { --its: var(--grey) }
+.count .is-css { top: 0 }
+.count .is-compiled { top: max(calc(var(--css) * var(--high)), var(--row)) }
+.count :is(.is-engine, .is-not) { top: calc((1 - var(--rest)) * var(--high)) }
+/* The usual red is a little too dark for small text on a card. */
+.count a { color: #f0445c }
+.count a:hover { color: var(--bone) }
+/* The lines go on to the glass, which is round where little sediment is. */
+.count li::before { content: ""; position: absolute; top: -1px; right: 100%; width: calc(37 * var(--k)); border-top: inherit }
+.count :is(.is-engine, .is-not)::before { width: calc(var(--reach) * var(--k)) }
 
 /* What the build does with a file */
 .about ol { padding: 0; list-style: none; counter-reset: step; margin-bottom: 14px; color: var(--grey) }
@@ -337,13 +345,27 @@ footer a { cursor: pointer }
   .outcomes li { display: block }
   .outcomes :is(bloddie-player, .resident) { margin: auto; width: 200px }
 }
-@media (max-width: 1160px) { .counts { grid-template-columns: minmax(0, 1fr) } .counts .big { min-height: 0 } }
-@media (max-width: 600px) {
-  .counts { --k: .5333px }
-  .count { grid-template-columns: calc(240 * var(--k)) minmax(0, 1fr); margin-left: -10px }
-  .count ul { margin-bottom: 190px; --row: 56px }
+@media (max-width: 1100px) {
+  .lying .about { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px }
+  .lying h2 { grid-column: 1 / -1 }
+  .pair { gap: 0 16px }
+  .count { padding: 18px 16px 20px }
+  .count i:not(.too) { display: none }
+  .count ul { min-height: calc((1 - var(--rest)) * var(--high) + 175px) }
+}
+/* On a phone one card is there at a time, and one swipes to the other. */
+@media (max-width: 700px) {
+  .lying .about { display: block }
+  .js .flip { display: grid; grid-template-columns: 1fr 1fr }
+  .js .flip button { text-align: center }
+  .js .flip [aria-pressed=false] { background: none; color: var(--grey); border-color: var(--line); font-weight: 400 }
+  .js .pair { grid-template-columns: 100% 100%; gap: 0; background: var(--box); overflow: auto hidden; scroll-snap-type: x mandatory; scroll-behavior: smooth; scrollbar-width: none; overscroll-behavior-x: contain }
+  .js .pair::-webkit-scrollbar { display: none }
+  .js .pair article { scroll-snap-align: start; scroll-snap-stop: always; grid-template-rows: 1fr }
+  .js .pair h3 { display: none }
+  html:not(.js) .pair { grid-template-columns: minmax(0, 1fr); gap: 28px }
+  .count { --row: 60px }
   .count li { padding-top: 4px }
-  .count i { display: none }
   .count li b { font-size: 24px; line-height: 28px }
 }
 @media (max-width: 600px) { .dish { margin: 10px -8px 0; width: auto; justify-self: stretch } }
@@ -354,7 +376,7 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .visit { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 10; opacity: 0; color-scheme: dark; pointer-events: none }
 .visit.open { opacity: 1 }
 .visit.open:not(.done) { pointer-events: auto }
-@media (prefers-reduced-motion: reduce) { .js .open #links a, #menu i, #menu i::before, #menu i::after, .js nav::before { transition: none } html { scroll-behavior: auto } .js .egg, .js .trial, .js .about .hint { display: none } .calm { display: block } }
+@media (prefers-reduced-motion: reduce) { .js .open #links a, #menu i, #menu i::before, #menu i::after, .js nav::before { transition: none } html, .js .pair { scroll-behavior: auto } .js .egg, .js .trial, .js .about .hint { display: none } .calm { display: block } }
 
 /* The other page */
 .ward { max-width: 1360px; margin: 34px auto 90px; padding: 0 48px; display: grid; grid-template-columns: 330px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 24px 56px }
@@ -490,6 +512,6 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
   /* Before its player is there. */
   .js .plain #links::before { content: ""; position: absolute; z-index: -1; width: 660px; height: 660px; border-radius: 50%; background: var(--red); right: -374px; top: -337px }
 }
-@media (max-width: 380px) { .count ul { margin-bottom: 215px } .count li b { font-size: 20px; margin-right: 0 } .count li span { font-size: 13px } }
+@media (max-width: 380px) { .count .too { display: none } .count ul { min-height: calc((1 - var(--rest)) * var(--high) + 240px) } .count li b { font-size: 20px; margin-right: 0 } .count li span { font-size: 13px } }
 @media (max-width: 350px) { nav a.out::after { content: none } }
 @media (max-width: 600px) { .sea > div, .sea > div > div { display: grid; gap: 14px } }

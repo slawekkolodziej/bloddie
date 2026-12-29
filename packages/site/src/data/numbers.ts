@@ -60,18 +60,16 @@ const pairs = table(visual, 'CPU of the whole browser and GPU, ms per frame on t
 export const large = { all: pairs.length, cpu: pairs.filter(([ours, svg]) => svg![0]! < ours![0]!).length, gpu: pairs.filter(([ours, svg]) => ours![1]! < svg![1]!).length }
 
 /** What a build makes of all files that we collected: packages/browser/scripts/count.ts. */
-const { lottie, rive } = corpus, plays = rive.css + rive.compiled
-const percent = (it: number, all = lottie.files) => ((it / all) * 100).toFixed(1), grouped = (it: number) => it.toLocaleString('en')
-if (lottie.css + lottie.compiled + lottie.engine + lottie.failed !== lottie.files || plays + rive.refused !== rive.files) throw new Error('src/data/corpus.json: the numbers do not add up')
-export const collected = {
-  all: grouped(lottie.files + rive.files), lottie: grouped(lottie.files), rive: grouped(rive.files),
-  css: grouped(lottie.css), compiled: grouped(lottie.compiled), engine: grouped(lottie.engine + lottie.failed),
-  share: { css: percent(lottie.css), compiled: percent(lottie.compiled), engine: percent(lottie.engine + lottie.failed), light: percent(lottie.css + lottie.compiled), rive: Math.round((plays / rive.files) * 100) },
-  riv: {
-    works: percent(plays, rive.files), not: percent(rive.refused, rive.files), css: percent(rive.css, rive.files), compiled: percent(rive.compiled, rive.files),
-    refused: grouped(rive.refused), light: grouped(rive.css), built: grouped(rive.compiled),
-  },
+const collect = ({ files, css, compiled, ...others }: typeof corpus.lottie) => {
+  const rest = others.engine + others.failed + others.refused, percent = (it: number) => Math.round((it / files) * 100), grouped = (it: number) => it.toLocaleString('en')
+  if (css + compiled + rest !== files) throw new Error('src/data/corpus.json: the numbers do not add up')
+  const share = { css: percent(css), compiled: percent(compiled), rest: percent(rest) }, light = percent(css + compiled)
+  // Rounded shares often add up to 99 or 101, and then somebody notices.
+  if (share.css + share.compiled !== light || light + share.rest !== 100) throw new Error('src/data/numbers.ts: the rounded shares do not add up to 100')
+  return { files: grouped(files), css: grouped(css), compiled: grouped(compiled), rest: grouped(rest), share, light }
 }
+/** `rest` needs the full engine, or doesn't work if it is a Rive file. */
+export const collected = { lottie: collect(corpus.lottie), rive: collect(corpus.rive) }
 
 /** scripts/bench-lab.ts, as on the benchmark page. */
 const shown = lab.results.rive.map(({ name, kb, lines, cpu, gpu, mb }) => ({ name: { built: 'bloddie', 'rive-canvas': 'rive, canvas', 'rive-webgl2': 'rive, webgl2' }[name]!, ours: name === 'built', values: [kb, lines['4g'].seen, lines['4g'].moves, cpu, gpu, mb].map(Math.round) }))
