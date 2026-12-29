@@ -60,10 +60,10 @@ const rack = tubes.flatMap(({ x, look }, i): Layer[] => {
     layer(`falls ${i}`, { from: hit - 28, to: hit + 5, at: [[hit - 28, [x, 388], ease.out], [hit - 20, [x, 420], ease.fall], [hit + 4, [x, FULL + 12]]], size: [[hit - 28, [30, 20], ease.out], [hit - 20, [100, 100], ease.soft], [hit, [88, 118]]] }, draw(drop(13), { fill: look })),
     layer(`liquid ${i}`, { at: [x, 0] }, draw([[0, filled(FULL, FULL, FULL), 'hold'], wave(0, 0, 0), wave(6, -7, 20), wave(16, 5, -15), wave(27, -3, 8), wave(39, 1, -4), wave(52, 0, 0)], { fill: look })),
     layer(`face ${i}`, { at: [[0, [x, 574], 'hold'], [hit, [x, 574], ease.out], [hit + 7, [x, 582], ease.soft], [hit + 18, [x, 569], ease.soft], [hit + 30, [x, 574]]], size: blink((hit + 1) % LOOP, (hit + 330) % LOOP) },
-      ...(look === BONE ? [draw(circle(4.200, -11, 0, 5.400) + circle(4.200, 11, 0, 5.400), { fill: INK })] : [white(-11, 0, 7.500), white(11, 0, 7.500), pupil(-11, 0, 3.800), pupil(11, 0, 3.800)]),
-      // The engine takes its work seriously.
-      ...(i === 2 ? [draw('M-20 -14L-6 -9M20 -14L6 -9', { stroke: BONE, width: 3 })] : [])),
-    layer(`mouth ${i}`, { at: [x, 589] }, draw(i === 2 ? 'M-5 1H5' : 'M-6 -1C-3 4 3 4 6 -1', { stroke: face, width: 3 })),
+      ...(look === BONE ? [draw(circle(4.200, -11, 0, 5.400) + circle(4.200, 11, 0, 5.400), { fill: INK })] : [white(-11, 0, 7.500), white(11, 0, 7.500), ...(i === 2 ? [pupil(-10, 2.500, 3.800), pupil(12, 2.500, 3.800)] : [pupil(-11, 0, 3.800), pupil(11, 0, 3.800)])]),
+      // This one would rather be compiled.
+      ...(i === 2 ? [draw('M-20 -9L-7 -14M20 -9L7 -14', { stroke: BONE, width: 3 })] : [])),
+    layer(`mouth ${i}`, { at: [x, 589] }, draw(i === 2 ? 'M-6 4C-3 -1 3 -1 6 4' : 'M-6 -1C-3 4 3 4 6 -1', { stroke: face, width: 3 })),
     layer(`tube ${i}`, { at: [x, 0] }, draw(`M-46 ${TOP}H46M${-HALF - 4} ${TOP}V${BOTTOM - HALF}C${-HALF - 4} ${BOTTOM - 13} -22 ${BOTTOM + 4} 0 ${BOTTOM + 4}C22 ${BOTTOM + 4} ${HALF + 4} ${BOTTOM - 13} ${HALF + 4} ${BOTTOM - HALF}V${TOP}`, { stroke: BONE, width: 4 }), draw(`M${-HALF + 10} ${TOP + 18}V${TOP + 58}`, { stroke: BONE, width: 3, alpha: 60 })),
     layer(`nozzle ${i}`, { at: [x, 374], pivot: [0, -16], size: [[0, [100, 100], 'hold'], [hit - 40, [100, 100], ease.out], [hit - 30, [126, 88], ease.soft], [hit - 20, [92, 112], ease.soft], [hit - 8, [100, 100], 'hold']] }, draw(box(46, 30, 5), { fill: DARK }), draw(box(58, 11, 4, 0, 14), { fill: RED })),
   ]

@@ -166,28 +166,26 @@ for (const [name, click, moves, bites] of [
   expect(todo).toEqual([])
 })
 
-test('letters around the pointer go along with it, but only the pointer comes back at once', async ({ page }) => {
+test('letters around the pointer go along with it, and come out with it', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 })
   await dive(page)
   const before = await words(page)
-  let gone = 0
   // Both beside the links. The third text is below the picture in a window this narrow, and only a finger gets the shark there.
   for (const [which, right, down] of [[0, 60, 0.25], [1, 60, 0.25]] as const) {
     const { x, y, height } = (await page.locator('.sea p').nth(which).boundingBox())!
     await page.mouse.move(x + right, y + height * down)
     await page.mouse.click(x + right, y + height * down)
-    await expect.poll(() => page.locator('.hole').count(), { timeout: 10_000 }).toBeGreaterThan(gone + 3)
+    await expect.poll(() => page.locator('.hole').count(), { timeout: 10_000 }).toBeGreaterThan(3)
     expect(await cursors(page)).toEqual(GONE)
-    await found(page, 4500)
+    await expect(page.locator('.air')).toHaveCount(1, { timeout: 4500 })
+    await found(page, 2000)
+    // The pointer still is over the water, so the shark may be back already. It leaves the letters alone until all are home.
+    await expect(page.locator('.hole, .air')).toHaveCount(0, { timeout: 5000 })
+    await page.keyboard.press('Shift')
+    await page.mouse.move(200, 5)
+    expect(await words(page)).toEqual(before)
     await tidy(page)
-    gone = await page.locator('.hole').count()
-    expect(gone).toBeGreaterThan(3)
   }
-  await expect(page.locator('.air')).toHaveCount(1, { timeout: 15_000 })
-  expect(await cursors(page)).toEqual(THERE)
-  await expect(page.locator('.hole, .air')).toHaveCount(0, { timeout: 9000 })
-  expect(await words(page)).toEqual(before)
-  await tidy(page)
 })
 
 test('links are links and text can be selected, but a click on the text is one on the water', async ({ page }) => {

@@ -20,7 +20,7 @@ node scripts/relative.ts FOLDER   # builds it for any folder, with relative URLs
 - `animations/` has the scripts that draw. `lottie.ts` knows the Lottie format, and `riv.ts` the Rive format. Each other file draws one animation. `look.sh` shows frames as a picture.
 - `src/anim/` has the animations that these scripts wrote. The build turns them into CSS or compiled files.
 - `src/data/corpus.json` says what a build makes of all files of the corpus. `packages/browser/scripts/count.ts` writes it. After that, run `pnpm animations count`, because the tube has
-  these shares, too.
+  these shares, too. `animations/count-layers.ts` works out how high its layers are, for the drawing and for the labels next to it.
 - `src/data/numbers.ts` collects every number that the build doesn't measure itself. The numbers come from the documents in this repository, or from `measured.json`, which
   `scripts/measure.ts` writes. The build stops if a document doesn't have a number any more. A test fails if the size of the players has changed since the measurement. `scripts/weigh.ts`
   adds the numbers that the build knows.
@@ -138,7 +138,7 @@ A finger has no pointer to eat. So after a tap the shark bites letters out of th
 - 10 seconds after the last bite (`DIGESTS`), the input `sick` makes the shark throw up. Copies with `aria-hidden` fly home, up to 14 one after the other, and more as a fountain. The input `gushes` holds the shark's mouth open until then. After that the HTML is the same as before.
 - If the visitor presses a key, scrolls until the sea is out of view, changes the tab or turns the phone, or if the player fails, all letters are back at once. If the shark doesn't throw up, they are back 7 seconds later (`LATEST`).
 - A tap on a link follows the link. A finger that scrolls or stays longer than half a second doesn't call the shark.
-- With a mouse, the letters around the pointer go along with it. The pointer comes back after about 2.6 seconds, and the letters stay with the shark like the others.
+- With a mouse, the letters around the pointer go along with it. The shark spits out both together, after about 2.6 seconds. If the pointer is back earlier, say because of a key, the letters stay with the shark like the others.
 
 If you change the file, keep this in mind:
 

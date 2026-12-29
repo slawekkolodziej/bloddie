@@ -24,6 +24,7 @@ import Code from '../components/Code.astro'
 import Nav from '../components/Nav.astro'
 import Page from '../components/Page.astro'
 import Tabs from '../components/Tabs.astro'
+import { HIGH, layers } from '../../animations/count-layers.ts'
 import { blood, repository } from '../data/links.ts'
 import { best, collected, cost, faithful, frame, large, outside, over, phone, player } from '../data/numbers.ts'
 import { how } from '../data/snippets.ts'
@@ -70,8 +71,8 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
   <header class="hero">
     <div class="intro">
       <Bloddie src={mark} data-name="mark" segment="0,540" data-inside={`${base}/inside${html}`} autoplay loop role="img" aria-label="bloddie" class="mark" width={700} height={420} />
-      <h1>Your build optimizes images, CSS and JavaScript. <span>What about animations?</span></h1>
-      <p class="lead">Bloddie is a compiler for <em>Lottie</em> and <em>Rive</em> files. It finds the lightest way to ship each animation, and your page gets only the player that it needs. <span class="phrase">Sometimes that is none.</span></p>
+      <h1>Meet the missing <span>animation compiler.</span></h1>
+      <p class="lead">Your build optimizes images, CSS and JavaScript. Bloddie adds <em>Lottie</em> and <em>Rive</em> animations. It finds the lightest way to ship each one, and your page gets only the player that it needs. <span class="phrase">Sometimes that is none.</span></p>
       <p class="actions"><a class="push" href={`${base}/try${html}`}>try your animation</a><a class="push quiet" href={`${base}/benchmark${html}`}>see the benchmark</a></p>
       <Tabs id="get" label="How to get it" tabs={{ npm: 'npm', pnpm: 'pnpm', yarn: 'yarn', bun: 'bun' }}>
         <div slot="npm"><pre tabindex="0"><code>npm install bloddie</code></pre></div>
@@ -96,16 +97,16 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         <h2 id="count">blood count</h2>
         <p>We collected {collected.lottie} Lottie and {collected.rive} Rive files from websites, apps and open source projects. Then we ran a normal build on each of them.</p>
         <p>The build compares every result with the original at many moments. If it sees a difference, it keeps the full engine. That finds most mistakes, but it can't promise that every pixel is the same.</p>
-        <p><a class="out" href={`${repository}/blob/main/docs/decisions/corpus.md#what-a-build-makes-of-it`}>How we counted</a></p>
+        <p><a class="out" href={`${repository}/blob/main/docs/corpus.md#what-a-build-makes-of-it`}>How we counted</a></p>
       </div>
       <div>
         <p class="big"><b>{collected.share.light}%</b> of the Lottie files don't need the full engine.</p>
         <div class="count">
-          <Bloddie src={count} data-name="count" autoplay loop role="img" aria-label="A test tube with three layers, as high as the shares next to it. Somebody shakes it, and it settles again." width={240} height={620} />
-          <ul style={`--css:${collected.share.css}%;--engine:${collected.share.engine}%`}>
+          <Bloddie src={count} data-name="count" autoplay loop role="img" aria-label="A test tube. CSS floats on top, compiled files fill most of it, and the full engine is a little sediment at the bottom. Somebody shakes it, and it settles again." width={240} height={620} />
+          <ul style={`--css:${(layers.css / HIGH) * 100}%;--engine:${(layers.engine / HIGH) * 100}%`}>
             <li class="is-css"><b>{collected.share.css}%</b> <span>pure css</span> <small>{collected.css} files<i>. No player, no script.</i></small></li>
-            <li class="is-engine"><b>{collected.share.engine}%</b> <span>full engine</span> <small>{collected.engine} files<i>, often with a missing font or image</i></small></li>
             <li class="is-compiled"><b>{collected.share.compiled}%</b> <span>compiled</span> <small>{collected.compiled} files<i>. All of them on a page share one small player.</i></small></li>
+            <li class="is-engine"><b>{collected.share.engine}%</b> <span>full engine</span> <small>Only {collected.engine} files needed it. Often a font or an image is missing. If the author adds it, the file may not need the engine any more.</small></li>
           </ul>
         </div>
         <p class="fine">The tube shows the Lottie files. Of the Rive files, {collected.share.rive}% work today. Many of the others have scripts, which only Rive's own player can run. <a href="#plays">See what else is missing</a>.</p>

@@ -124,6 +124,7 @@ export function haunt(shore: HTMLElement, above: HTMLElement, { canvas, tell, se
       gone.disconnect()
       clearTimeout(digests)
       if (flies === 'letters') flies = undefined
+      pours = false
       meal = undefined
       sick = false
       eaten.restore()
@@ -143,6 +144,20 @@ export function haunt(shore: HTMLElement, above: HTMLElement, { canvas, tell, se
     set('gushes', eaten.count > BITE)
     set('sick', true)
     digests = window.setTimeout(() => meal?.abort(), LATEST)
+  }
+
+  /** All letters out of its mouth. `watch` hears where the last one is. */
+  let pours = false
+  function pour(from: Spot, watch: (at: Spot) => void) {
+    const mine = meal, all = eaten.share()
+    let steps = 4
+    pours = true
+    clearTimeout(digests)
+    digests = window.setTimeout(() => mine?.abort(), LATEST)
+    void eaten.spit(shore, from, seen().unit, watch, (left) => {
+      if (!left) set('gushes', false)
+      while (left * 4 < steps) set('belly', (all * --steps) / 4)
+    }).then(() => mine?.abort())
   }
 
   /** While the shark has the pointer, or that is in the air. To abort it ends all of it and leaves nothing behind. */
@@ -183,7 +198,8 @@ export function haunt(shore: HTMLElement, above: HTMLElement, { canvas, tell, se
     if (trip) return
     // The file knows that, too, but not yet if the pointer has moved in this very moment, or the page below it.
     if (touched || !inside || Math.abs((real.x - middle) / unit - bites.x) > WIDE || Math.abs((real.y - top) / unit - bites.y) > WIDE) return set('lost', true)
-    if (eaten.bite(mouth, unit)) fed()
+    // While letters are on their way home, it only gets the pointer.
+    if (!pours && eaten.bite(mouth, unit)) fed()
     const { signal } = (trip = new AbortController())
     root.classList.add('eaten')
     const timer = setTimeout(back, LONGEST)
@@ -217,17 +233,14 @@ export function haunt(shore: HTMLElement, above: HTMLElement, { canvas, tell, se
     if (flies || !(trip || sick)) return
     const { middle, top, unit } = seen()
     const from = { x: middle + (bites.x + way * MOUTH.x) * unit, y: top + (Math.min(SURFACE[1], Math.max(SURFACE[0], bites.y + 105)) + MOUTH.y) * unit }
-    if (trip) return throwsBack(trip.signal, from, way)
+    if (trip) {
+      throwsBack(trip.signal, from, way)
+      // What it has bitten off with the pointer comes out with it. The drop looks at the pointer.
+      if (meal && !pours) pour(from, () => {})
+      return
+    }
     flies = 'letters'
-    const mine = meal
-    clearTimeout(digests)
-    digests = window.setTimeout(() => mine?.abort(), LATEST)
-    const all = eaten.share()
-    let steps = 4
-    void eaten.spit(shore, from, unit, (at) => tell('pointermove', at), (left) => {
-      if (!left) set('gushes', false)
-      while (left * 4 < steps) set('belly', (all * --steps) / 4)
-    }).then(() => mine?.abort())
+    if (!pours) pour(from, (at) => tell('pointermove', at))
   }
   /** The pointer, in a bow, turning, to where the real one is by then. */
   function throwsBack(signal: AbortSignal, from: Spot, way: number) {
