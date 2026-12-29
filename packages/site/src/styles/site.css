@@ -120,6 +120,17 @@ section { max-width: 1360px; margin: 150px auto 0; padding: 0 48px; display: gri
 .count li::before { content: ""; position: absolute; top: -1px; right: 100%; width: 62px; border-top: 1px solid var(--its) }
 .count .is-engine::before { width: 88px }
 .count .is-engine small { max-width: 56ch }
+.riv { border-top: 1px solid var(--line); padding-top: 28px }
+.riv .bar { display: flex; background: none; gap: 3px; height: 34px; margin: 18px 0 14px; padding: 4px; border: 3px solid var(--bone); border-radius: 20px; overflow: hidden }
+.riv .bar i { background: var(--its) }
+.riv .bar i:first-child { border-radius: 12px 0 0 12px }
+.riv .bar i:last-child { border-radius: 0 12px 12px 0 }
+.riv .is-not { --its: var(--grey) }
+.riv .bar .is-not { background: repeating-linear-gradient(-45deg, var(--line) 0 2px, transparent 2px 6px) }
+.riv ul { list-style: none; padding: 0; margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 10px 36px }
+.riv li b { font-size: 24px; line-height: 30px; font-weight: 600; color: var(--its); margin-right: 4px }
+.riv li span { font-weight: 600 }
+.riv li small { display: block }
 
 /* What the build does with a file */
 .about ol { padding: 0; list-style: none; counter-reset: step; margin-bottom: 14px; color: var(--grey) }

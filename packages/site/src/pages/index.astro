@@ -95,8 +95,9 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
     <section aria-labelledby="count">
       <div class="about">
         <h2 id="count">blood count</h2>
-        <p>We collected {collected.lottie} Lottie and {collected.rive} Rive files from websites, apps and open source projects. Then we ran a normal build on each of them.</p>
+        <p>We collected {collected.lottie} Lottie files from websites, apps and open source projects. Then we ran a normal build on each of them. The tube shows what came out.</p>
         <p>The build compares every result with the original at many moments. If it sees a difference, it keeps the full engine. That finds most mistakes, but it can't promise that every pixel is the same.</p>
+        <p>We did the same with {collected.rive} Rive files. They have their own numbers, below the tube.</p>
         <p><a class="out" href={`${repository}/blob/main/docs/corpus.md#what-a-build-makes-of-it`}>How we counted</a></p>
       </div>
       <div>
@@ -109,7 +110,12 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             <li class="is-engine"><b>{collected.share.engine}%</b> <span>full engine</span> <small>Only {collected.engine} files needed it. Often a font or an image is missing. If the author adds it, the file may not need the engine any more.</small></li>
           </ul>
         </div>
-        <p class="fine">The tube shows the Lottie files. Of the Rive files, {collected.share.rive}% work today. Many of the others have scripts, which only Rive's own player can run. <a href="#plays">See what else is missing</a>.</p>
+        <div class="riv">
+          <p class="big"><b>{collected.share.rive}%</b> of the Rive files work today.</p>
+          <p class="bar" aria-hidden="true">{collected.riv.map((it) => <i class={it.look} style={`flex-grow:${it.share}`} />)}</p>
+          <ul>{collected.riv.map((it) => <li class={it.look}><b>{it.share}%</b> <span>{it.name}</span> <small>{it.files} files</small></li>)}</ul>
+          <p class="fine">There is no full engine for Rive. Many of the files that don't work yet have scripts, which only Rive's own player can run. <a href="#plays">See what else is missing</a>.</p>
+        </div>
       </div>
     </section>
 

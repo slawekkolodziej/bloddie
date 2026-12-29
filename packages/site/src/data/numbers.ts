@@ -61,12 +61,13 @@ export const large = { all: pairs.length, cpu: pairs.filter(([ours, svg]) => svg
 
 /** What a build makes of all files that we collected: packages/browser/scripts/count.ts. */
 const { lottie, rive } = corpus, plays = rive.css + rive.compiled
-const percent = (it: number) => ((it / lottie.files) * 100).toFixed(1), grouped = (it: number) => it.toLocaleString('en')
+const percent = (it: number, all = lottie.files) => ((it / all) * 100).toFixed(1), grouped = (it: number) => it.toLocaleString('en')
 if (lottie.css + lottie.compiled + lottie.engine + lottie.failed !== lottie.files || plays + rive.refused !== rive.files) throw new Error('src/data/corpus.json: the numbers do not add up')
 export const collected = {
   all: grouped(lottie.files + rive.files), lottie: grouped(lottie.files), rive: grouped(rive.files),
   css: grouped(lottie.css), compiled: grouped(lottie.compiled), engine: grouped(lottie.engine + lottie.failed),
   share: { css: percent(lottie.css), compiled: percent(lottie.compiled), engine: percent(lottie.engine + lottie.failed), light: percent(lottie.css + lottie.compiled), rive: Math.round((plays / rive.files) * 100) },
+  riv: ([['is-css', 'pure css', rive.css], ['is-compiled', 'compiled', rive.compiled], ['is-not', 'not yet', rive.refused]] as const).map(([look, name, files]) => ({ look, name, files: grouped(files), share: percent(files, rive.files) })),
 }
 
 /** scripts/bench-lab.ts, as on the benchmark page. */
