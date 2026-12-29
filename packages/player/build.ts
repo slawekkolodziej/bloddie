@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import { fileURLToPath } from 'node:url'
 import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { build, type BuildOptions } from 'esbuild'
+import { shrink } from './shrink.ts'
 
 const dist = new URL('./dist/', import.meta.url)
 const root = fileURLToPath(new URL('.', import.meta.url))
@@ -34,6 +35,8 @@ await Promise.all([
   build({ ...common, entryPoints: { fonts: 'src/worker/fonts.ts', images: 'src/worker/images.ts', machine: 'src/worker/machine.ts', score: 'src/worker/score.ts' } }),
 ])
 
+for (const name of ['index.js', 'machine.js']) await shrink(new URL(name, dist))
+
 // Minifying removes the comments that keep bundlers from resolving these imports themselves.
 const worker = new URL('worker.js', dist)
 writeFileSync(worker, readFileSync(worker, 'utf8').replace(/\bimport\((?!\.)/g, 'import(/*webpackIgnore:true*//*@vite-ignore*/'))
@@ -56,7 +59,7 @@ for (const name of readdirSync(dist).filter((name) => name.endsWith('.d.ts'))) {
   writeFileSync(file, readFileSync(file, 'utf8').replace(/(from '\.\/[\w-]+)\.ts'/g, "$1.js'"))
 }
 
-const budgets: Record<string, number> = { 'index.js': 3.2, 'element.js': 1.6, 'svg.js': 0.5, 'interact.js': 0.75, 'sound.js': 3.1, 'worker.js': 8.55, 'fonts.js': 2.25, 'images.js': 1.9, 'machine.js': 2.6, 'score.js': 1.9 }
+const budgets: Record<string, number> = { 'index.js': 3.2, 'element.js': 1.6, 'svg.js': 0.5, 'interact.js': 0.75, 'sound.js': 3.1, 'worker.js': 8.55, 'fonts.js': 2.25, 'images.js': 1.9, 'machine.js': 2.55, 'score.js': 1.9 }
 // The wasm files have theirs in the list of modules.
 const modules = readFileSync(new URL('../../scripts/modules.txt', import.meta.url), 'utf8')
 for (const [, name, limit] of modules.matchAll(/^(\w+) +([\d.]+) /gm)) budgets[name === 'core' ? 'engine.wasm' : `${name}.wasm`] = Number(limit)

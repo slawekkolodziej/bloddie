@@ -91,7 +91,7 @@ export const Player = function (canvas: HTMLCanvasElement, options: PlayerOption
   if (compiled) player.on('ready', (info) => {
     const { format = FORMAT } = info as { format?: number }
     if (format === FORMAT) return
-    console.error(`bloddie: ${src} was compiled by another version of bloddie. Optimize it again.`)
+    console.error(`bloddie: Optimize ${src} again with this version.`)
     player.destroy()
   })
   return player

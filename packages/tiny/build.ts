@@ -11,6 +11,7 @@ import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { build, type BuildOptions, type Plugin } from 'esbuild'
 import { CORE, SHAPES, SHEET } from '../rive/parts.ts'
 import { workerFor } from '../core/src/program.ts'
+import { shrink } from '../player/shrink.ts'
 import { BUILDS, workerOf } from './parts.ts'
 import { fileOf, levelOf, LEVELS, wholeOf, workerOf as workerOfLevel } from './levels.ts'
 
@@ -72,6 +73,8 @@ await Promise.all([
   // What the plugins write into pages with both kinds of files. It is text for them, not a file of the page.
   build({ ...common, format: 'iife', splitting: false, outdir: here('../core/dist/levels'), entryPoints: { lend: 'src/level.ts' } }),
 ])
+// Keep the ordinary workers below their pre-machine sizes even when bundling changes local names.
+for (const name of ['page', 'films', 'css', ...WORKERS]) await shrink(resolve(outdir, `${name}.js`))
 if (!process.argv.includes('--js')) {
   mkdirSync(outdir, { recursive: true })
   // The base, and a patch to it for every other level.
@@ -111,6 +114,7 @@ await build({
 })
 // The same two as in the player, with the same types.
 writeFileSync(here('../player/dist/optimized.d.ts'), "export { BloddiePlayer } from './element.js'\nexport { configure, Player, stats } from './index.js'\n")
+await shrink(here('../player/dist/optimized.js'))
 const both = readFileSync(here('../player/dist/optimized.js'))
 console.log(`optimized.js       ${both.length} bytes, ${gzipSync(both, { level: 9 }).length} gzip, ${brotliCompressSync(both).length} brotli`)
 
