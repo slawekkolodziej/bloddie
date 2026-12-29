@@ -60,10 +60,10 @@ export async function run(animation: Animation, rig: Promise<WebAssembly.Instanc
   }
 
   const rules: Rules = {
-    open(name) {
+    open(_, name) {
       const [own, data] = film.part ?? []
       if (!data || (name && name !== own)) return BAD_ARGUMENT
-      const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+      const bytes = Uint8Array.from(data.match(/../g) ?? [], (pair) => parseInt(pair, 16))
       h = lend(bytes, (ptr) => x.rg_open(ptr, bytes.length))
       if (!h) return TOO_BIG
       engine.hand(film, clock)

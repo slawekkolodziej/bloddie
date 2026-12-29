@@ -14,11 +14,12 @@ export interface Clock {
 }
 
 export interface Acted extends Film {
-  /** What the build has made of the machine: its name, and the bytes for `blood/rig` as base64. */
+  /** What the build has made of the machine: its name, and the bytes for `blood/rig` as hex. */
   part?: [name: string, data: string]
   clock?: Clock
-  /** Whether that clock moved when it was last asked. */
+  /** Whether that clock moved when it was last asked, and when that was. */
   moves?: boolean
+  askedAt?: number
   /** The last frame of the film, and how long one frame is shown. */
   end: number
   each: number
@@ -46,9 +47,12 @@ export const withActs = <T extends new (...all: any[]) => Engine<any>>(Base: T) 
         return asked.clear()
       }
       const playing = film.clock && film.moves
+      // Where it is now, with what the page has asked of it since the last frame.
+      const at: [number, number] = [0, 0]
+      film.clock?.tick(film.askedAt ?? 0, at)
       film.clock = undefined
       for (const [cmd, [a, b]] of asked) super.command(film, cmd, a, b)
-      super.command(film, Cmd.Seek, this.frame)
+      super.command(film, Cmd.Seek, at[0])
       if (playing) super.command(film, Cmd.Play)
     }
 
@@ -71,6 +75,7 @@ export const withActs = <T extends new (...all: any[]) => Engine<any>>(Base: T) 
       const out: [number, number] = [0, 0]
       const bits = clock.tick(now, out)
       film.moves = !!(bits & Tick.Playing)
+      film.askedAt = now
       const [frame] = out
       // A film stands still on whole frames at its end, so it plays the way to the last part of a frame.
       const part = frame - (end - 1)

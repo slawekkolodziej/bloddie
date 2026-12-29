@@ -74,7 +74,7 @@ export type Machine = Awaited<ReturnType<typeof run>>
 /** Who knows the rules of one machine. */
 export interface Rules {
   /** Opens the machine `name`, or the one that the file starts with. Answers its cues, or a number below 0. */
-  open(name: string): number
+  open(handle: Animation['handle'], name: string): number
   /** An operation of `bl_machine` for the animation with this handle. */
   call(handle: Animation['handle'], op: number, a: number, b: number, name: string, value?: Uint8Array): number
   /** What it has to say, as the text of a JSON array without its brackets, and a comma first. */
@@ -89,9 +89,9 @@ function inEngine(engine: Engine, bytes: Uint8Array): Rules {
     return engine.lend(text, (n) => engine.lend(value, (v) => engine.ask((x, h) => x.bl_machine(h, handle, rig, op, a, b, n, text.length, v, value.length, out, room))))
   }
   return {
-    open: (name) =>
+    open: (handle, name) =>
       engine.ask((_, h, nums) => {
-        const answer = call(0, Do.Open, 0, 0, name, bytes, nums, 8)
+        const answer = call(handle, Do.Open, 0, 0, name, bytes, nums, 8)
         rig = new BigUint64Array(engine.numbers(2).buffer)[0]!
         return answer
       }),
@@ -356,7 +356,7 @@ export async function run(animation: Animation, given?: Rules) {
   }
   if (failed.length) return refuse(failed[0]!)
   const name = typeof stateMachine === 'string' ? stateMachine : ''
-  cues = rules.open(name)
+  cues = rules.open(current.handle, name)
   if (cues === -4) return refuse('The state machine is too large')
   if (cues < 0) return refuse(name ? `There is no state machine "${name}"` : 'This file has no state machine')
   animation.machine = machine

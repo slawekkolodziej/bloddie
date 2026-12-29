@@ -305,7 +305,8 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, read
     let unacted: string | undefined
     if (wanted !== 'listing' && length >= 0 && machine !== undefined && machine !== false) {
       const size = x.bc_acts(h, ...put(source), ...put(new TextEncoder().encode(machine ?? '')))
-      if (size > 0) part = Buffer.from(bytes()).toString('base64')
+      // As hex: deflate makes less of that than of base64.
+      if (size > 0) part = Buffer.from(bytes()).toString('hex')
       else unacted = size < 0 ? output() : 'the file has no such state machine'
     }
     const starts = !!part && acts && machine === ''
