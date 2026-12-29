@@ -129,6 +129,7 @@ export interface Film {
 /** With `program`, a file for packages/rive. Its facts are those of a film, as far as they matter. */
 export interface Riv {
   acts: boolean
+  warning?: string
   program?: Film
   problem?: string
 }

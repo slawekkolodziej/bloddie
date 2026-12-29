@@ -150,6 +150,12 @@ pub fn translate(f: File, board: u32, anims: [u32], keep: bool) -> prog.Program 
 
 /// The same with a machine of the artboard, whose animations follow those that are asked for.
 pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (prog.Program, states.Table) fails { Unfit } {
+    let events: Vec<u32> = []
+    with_events(f, board, anims, machine, keep, mut events)?
+}
+
+/// Keep the node of each event for the compiler. These numbers stay out of the player.
+pub fn with_events(f: File, board: u32, anims: [u32], machine: u32, keep: bool, mut events: Vec<u32>) -> (prog.Program, states.Table) fails { Unfit } {
     if board >= f.boards.len() { fail Unfit { reason: "there is no such artboard" } }
     if f.marked { fail Unfit { reason: "it needs Rive's watermark, and only Rive's own runtime shows that" } }
     let a = f.boards[board]
@@ -186,12 +192,12 @@ pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (pro
         // Not in the file of whoever asks: another machine may change other things.
         let own = f.clone()
         flows(mut w, mut own, a, all)?
-        return completed(move w, own, board, all, machine)?
+        return completed(move w, own, board, all, machine, mut events)?
     }
-    completed(move w, f, board, all, machine)?
+    completed(move w, f, board, all, machine, mut events)?
 }
 
-priv fn completed(move w: Work, f: File, board: u32, all: Vec<u32>, machine: u32) -> (prog.Program, states.Table) fails { Unfit } {
+priv fn completed(move w: Work, f: File, board: u32, all: Vec<u32>, machine: u32, mut events: Vec<u32>) -> (prog.Program, states.Table) fails { Unfit } {
     let a = f.boards[board]
     let root = a.nodes.at
     let (wide, high) = (reg(mut w, f, root, BOARD_W), reg(mut w, f, root, BOARD_H))
@@ -206,7 +212,7 @@ priv fn completed(move w: Work, f: File, board: u32, all: Vec<u32>, machine: u32
     pictures(mut w, f, a, 0)?
     if clips { w.b.draw(prog.UNCLIP, []) }
     let t = states.Table.new()
-    if machine != NONE { t.cut = clips; answers(mut w, f, a, f.machines[machine], all, mut t)? }
+    if machine != NONE { t.cut = clips; answers(mut w, f, a, f.machines[machine], all, mut t, mut events)? }
     for i in all { clip(mut w, f, i)? }
     let empty = false
     for i in 0..t.count(states.PARTS) { if t.part(i).clip == all.len() { empty = true } }

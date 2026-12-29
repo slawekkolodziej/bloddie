@@ -128,7 +128,7 @@ pub struct Tag { pub node: u32, pub name: Span, pub value: u32, pub text: Span }
 
 /// Something that comes along in the file: where its bytes are in that, and how large it is if it is an image that browsers know.
 @derive(Copy, Eq, Show)
-pub struct Asset { pub at: u32, pub len: u32, pub width: u32, pub height: u32 }
+pub struct Asset { pub at: u32, pub len: u32, pub width: u32, pub height: u32, pub volume: u32 }
 
 pub struct File {
     pub boards: Vec<Board>
