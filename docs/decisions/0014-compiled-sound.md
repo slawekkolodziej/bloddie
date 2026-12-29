@@ -11,19 +11,25 @@ The worker sends the same notes and the same playback positions to `sound.ts`. W
 The picture needs no new drawing commands. CSS remains silent. An active state machine still needs the engine.
 
 The scan covered 7,886 of 7,892 open list entries on disk, plus the older collections. Six website files were absent.
-One malformed ZIP could not be enumerated. Of the 18 files with scores, two compiled with sound as supplied. One of those has two root-relative URLs
-that look like paths on the author's Mac. The files are missing here, so only one has playable audio locally.
-Of the other 16, ten lacked sibling audio, five needed fonts first, and one named a Windows drive.
-The engine can still play the picture when sound is missing. All six site archives compiled.
+One malformed ZIP could not be enumerated. We counted only animations with all their sounds and fonts available.
+The one complete open animation with sound, Happy birthday, compiled. All six site archives compiled too.
+We left out 17 incomplete animations: ten lacked sibling sounds, five needed fonts, and two pointed to files on other computers.
 `optimize()` fell back on `vessel.lottie` at its default 30 seconds. With Try's 120 seconds it finished in 41 seconds.
 In Firefox, Try took over a minute to prepare `drop.lottie` in a browser test. The test now uses the shorter `inside.lottie`.
 
-We compared `bl_sound` in `engine.whole.wasm` with the unpacked compiled scores for those 24 files.
-All 4,285 notes matched bit for bit, including both gains, start, end, rate, offset and joins.
-For missing files we supplied placeholder bytes and changed the Windows drive to a web path for this comparison only.
-With the same simulated clock and playback positions, `sound.ts` made 476 matching starts, including their offsets,
+We compared `bl_sound` in `engine.whole.wasm` with the unpacked compiled scores for those seven files.
+All 4,259 notes matched bit for bit, including both gains, start, end, rate, offset and joins.
+With the same simulated clock and playback positions, `sound.ts` made 306 matching starts, including their offsets,
 rate and gain automation and stop times. The sequence covered seeks, loops, speed changes and the silent reverse leg of a bounce.
 This tests scheduling, not speaker latency. Browser tests also listen to a generated chirp and change its volume.
+
+## Where Vessel spends build time
+
+We profiled `optimize()` with a release compiler that kept its function names. We ran the compiler in the sampled Node thread.
+Of 30,929 samples, 11,013 (36%) were in `tween.heights`. It fits Bézier curves to the sampled values.
+The next four functions each took 4–5%: `Reel.path`, `Values.same`, `contour` and `Reel.keep`.
+The curve search tries different control points and sample times. We found no cheap repeated calculation
+that accounted for most of the time, so we left the search unchanged.
 
 ## Measure the first frame
 
