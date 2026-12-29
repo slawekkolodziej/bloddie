@@ -38,7 +38,8 @@ The build report says why. Of 45 open corpus files and site files with a state m
 | its state machine changes the theme | 1 |
 | text in a font that the test did not have. With the font they may compile | 4 |
 
-Also with the engine: a tag with `sound` whose file has sounds, a script that sets `stateMachine` or `state-machine` itself, and a tag
+Also with the engine: a tag with `sound` whose file has sounds, a script that sets `stateMachine` or calls `stateMachineStart()` itself, a script that calls `stateMachineSetInput()` or
+`stateMachineFireEvent()` for a tag without `state-machine`, and a tag
 on a page whose scripts import animations. The player of those imports is chosen before the build sees the tag.
 
 A compiled file has one state machine: the one that the tag names, or the one that the file starts with. `stateMachineStart()` with

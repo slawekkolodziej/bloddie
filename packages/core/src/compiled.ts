@@ -109,12 +109,21 @@ export async function compile(source: Uint8Array, cache: string, { load, paint }
 /** What only the live player has. Any of it in scripts that may be about an animation counts. */
 const LIVE = [
   [/\bwarnings\b/g, 'info.warnings'],
-  // Not the methods that are for a machine that runs: compiled files have those.
-  [/\bstateMachine\b(?!\s*\()|\bstate-machine\b/g, 'a state machine'],
+  [/\bstateMachine\w*|\bstate-machine\b/g, 'a state machine'],
   [/\.src\s*=(?!=)|\.setAttribute\(\s*["'`]src\b/g, 'a new src'],
 ] as const
 
-const find = (code: string) => LIVE.find(([rule]) => code.search(rule) >= 0)?.[1]
+/**
+ * Whether a word about state machines in a script asks for nothing that a compiled file lacks. Names of events never do. The methods for a machine
+ * that runs don't if the tag says which one that is: the build has put it into the file. A script that chooses one itself gets the engine.
+ */
+function harmless(code: string, text: string, index: number, attributes?: Attributes) {
+  const called = /^\s*\(/.test(code.slice(index + text.length))
+  if (/^stateMachine(Stop|SetInput|FireEvent)$/.test(text) && called) return !!attributes && isActed(attributes)
+  return /^stateMachine[A-Z]/.test(text) && !(text === 'stateMachineStart' && called)
+}
+
+const find = (code: string, attributes?: Attributes) => LIVE.find(([rule, what]) => [...code.matchAll(rule)].some(({ 0: text, index }) => what !== 'a state machine' || !harmless(code, text, index, attributes)))?.[1]
 
 const handlersOf = (attributes: Attributes) => Object.keys(attributes).filter((name) => /^on/.test(name)).map((name) => attributes[name]).join('\n')
 
@@ -262,6 +271,7 @@ function liveNeed(it: About, attributes?: Attributes, plain = attributes?.src?.e
     if (plain && what === 'a state machine') continue
     for (const { 0: text, index } of it.code.matchAll(rule)) {
       if (what === 'a new src' && isAnother(it.code, index, attributes)) continue
+      if (what === 'a state machine' && harmless(it.code, text, index, attributes)) continue
       const whose = /[\w$]*$/.exec(it.code.slice(Math.max(0, index - 100), index))![0]
       return needs(it, `for ${what}`, index - whose.length, whose + text)
     }
@@ -294,7 +304,7 @@ export function appNeeds(said: Said) {
 /** The same for an element, without a look at the file. */
 export function attributesNeed(attributes: Attributes) {
   if (attributes.render === 'engine') return 'you asked for engine'
-  const live = find(handlersOf(attributes))
+  const live = find(handlersOf(attributes), attributes)
   return live && `its event handlers need the engine for ${live}`
 }
 

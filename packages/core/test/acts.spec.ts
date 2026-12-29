@@ -27,7 +27,6 @@ const archive = (it: object, initial = {}) => zip({ 'manifest.json': JSON.string
 
 const script = `const it = document.getElementById('switch')
 window.said = []
-// Whole names: the build reads this, and takes the option \`stateMachine\` for a wish that only the engine can grant.
 for (const type of ['stateMachineStart', 'stateMachineStop', 'stateMachineTransition', 'stateMachineStateEntered', 'stateMachineStateExit', 'stateMachineCustomEvent', 'stateMachineInputFired', 'stateMachineBooleanInputValueChange', 'stateMachineError']) it.addEventListener(type, ({ detail }) => said.push([type.slice(12), ...Object.values(detail ?? {})]))
 it.addEventListener('frame', ({ detail }) => (window.at = detail))`
 const tag = (file: string, becomes: 'compiled' | 'engine', attributes = {}) => ({ file, becomes, attributes: { id: 'switch', style: 'width:200px;display:block', ...attributes } })

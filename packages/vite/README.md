@@ -176,7 +176,7 @@ The report of the build gives you the reason. These are the usual ones:
 - The file has a rare effect or layer style, or it looks different when compiled.
 - The tag has `sound`, and the file has sounds.
 - A [state machine](../player#use-a-state-machine) plays the file, and it blends between states, shows another animation of the file, or changes the theme. The report says which. If you don't need the state machine, add `state-machine="false"`.
-- A state machine plays the file, and scripts of the page import animations or set `stateMachine` themselves.
+- A state machine plays the file, and scripts of the page import animations, or start a state machine themselves. A script can set inputs and fire events of a compiled file if its tag has `state-machine`.
 - A script sets a new `src`, reads `info.warnings`, creates a `<bloddie-player>`, or imports `bloddie`.
 - The `src` of a tag is not a file in your project.
 
