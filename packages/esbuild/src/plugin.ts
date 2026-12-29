@@ -124,7 +124,7 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
       const sound = serves || !!all.app()?.sound || films.some(({ film }) => film.score)
       const files = runtime(serves ? FULL.raster + '-acts' : builds.compiled, sound)
       const { page, worker, wasm } = kind === 'riv' ? rivRuntime(builds.riv) : files
-      const known = await Promise.all(films.map(async ({ path, film, loud }) => [out.add(basename(path), (await all.live(path, loud)).data), out.add(`${basename(path, extname(path))}.bin`, film.data)]))
+      const known = await Promise.all(films.map(async ({ path, film, loud, colors }) => [out.add(basename(path), (await all.live(path, loud, colors.machine)).data), out.add(`${basename(path, extname(path))}.bin`, film.data)]))
       const scores = films.flatMap(({ path, film }, i) => film.score ? [{ i, id: out.add(basename(path) + '.score', film.score) }] : [])
       // With both kinds of files in the build, a page that has both makes each player of the base and a patch.
       const levels: string[] = []

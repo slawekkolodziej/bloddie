@@ -485,8 +485,9 @@ export async function imported(path: string, query: string, choices: Choices, pu
     all.elements = { ...elements, css: base + elements.css }
   } else {
     if (!riv && !asksToCompile(attributes)) {
-      const live = await choices.live(path, wantsSound(attributes))
-      all.src = put?.(it.name + it.extension, live.data) ?? ''
+      const { machine } = actsOf(attributes)
+      const live = await choices.live(path, wantsSound(attributes), machine)
+      all.src = put?.(it.name + it.extension, live.data) ?? (machine === undefined ? '' : `data:application/octet-stream;base64,${live.data.toString('base64')}`)
       if (it.sounds && !live.silent) all.sound = true
       how = () => played(choices, it, live, auto)
     } else if (!riv && put && !backend) all.src = put(it.name + it.extension, it.data)

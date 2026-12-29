@@ -164,7 +164,7 @@ export function autos({ render, name, get, open, unfit, letter }: Tools) {
       return files.flatMap(({ film, ...it }) => (film ? [{ ...it, film, loud: wantsSound(it.attributes) }] : []))
     },
     /** All that are compiled, with the file that each stands for. */
-    films: () => (decided && !decided.why && !decided.styled ? originals.map((it) => ({ path: it.path, loud: wantsSound(it.attributes), film: decided!.made.get(keyOf(it))!.film! })) : []),
+    films: () => (decided && !decided.why && !decided.styled ? originals.map((it) => ({ path: it.path, colors: it.colors, loud: wantsSound(it.attributes), film: decided!.made.get(keyOf(it))!.film! })) : []),
     /** For the report: the compiled file, or why there is none. */
     of(path: string, colors: Colors): { made?: Compiled; note?: string } {
       const { why = LATER, who, made } = decided ?? {}

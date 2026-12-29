@@ -50,7 +50,9 @@ for (const [name, make] of Object.entries(adapters)) test(`${name}: a machine on
   const adapter = make({ mixed: {
     items: [tag('starts.lottie', 'compiled'), { file: 'door.riv', becomes: 'riv', attributes: { id: 'door', style: 'width:100px;display:block' } }],
     script: `import item from './switch.lottie?bloddie&state-machine=m'
+import off from './switch.lottie?bloddie&state-machine=false'
 import { markup } from 'MARKUP'
+if (item.src === off.src) throw new Error('machine selections share a URL')
 document.body.insertAdjacentHTML('beforeend', markup(item, { id: 'imported', style: 'display:block;width:100px' }))`,
   } }, `mixed-${name}`)
   writeFileSync(`${adapter.files}switch.lottie`, archive(machine()))
@@ -71,6 +73,37 @@ document.body.insertAdjacentHTML('beforeend', markup(item, { id: 'imported', sty
     }
     expect(wrong).toEqual([])
   } finally { host.close() }
+})
+
+test('a named import starts its machine when a blend requires the engine', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium')
+  const adapter = adapters.vite!({ fallback: { items: [], script: `import item from './blend.lottie?bloddie&state-machine=m'
+import { markup } from 'MARKUP'
+document.body.insertAdjacentHTML('beforeend', markup(item, { id: 'switch', style: 'display:block;width:100px' }))
+${script}` } }, 'named-fallback')
+  writeFileSync(`${adapter.files}blend.lottie`, archive(machine({ type: 'Tweened', duration: 0.2, easing: [0, 0, 1, 1] })))
+  const { folder } = await adapter.build()
+  const host = await serve(folder)
+  try {
+    await page.goto(host.url + adapter.path('fallback'))
+    await expect.poll(() => kinds(page)).toEqual([['switch', 'engine']])
+    await expect.poll(() => page.evaluate(() => (window as any).said)).toContainEqual(['StateEntered', 'a'])
+  } finally { host.close() }
+})
+
+test('the development server serves the rules for a compiled import', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium')
+  const adapter = adapters.vite!({ dev: { items: [], script: `import item from './switch.lottie?bloddie&state-machine=m&render=raster'
+import { markup } from 'MARKUP'
+document.body.innerHTML += markup(item, { id: 'switch', style: 'display:block;width:100px' })
+${script}` } }, 'dev-machine')
+  writeFileSync(`${adapter.files}switch.lottie`, archive(machine()))
+  const host = await adapter.dev()
+  try {
+    await page.goto(host.url + adapter.path('dev'))
+    await expect.poll(() => kinds(page)).toEqual([['switch', 'compiled']])
+    await expect.poll(() => page.evaluate(() => (window as any).said)).toContainEqual(['StateEntered', 'a'])
+  } finally { await host.close() }
 })
 
 test.describe('Vite pages', () => {
@@ -139,6 +172,15 @@ test('red plays the same random notes on both clocks', async ({ page, browserNam
   test.skip(browserName !== 'chromium')
   await page.addInitScript(listen)
   await page.addInitScript(tape)
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    const starts: number[][] = (window as any).starts = []
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const samples = this.buffer?.getChannelData(0)
+      starts.push([this.playbackRate.value, samples?.length ?? 0, samples?.[100] ?? 0])
+      return start.apply(this, args)
+    }
+  })
   let seed = 42
   const notes = Array.from({ length: 10 }, () => (seed = seed * 16807 % 2147483647) % 12)
   const play = async (name: string) => {
@@ -154,7 +196,8 @@ test('red plays the same random notes on both clocks', async ({ page, browserNam
     await page.goto(`${site.url}${name}.html`)
     await expect.poll(() => saidBy(page)).toContainEqual(['StateEntered', 'away'])
     const cell = page.locator('#switch')
-    await cell.click()
+    await page.mouse.click(1, 1)
+    const counts = []
     const pitches = []
     for (const note of notes) {
       const before = await cell.evaluate((it: any, note) => {
@@ -165,18 +208,20 @@ test('red plays the same random notes on both clocks', async ({ page, browserNam
       }, note)
       await expect.poll(() => page.evaluate(() => window.given.all), { intervals: [10] }).toBeGreaterThan(before)
       await page.waitForTimeout(120)
+      counts.push(await page.evaluate(() => window.given.all) - before)
       pitches.push(await page.evaluate(() => window.heard().pitch))
     }
     await expect.poll(() => page.evaluate(() => window.given.open)).toBe(0)
     page.off('response', collect)
     await Promise.all(read)
-    console.log(name, sizes.size, [...sizes.values()].reduce((a,b) => a+b, 0), pitches)
+    console.log(name, sizes.size, [...sizes.values()].reduce((a, b) => a + b, 0))
     expect([...sizes.keys()].some(path => path.includes('rig-'))).toBe(name === 'red')
-    return pitches
+    expect(pitches.filter(pitch => pitch > 0).length).toBeGreaterThan(7)
+    return { counts, starts: await page.evaluate(() => (window as any).starts as number[][]) }
   }
   const live = await play('live')
   const compiled = await play('red')
-  compiled.forEach((value, i) => expect(Math.abs(value - live[i]!)).toBeLessThan(60))
+  expect(compiled).toEqual(live)
 })
 
 test('open-urls allows only a listed host after a click', async ({ page }) => {

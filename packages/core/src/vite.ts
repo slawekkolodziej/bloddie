@@ -202,7 +202,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const put = (name: string, source: Uint8Array | string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source })}__`
       const { all, backend, auto, riv: own } = await imported(path, query, choices, build ? put : undefined, plain && !build, build ? undefined : (data) => serveScore(config, data))
       // The development server serves the file itself.
-      const src = build || all.elements || backend || own ? '' : `import src from ${at(`${path}?url`)}\n`
+      const src = build || all.src || all.elements || backend || own ? '' : `import src from ${at(`${path}?url`)}\n`
       const style = all.still ? `import ${at(join(dirname(element), 'still.css'))}\n` : ''
       const start = server ? '' : own ? `import ${at(`\0${RIV_APP}`)}\n` : backend ? `import ${at(`\0${APP}${build ? '' : `?${backend}`}`)}\n` : auto && build ? (plain ? '' : `import ${at(`\0${AUTO}`)}\n`) : compiledImport(id) || bringsEngine(id) ? `import ${at(element)}\n` : ''
       if (either && !server) {
@@ -253,7 +253,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       if (!ids.includes(`\0${APP}`)) return
       const { worker, wasm, acts } = runtime(build, sound || choices.auto.films().some(({ film }) => film.score))
       // The first of the two is there already, under the name that its import has.
-      const films = await Promise.all([...choices.auto.films(), ...more].map(async ({ path, film, loud }) => [put(basename(path), (await choices.live(path, loud)).data), filmUrl(basename(path, extname(path)), film, put)]))
+      const films = await Promise.all([...choices.auto.films(), ...more].map(async ({ path, film, loud, colors }) => [put(basename(path), (await choices.live(path, loud, colors.machine)).data), filmUrl(basename(path, extname(path)), film, put)]))
       const main = put(`${build}.wasm`, readFileSync(wasm))
       const extra = acts.map((path) => '#' + put(basename(path), readFileSync(path))).join('')
       late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE.workerUrl]: put(`${backend}.js`, readFileSync(worker)), [LATE.wasmUrl]: main + extra, [LATE_FILMS]: films.flat().join('|') })
