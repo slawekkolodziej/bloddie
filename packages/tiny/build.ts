@@ -11,6 +11,7 @@ import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { build, type BuildOptions, type Plugin } from 'esbuild'
 import { CORE, SHAPES, SHEET } from '../rive/parts.ts'
 import { workerFor } from '../core/src/program.ts'
+import { shrink } from '../player/shrink.ts'
 import { BUILDS, workerOf } from './parts.ts'
 import { fileOf, levelOf, LEVELS, wholeOf, workerOf as workerOfLevel } from './levels.ts'
 
@@ -18,6 +19,8 @@ const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const outdir = here('../core/dist/compiled')
 const player = here('../player/src')
 
+/** The worker for files with a state machine. */
+const ACTS = 'raster-acts'
 /** The one for canvas and everything is for development, as no build makes files with both. */
 const WORKERS = [...new Set([...Object.keys(BUILDS), 'clock-images', 'clock-slots', 'clock-images-slots'].map(workerOf))]
 
@@ -30,7 +33,7 @@ const common = {
   outdir,
   logLevel: 'warning',
   // The plugin says where the files are. Bundlers must not look for those of the live player.
-  define: { 'import.meta.url': '""', ENGINE: 'false', MAIN: 'false', PROGRAMS: 'false' },
+  define: { 'import.meta.url': '""', ENGINE: 'false', ACTS: 'false', MAIN: 'false', PROGRAMS: 'false', COMPILED_SOUND: 'false' },
 } satisfies BuildOptions
 
 /** The player's own worker, with some of its files replaced by those here. */
@@ -39,36 +42,50 @@ const replace = (files: Record<string, string>): Plugin => ({
   setup: (build) =>
     build.onResolve({ filter: /\.ts$/ }, ({ importer, path }) => {
       const name = files[basename(path)]
-      return name && (importer.startsWith(player) || importer === here('test/draw.ts')) ? { path: here(`src/${name}`) } : undefined
+      return name && !importer.endsWith('/score.ts') && (importer.startsWith(player) || importer === here('test/draw.ts')) ? { path: here(`src/${name}`) } : undefined
     }),
 })
 /** For the pages, and with `test/draw.ts` for whoever wants to see single frames. */
-const worker = (name: string) => {
-  const more = name.includes('images') ? '-images' : ''
+const worker = (name: string, sound = false) => {
+  const more = name === ACTS ? '-acts' : name.includes('images') ? '-images' : ''
   const files = { 'engine.ts': name === 'raster' ? 'engine.ts' : `${name}.ts`, 'load.ts': `load${more}.ts`, ...(name.startsWith('canvas') && { 'animation.ts': `painter${more}.ts` }) }
-  return build({ ...common, entryPoints: { [name]: `${player}/worker/main.ts`, [`${name}.test`]: 'test/draw.ts' }, plugins: [replace(files)] })
+  const entryPoints = sound ? { [`${name}-sound`]: `${player}/worker/main.ts` } : { [name]: `${player}/worker/main.ts`, [`${name}.test`]: 'test/draw.ts' }
+  return build({ ...common, define: { ...common.define, ACTS: String(name === ACTS), COMPILED_SOUND: String(sound) }, entryPoints, plugins: [replace(files)] })
 }
+/** A page whose compiled files have a state machine gets these in the place of page.js, films.js and its worker, and acts.js when such a file starts. */
+const acting = { define: { ...common.define, ACTS: 'true' } }
+const pages = (define: Record<string, string>, suffix = ''): BuildOptions => ({
+  ...common, entryPoints: { [`page${suffix}`]: 'src/page.ts', [`films${suffix}`]: 'src/films.ts' }, define: { ...define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },
+  plugins: [{ name: 'one file', setup: (b) => (b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })), b.onResolve({ filter: /^\.\/interact\.js$/ }, () => ({ path: `${player}/interact.ts` })), b.onResolve({ filter: /^\.\/svg\.js$/ }, () => ({ path: './svg.js', external: true }))) }, replace({ 'download.ts': 'download.ts' })],
+})
 
 await Promise.all([
-  build({ ...common, entryPoints: { page: 'src/page.ts', films: 'src/films.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: `${player}/index.ts` })) }, replace({ 'download.ts': 'download.ts' })] }),
+  build(pages(common.define)),
+  build(pages({ ...common.define, COMPILED_SOUND: 'true' }, '-sound')),
+  build(pages({ ...acting.define, COMPILED_SOUND: 'true' }, '-acts-sound')),
+  build(pages(acting.define, '-acts')),
+  // The state machine itself. Its wasm is rig.wasm, next to it.
+  build({ ...common, define: acting.define, entryPoints: { acts: 'src/acts.ts' } }),
   build({ ...common, entryPoints: { css: 'src/css.ts' }, define: { ...common.define, 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [{ name: 'one file', setup: (b) => b.onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: here('src/sheet.ts') })) }] }),
-  ...WORKERS.map(worker),
+  ...[...WORKERS, ACTS].flatMap((name) => [worker(name), worker(name, true)]),
   // For pages that make a player of the base and a patch.
   build({ ...common, outdir: here('../core/dist/levels'), entryPoints: { patch: 'src/patch-worker.ts' } }),
   // What the plugins write into pages with both kinds of files. It is text for them, not a file of the page.
   build({ ...common, format: 'iife', splitting: false, outdir: here('../core/dist/levels'), entryPoints: { lend: 'src/level.ts' } }),
 ])
+// Keep the ordinary workers below their pre-machine sizes even when bundling changes local names.
+for (const name of ['page', 'films', 'css', ...WORKERS]) await shrink(resolve(outdir, `${name}.js`))
 if (!process.argv.includes('--js')) {
   mkdirSync(outdir, { recursive: true })
   // The base, and a patch to it for every other level.
   const levels = promisify(execFile)(here('../../scripts/build-levels.sh'), [here('../core/dist/levels'), ...Object.entries(LEVELS).map(([name, { programs, parts }]) => `${name}=${programs ? 'programs' : 'lottie'}:${parts}`)])
-  await Promise.all([levels, ...Object.entries(BUILDS).map(([name, parts]) => promisify(execFile)(here('../../scripts/build-tiny-wasm.sh'), [resolve(outdir, `${name}.wasm`), ...parts]))])
+  await Promise.all([levels, promisify(execFile)(here('../../scripts/build-rig-wasm.sh'), [resolve(outdir, 'rig.wasm')]), ...Object.entries(BUILDS).map(([name, parts]) => promisify(execFile)(here('../../scripts/build-tiny-wasm.sh'), [resolve(outdir, `${name}.wasm`), ...parts]))])
 }
 
 /** One copy of the page code. Each kind of worker gets its own instance, with its own canvases and queue. */
 const external = ['./svg.js', './interact.js', './sound.js']
 const factory = await build({
-  ...common, write: false, external, define: { ENGINE: 'true', MAIN: 'false' },
+  ...common, write: false, external, define: { ENGINE: 'true', ACTS: 'true', MAIN: 'false' },
   stdin: { contents: "import { configure, stats, Player } from './index.ts'; api = { configure, stats, Player }", resolveDir: player },
   plugins: [replace({ 'download.ts': 'optimized-download.ts' })],
   banner: { js: 'export function create(stream,level){let api;' }, footer: { js: 'return api}' },
@@ -82,24 +99,26 @@ const urls = assets.map(([name, worker, wasm]) =>
   `"${name}":()=>({workerUrl:new URL('./plugins/${worker}', import.meta.url),wasmUrl:new URL('./plugins/${wasm}', import.meta.url)})`)
 const patches = Object.keys(LEVELS).map((name) => `"${name}":()=>new URL('./plugins/levels/${fileOf(name)}', import.meta.url)`)
 const levels = Object.fromEntries([...Object.keys(BUILDS), ...variants].flatMap((build) => (levelOf(build) ? [[build, levelOf(build)]] : [])))
+const machine = `export const machine=sound=>[sound?new URL('./plugins/compiled/raster-acts-sound.js',import.meta.url):new URL('./plugins/compiled/raster-acts.js',import.meta.url),new URL('./plugins/compiled/acts.js',import.meta.url),new URL('./plugins/compiled/rig.wasm',import.meta.url)];`
 await build({
   ...common, outdir: here('../player/dist'), entryPoints: { optimized: 'src/optimized-element.ts' }, external,
-  define: { ENGINE: 'true', MAIN: 'false', 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },
+  define: { ENGINE: 'true', ACTS: 'true', MAIN: 'false', 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },
   plugins: [{
     name: 'players',
     setup({ onLoad, onResolve }) {
       onResolve({ filter: /^players$/ }, () => ({ path: 'players', namespace: 'players' }))
-      onLoad({ filter: /./, namespace: 'players' }, () => ({ contents: factory.outputFiles[0]!.text + 'export const files={' + urls.join() + '};export const patches={' + patches.join() + "};export const patcher=()=>new URL('./plugins/levels/patch.js', import.meta.url);export const levels=" + JSON.stringify(levels), resolveDir: player }))
+      onLoad({ filter: /./, namespace: 'players' }, () => ({ contents: factory.outputFiles[0]!.text + machine + 'export const files={' + urls.join() + '};export const patches={' + patches.join() + "};export const sounding=()=>new URL('./plugins/compiled/raster-images-slots-sound.js', import.meta.url);export const patcher=()=>new URL('./plugins/levels/patch.js', import.meta.url);export const levels=" + JSON.stringify(levels), resolveDir: player }))
       onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: here('src/optimized.ts') }))
     },
   }],
 })
 // The same two as in the player, with the same types.
 writeFileSync(here('../player/dist/optimized.d.ts'), "export { BloddiePlayer } from './element.js'\nexport { configure, Player, stats } from './index.js'\n")
+await shrink(here('../player/dist/optimized.js'))
 const both = readFileSync(here('../player/dist/optimized.js'))
 console.log(`optimized.js       ${both.length} bytes, ${gzipSync(both, { level: 9 }).length} gzip, ${brotliCompressSync(both).length} brotli`)
 
-for (const name of ['page.js', 'films.js', 'css.js', ...WORKERS.map((name) => `${name}.js`), ...Object.keys(BUILDS).map((name) => `${name}.wasm`)]) {
+for (const name of ['page.js', 'films.js', 'page-acts.js', 'acts.js', 'rig.wasm', 'css.js', ...[...WORKERS, ACTS].map((name) => `${name}.js`), ...Object.keys(BUILDS).map((name) => `${name}.wasm`)]) {
   if (!existsSync(resolve(outdir, name))) continue
   const data = readFileSync(resolve(outdir, name))
   console.log(`${name.padEnd(18)} ${data.length} bytes, ${gzipSync(data, { level: 9 }).length} gzip, ${brotliCompressSync(data).length} brotli`)

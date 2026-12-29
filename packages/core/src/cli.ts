@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { gzipSync } from 'node:zlib'
-import { ACTS, type Attributes } from './elements.ts'
+import type { Attributes } from './elements.ts'
 import { isRiv } from './attributes.ts'
 import { node } from './node.ts'
 import { open } from './optimizer.ts'
@@ -21,7 +21,8 @@ const HELP = `Usage: npx bloddie optimize <file, folder or URL> [options]
                         compiled  A small binary file for the Bloddie player (default for .riv)
                         svg       The first frame as an image
   --artboard <name>     Which .riv artboard to play
-  --state-machine <name> Which .riv machine to play, or false for the first animation
+  --state-machine <name> Which .lottie or .riv machine to play, or false for none
+  --sound               Write the compiled soundtrack next to the animation
   -h, --help            Show this help
 
 Examples:
@@ -72,8 +73,8 @@ async function make(source: Buffer, format: Format, load: (path: string) => Prom
   if (format === 'lottie') return { data: await file.lottie(true), extension: file.extension, problem: file.problems.join('; ') }
   if (format === 'compiled') {
     const made = await file.compiled()
-    if (!made.data || made.acts) throw new Error(`not compiled: ${made.data ? ACTS : made.problem}`)
-    return { data: made.data, extension: made.extension, problem: file.problems.join('; ') }
+    if (!made.data) throw new Error(`not compiled: ${made.problem}`)
+    return { data: made.data, extension: made.extension, score: made.score, problem: file.problems.join('; ') }
   }
   const { still, report } = await file.prepare('still', { loop: '' }, { inline: 0, most: Infinity })
   if (!still) throw new Error(/no still: (.*)/.exec(report)?.[1] ?? 'the first frame cannot be drawn')
@@ -87,19 +88,21 @@ async function one({ path, name }: { path: string; name: string }, format: Forma
     before = sizeOf(source)
     const load = (file: string) => read(isUrl(path) ? new URL(file, path).href : join(dirname(path), file))
     format ??= isRiv(source) ? 'compiled' : 'lottie'
-    const { data, extension, problem } = await make(source, format, load, attributes)
+    const { data, extension, problem, score } = await make(source, format, load, attributes)
     const same = Buffer.compare(data, source) === 0
     const bare = (file: string) => file.slice(0, file.length - extname(file).length)
     // A new file next to the old one, unless somebody says where. A folder keeps its structure.
     const next = join(isUrl(path) ? '.' : dirname(path), `${bare(basename(name))}${format === 'lottie' ? '.min' : ''}${extension}`)
     const to = output === undefined ? next : several ? join(output, bare(name) + extension) : output
     // A compiled Lottie file under another name plays too, with a larger player than it needs.
-    if (/^\.(acts|reel)-/.test(extension) && !to.endsWith(extension)) throw new Error(`The player needs a file name ending in ${extension}`)
+    if (/^\.(acts|reel)-|-acts\.bin$/.test(extension) && !to.endsWith(extension)) throw new Error(`The player needs a file name ending in ${extension}`)
     if (resolve(to) === resolve(path)) throw new Error('the result would replace the original. Choose another path with -o')
     if (same && output === undefined) return { name, before, after: before, note: 'no images to make smaller. Try --format compiled' }
     await mkdir(dirname(to), { recursive: true })
     await writeFile(to, data)
-    return { name, before, after: sizeOf(data), note: [relative('.', to), problem].filter(Boolean).join(', but ') }
+    if (score) await writeFile(to + '.score', score)
+    const src = relative('.', to)
+    return { name, before, after: sizeOf(data) + (score ? sizeOf(Buffer.from(score)) : 0), note: [score ? `${src}#sound=${src}.score` : src, problem].filter(Boolean).join(', but ') }
   } catch (error) {
     const { code, message } = error as NodeJS.ErrnoException
     return { name, before, note: code === 'ENOENT' ? 'the file does not exist' : message, failed: true }
@@ -120,11 +123,12 @@ function table(rows: Row[]) {
 async function main() {
   let parsed
   try {
-    parsed = parseArgs({ allowPositionals: true, options: { output: { type: 'string', short: 'o' }, format: { type: 'string' }, artboard: { type: 'string' }, 'state-machine': { type: 'string' }, help: { type: 'boolean', short: 'h' } } })
+    parsed = parseArgs({ allowPositionals: true, options: { output: { type: 'string', short: 'o' }, format: { type: 'string' }, artboard: { type: 'string' }, 'state-machine': { type: 'string' }, sound: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } })
   } catch (error) {
     stop((error as Error).message)
   }
-  const { values: { output, format, help, ...attributes }, positionals: [command, ...paths] } = parsed
+  const { values: { output, format, help, sound, ...attributes }, positionals: [command, ...paths] } = parsed
+  if (sound) Object.assign(attributes, { sound: '' })
   if (help || !command) return void console.log(HELP)
   if (command !== 'optimize') stop(`Unknown command "${command}".`)
   if (!paths.length) stop('Which file should be optimized?')

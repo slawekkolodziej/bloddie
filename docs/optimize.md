@@ -145,6 +145,10 @@ when it comes near the viewport. The animations that already play go on.
 
 ### Save large files
 
+For sound, pass `attributes: { sound: true }` to `optimize()` and add `sound` to the player when you want to hear it.
+With `put`, a compiled animation keeps its sound in a separate `.score` file. Keep the whole `src`, including the `#sound=` fragment.
+The worker loads the file when you enable sound. Without `put`, the picture and sound together must fit the inline limit.
+
 Without `put`, everything goes into the HTML. This works for most animations: half of them have less than 3 KB. An animation with more than 40 KB doesn't go into the page:
 
 - For a Lottie URL, the page loads the original file from there. The host has to allow this with the CORS header `Access-Control-Allow-Origin`.
@@ -203,6 +207,7 @@ In Astro, if such a page also has imported animations, add `<script>import 'blod
 ```sh
 npx bloddie optimize hero.json
 npx bloddie optimize toggle.riv --artboard Controls --state-machine Switch
+npx bloddie optimize red.lottie --format compiled --state-machine red --sound
 npx bloddie optimize animations -o public --format compiled
 ```
 
@@ -222,7 +227,8 @@ You can pass files, folders and URLs.
 | `--format compiled` | The default for `.riv` files. A small binary file for the Bloddie player |
 | `--format svg` | The first frame as an image, for example for emails and link previews |
 | `--artboard` | The name of the artboard in a `.riv` file |
-| `--state-machine` | The name of a `.riv` state machine, or `false` for the first animation |
+| `--state-machine` | The name of a `.lottie` or `.riv` state machine, or `false` to disable it |
+| `--sound` | With `--format compiled`, write a separate `.score` file. Keep the `#sound=` part of the printed URL |
 
 - **The large gain is in `compiled`**, which needs our player. In our test, half of the files got at least 57% smaller than the original after gzip.
 - With `--format lottie`, a file without images stays as it is.

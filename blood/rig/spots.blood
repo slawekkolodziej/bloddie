@@ -1,0 +1,109 @@
+/// Where layers take the pointer, frame by frame, as the build has found it with `eval.Evaluator.spots`.
+namespace rig
+
+/// Boxes that one layer can be in: itself and the compositions around it.
+priv const MOST_BOXES: u32 = 64
+/// The corners are whole numbers of this part of the larger side of the picture.
+pub const STEPS: f32 = 4096.0
+
+pub struct Spots {
+    /// The layers, as names of the plan.
+    priv names: Vec<u32>
+    /// Where the record of each frame starts in `records`. Frames that are alike share one.
+    priv frames: Vec<u32>
+    /// How many layers are on, and for each its place in `names`, how many boxes it has, and four corners of each.
+    priv records: Vec<f32>
+}
+
+pub fn Spots.new() -> Spots { Spots { names: [], frames: [], records: [] } }
+
+@overflow(wrap)
+priv fn signed(x: u32) -> f32 { (if x & 1 != 0 { -((x >> 1).to_i32()) - 1 } else { (x >> 1).to_i32() }).to_f32() }
+
+/// Reads what `precompile` has written after the plan, whose names there are `names` of.
+pub fn Spots.read(mut r: machine.Reader, data: [u8], names: u64) -> Spots {
+    let s = Spots.new()
+    for _ in 0..r.count(data) {
+        let name = r.num(data)
+        if name.to_u64() >= names { r.bad = true }
+        s.names.push(name)
+    }
+    let unit = r.float(data)
+    for _ in 0..r.count(data) {
+        let layers = r.num(data)
+        if layers == 0 {
+            // As the frame before, and the first has none.
+            s.frames.push(if s.frames.len() > 0 { s.frames[s.frames.len() - 1] } else { model.NONE })
+            continue
+        }
+        s.frames.push(s.records.len().to_u32())
+        s.records.push((layers - 1).to_f32())
+        for _ in 1..layers {
+            let (slot, boxes) = (r.num(data), r.num(data))
+            if slot.to_u64() >= s.names.len() || boxes > MOST_BOXES || r.bad { r.bad = true; return s }
+            s.records.push(slot.to_f32())
+            s.records.push(boxes.to_f32())
+            for _ in 0..boxes * 8 { s.records.push(signed(r.num(data)) * unit) }
+        }
+    }
+    s
+}
+
+/// Whether two records have the same layers with as many boxes, so that one can be halfway between them.
+priv fn Spots.alike(s: Spots, a: u64, b: u64) -> bool {
+    if s.records[a] != s.records[b] { return false }
+    let (i, j) = (a + 1, b + 1)
+    for _ in 0..s.records[a].to_u64() {
+        if s.records[i] != s.records[j] || s.records[i + 1] != s.records[j + 1] { return false }
+        let step = 2 + s.records[i + 1].to_u64() * 8
+        i += step
+        j += step
+    }
+    true
+}
+
+/// Whether `p` is in the box with these corners, whichever way round they go.
+priv fn within(q: [f32; 8], x: f32, y: f32) -> bool {
+    let (plus, minus) = (false, false)
+    for i in 0..4u64 {
+        let j = (i + 1) % 4
+        let side = (q[j * 2] - q[i * 2]) * (y - q[i * 2 + 1]) - (q[j * 2 + 1] - q[i * 2 + 1]) * (x - q[i * 2])
+        if side > 0.0 { plus = true }
+        if side < 0.0 { minus = true }
+    }
+    !(plus && minus)
+}
+
+/// Those of `asked` that are under a point of the picture at `frame`, which counts from the first one.
+pub fn Spots.under(s: Spots, frame: f32, asked: Vec<u32>, x: f32, y: f32) -> Vec<u32> {
+    let over: Vec<u32> = []
+    if s.frames.len() == 0 || asked.len() == 0 || !(frame >= 0.0) { return over }
+    let whole = std.num.min(frame.floor().to_u64(), s.frames.len() - 1)
+    let a = s.frames[whole]
+    if a == model.NONE { return over }
+    let b = s.frames[std.num.min(whole + 1, s.frames.len() - 1)]
+    let part = frame - whole.to_f32()
+    let moves = b != a && b != model.NONE && part > 0.0 && s.alike(a.to_u64(), b.to_u64())
+    let (i, j) = (a.to_u64() + 1, b.to_u64() + 1)
+    for _ in 0..s.records[a.to_u64()].to_u64() {
+        let name = s.names[s.records[i].to_u64()]
+        let boxes = s.records[i + 1].to_u64()
+        let on = true
+        for k in 0..boxes {
+            let q = [0.0f32; 8]
+            for c in 0..8u64 {
+                let at = i + 2 + k * 8 + c
+                q[c] = if moves { s.records[at] + (s.records[j + 2 + k * 8 + c] - s.records[at]) * part } else { s.records[at] }
+            }
+            on = on && within(q, x, y)
+        }
+        let known = false
+        for n in over { if n == name { known = true } }
+        let wanted = false
+        for n in asked { if n == name { wanted = true } }
+        if on && wanted && !known { over.push(name) }
+        i += 2 + boxes * 8
+        j += 2 + boxes * 8
+    }
+    over
+}

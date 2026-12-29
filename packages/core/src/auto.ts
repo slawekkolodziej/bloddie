@@ -7,7 +7,7 @@ import { basename, extname } from 'node:path'
 import { appNeeds, cssNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors, Film } from './convert.ts'
 import { SOUND } from './css.ts'
-import { ACTS, type Attributes, type Backend, type Render } from './elements.ts'
+import { wantsSound, type Attributes, type Backend, type Render } from './elements.ts'
 import type { FontUse } from './fonts.ts'
 import type { Prepared } from './prepare.ts'
 import { codeOf, escaped, ownScripts, type Auto, type Said, type Script } from './scripts.ts'
@@ -44,13 +44,14 @@ export function autos({ render, name, get, open, unfit, letter }: Tools) {
   /** Whether any of these tags needs a player at all. */
   let plays = false
   let decided: { /** Only CSS moves them. */ styled?: Styled[]; /** Why not, and whose reason that is. */ noCss?: { why: string; path?: string }; why?: string; /** Whether the app itself says so. */ sure?: boolean; /** Whose reason that is, if it is one of the files. */ who?: string; made: Map<string, Compiled> } | undefined
-  const keyOf = ({ path, colors }: Pick<Auto, 'path' | 'colors'>) => `${path}\n${colors.theme ?? ''}`
+  const keyOf = ({ path, colors }: Pick<Auto, 'path' | 'colors'>) => JSON.stringify([path, colors.theme, colors.machine])
+  // The uncompiled URL of an import depends on its query, even when a script turns sound on later.
+  let originals: Auto[] = []
 
   /** Why the engine has to play a file, by what is in it and what the app does. */
-  async function fileNeeds({ path, colors, attributes }: Auto, { film, problem }: Compiled, said: Said) {
+  function fileNeeds({ colors }: Auto, { film, problem }: Compiled, said: Said) {
     if (!film) return problem
-    if (film.facts.acts) return ACTS
-    if (/\bsound\b/.test(codeOf(said)) && (await get(path, { ...attributes, render: 'engine' })).sounds) return SOUND
+    if (film.unacted) return film.unacted
     return stiffness(film, ownScripts(said).map((it) => ({ ...it, who: it.name })), colors.theme)
   }
 
@@ -62,11 +63,12 @@ export function autos({ render, name, get, open, unfit, letter }: Tools) {
     const some: Styled[] = []
     let used = 0
     for (const { path, colors } of all) {
+      if (typeof colors.machine === 'string') return { path, why: 'a state machine controls it' }
       // One URL stands for one of them.
       if (some.some((it) => it.path === path)) return { path, why: 'it has several themes' }
       const attributes = { autoplay: '', loop: '', ...(colors.theme && { theme: colors.theme }) }
       const it = await get(path, attributes)
-      const why = (it.sounds && scripts.some(({ code }) => /\bsound\b/.test(code)) ? SOUND : unfit(attributes, it, used)) ?? cssNeeds(about, { ...it.elements }, colors.theme)
+      const why = (it.sounds && (colors.sound || scripts.some(({ code }) => /\bsound\b/.test(code))) ? SOUND : unfit(attributes, it, used)) ?? cssNeeds(about, { ...it.elements }, colors.theme)
       if (why) return { path, why }
       used += it.elements!.size
       some.push({ path, colors, it })
@@ -95,7 +97,12 @@ export function autos({ render, name, get, open, unfit, letter }: Tools) {
     async decide(saids: Said[], building = true): Promise<boolean | undefined> {
       const mine = saids.filter(({ auto }) => auto.length)
       if (!mine.length) return void (decided = undefined)
-      const all = [...new Map(mine.flatMap(({ auto }) => auto).map((it) => [keyOf(it), it])).values()]
+      const imports = mine.flatMap(({ auto }) => auto)
+      originals = [...new Map(imports.map((it) => [keyOf(it) + wantsSound(it.attributes), it])).values()]
+      const listen = mine.some((said) => /\bsound\b/.test(codeOf(said)))
+      const requested = new Set(imports.filter(({ colors }) => colors.sound).map(({ path }) => path))
+      for (const it of imports) if (listen || requested.has(it.path)) it.colors.sound = true
+      const all = [...new Map(imports.map((it) => [keyOf(it), it])).values()]
       const made: typeof decided & {} = (decided = { made: new Map() })
       // While somebody works on a site it only matters that all have the same player.
       const need = against ?? mine.map(appNeeds).find(Boolean)
@@ -109,7 +116,7 @@ export function autos({ render, name, get, open, unfit, letter }: Tools) {
       const files = await Promise.all(all.map(({ path, colors }) => open(path, colors)))
       for (const [i, it] of all.entries()) {
         made.made.set(keyOf(it), files[i]!)
-        const why = await fileNeeds(it, files[i]!, both)
+        const why = fileNeeds(it, files[i]!, both)
         if (why && !made.why) Object.assign(made, { why, who: it.path })
       }
       // The engine has none of the fonts that were found.
@@ -154,10 +161,10 @@ export function autos({ render, name, get, open, unfit, letter }: Tools) {
     /** Those of some imports that can be compiled, whatever else is there. */
     async compiled(all: Auto[]) {
       const files = await Promise.all(all.map(async (it) => ({ ...it, film: (await open(it.path, it.colors)).film })))
-      return files.flatMap(({ film, ...it }) => (film ? [{ ...it, film }] : []))
+      return files.flatMap(({ film, ...it }) => (film ? [{ ...it, film, loud: wantsSound(it.attributes) }] : []))
     },
     /** All that are compiled, with the file that each stands for. */
-    films: () => (decided && !decided.why && !decided.styled ? [...decided.made].map(([key, { film }]) => ({ path: key.split('\n')[0]!, film: film as Film })) : []),
+    films: () => (decided && !decided.why && !decided.styled ? originals.map((it) => ({ path: it.path, colors: it.colors, loud: wantsSound(it.attributes), film: decided!.made.get(keyOf(it))!.film! })) : []),
     /** For the report: the compiled file, or why there is none. */
     of(path: string, colors: Colors): { made?: Compiled; note?: string } {
       const { why = LATER, who, made } = decided ?? {}

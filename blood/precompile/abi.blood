@@ -4,6 +4,13 @@ namespace precompile
 @export("bc_open")
 pub fn bc_open(data: [u8]) -> u64 { open(data) }
 
+/// Use exactly the player's note planner and archive selection.
+@export("bc_sound")
+pub fn bc_sound(data: [u8], name: [u8], mut out: [u32]) -> i32 {
+    if parse.is_packed(data) { engine.unpack_file(data, name, mut out) }
+    else { engine.write_score(data, mut out) }
+}
+
 @export("bc_problem")
 pub fn bc_problem(h: u64) -> i32 { problem(h) }
 
@@ -27,6 +34,9 @@ pub fn bc_sheets(h: u64, name: [u8], first: f32, last: f32) -> i32 { sheet(h, na
 
 @export("bc_film")
 pub fn bc_film(h: u64, slots: u32) -> i32 { film(h, slots != 0) }
+
+@export("bc_acts")
+pub fn bc_acts(h: u64, src: [u8], name: [u8]) -> i32 { acts(h, src, name) }
 
 @export("bc_tints")
 pub fn bc_tints(h: u64) -> i32 { tints(h) }

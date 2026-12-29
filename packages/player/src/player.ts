@@ -74,7 +74,7 @@ export class Player {
 
   /** Changes any of the options that can change while playing. */
   set(options: Partial<LiveOptions>) {
-    if (ENGINE) {
+    if (ENGINE || COMPILED_SOUND) {
       const { sound = this.#options.sound, volume = this.#options.volume } = options
       this.#options = { ...this.#options, sound, volume }
       this.#hear()
@@ -108,14 +108,14 @@ export class Player {
 
   /** Sets an input of the state machine, which has to be of the type of `value`. */
   stateMachineSetInput(name: string, value: boolean | number | string) {
-    if (ENGINE) this.#send([Op.Input, this.#id, name, value])
+    if (ACTS) this.#send([Op.Input, this.#id, name, value])
     // Whoever plays compiled files says that it cannot.
     else this.stateMachineStart()
   }
 
   /** Fires an event of the state machine. */
   stateMachineFireEvent(name: string) {
-    if (ENGINE) this.#send([Op.Input, this.#id, name, undefined, performance.timeOrigin + performance.now()])
+    if (ACTS) this.#send([Op.Input, this.#id, name, undefined, performance.timeOrigin + performance.now()])
     else this.stateMachineStart()
   }
 
@@ -135,7 +135,7 @@ export class Player {
     if (this.#destroyed) return
     this.#send([Op.Remove, this.#id])
     this.#destroyed = true
-    if (ENGINE) this.#sound?.close()
+    if (ENGINE || COMPILED_SOUND) this.#sound?.close()
     leave(this.#id, this.canvas)
   }
 
@@ -147,7 +147,7 @@ export class Player {
 
   /** Loads what plays sounds, once the page has said whether it wants any. After that it does not wait, for the sake of clicks. */
   #hear() {
-    if (ENGINE && this.#options.sound !== undefined && !this.#waiting && !this.#destroyed) {
+    if ((ENGINE || COMPILED_SOUND) && this.#options.sound !== undefined && !this.#waiting && !this.#destroyed) {
       if (sounds) (this.#sound ??= new sounds.Sound((port) => this.#send([Op.Sound, this.#id, port], port))).set(this.#options)
       else
         import('./sound.js').then(
@@ -167,7 +167,7 @@ export class Player {
   #listen() {
     let mask = 0
     for (const type in this.#handlers) {
-      if (this.#handlers[type as 'loop']!.size) mask |= { frame: Listen.Frame, loop: Listen.Loop }[type] ?? (ENGINE && type[5] === 'M' ? Listen.Machine : 0)
+      if (this.#handlers[type as 'loop']!.size) mask |= { frame: Listen.Frame, loop: Listen.Loop }[type] ?? (ACTS && type[5] === 'M' ? Listen.Machine : 0)
     }
     this.#send([Op.Listen, this.#id, mask])
   }
@@ -206,7 +206,11 @@ export class Player {
     let source = src as Source
     let url: string | undefined
     if (typeof src === 'string') {
-      if (!/^\s*\{/.test(src)) source = url = new URL(src, document.baseURI).href
+      if (!/^\s*\{/.test(src)) {
+        source = url = new URL(src, document.baseURI).href
+        // A relative score URL belongs to the page, even when the worker lives under assets/.
+        if (!ENGINE && COMPILED_SOUND) source = url = url.replace(/#sound=(.+)/, (_, path) => '#sound=' + new URL(path, document.baseURI).href)
+      }
     } else if (!(src instanceof ArrayBuffer || ArrayBuffer.isView(src))) source = JSON.stringify(src)
 
     this.#waiting = undefined
@@ -220,7 +224,7 @@ export class Player {
   #receive(type: string, detail: any) {
     if (this.#destroyed) return
     if (type === 'ready') this.info = detail
-    if (ENGINE && type === 'warning') this.info!.warnings.push(detail)
+    if (ACTS && type === 'warning') this.info!.warnings.push(detail)
     if (type === 'error') {
       if (!(detail instanceof Error)) detail = new Error(detail)
       if (!this.#handlers.error?.size) console.error('bloddie:', detail)

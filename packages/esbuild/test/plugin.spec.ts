@@ -103,7 +103,8 @@ test.describe('without a browser', () => {
     try {
       expect(wasm(await again())).toEqual(['lines'])
       write('main.js', `${COMPILED}\nimport './door.riv?bloddie'`)
-      expect(wasm(await again()).sort()).toEqual(['acts', 'lines'])
+      // The mixed page gets the base and two patches, plus both full builds as fallbacks.
+      expect(wasm(await again()).sort()).toEqual(['acts', 'acts', 'base', 'lines', 'lines.patch'])
       write('main.js', `${COMPILED}\nimport './blur.json?bloddie&render=raster'`)
       expect(wasm(await again())).toEqual(['all'])
       write('main.js', `${COMPILED}\nimport './blur.json?bloddie&render=engine'`)

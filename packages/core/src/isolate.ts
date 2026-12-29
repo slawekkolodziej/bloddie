@@ -15,6 +15,7 @@ export function isolate(wasm: Record<string, WebAssembly.Module>, load: (name: s
   /** Images are written one after the other, and each time all memory for it is new, since that of a codec never shrinks. */
   let last: Promise<unknown> = Promise.resolve()
   return {
+    compiler: () => load('precompile'),
     async convert(source, options) {
       const how = shared ? { ...options, most: MOST } : options
       try {

@@ -106,7 +106,8 @@ To force what plays an animation, add `render` to the import:
 
 - If you force CSS or a compiled file and that is not possible, the build stops and tells you why.
 - **All imports of an app share one player.** One import with `render=engine`, `import 'bloddie'` or `import 'bloddie/element'` is enough, and all imports use the engine. If another import forces a compiled file, the build stops. CSS works with both.
-- These also need the engine: an import with `&sound`, a [state machine](../player#use-a-state-machine), a script that sets a new `src`, and the URL of a `.json` or `.lottie` file in your code.
+- The engine handles a script that sets a new `src` and the URL of a `.json` or `.lottie` file in your code.
+- To select a [state machine](../player#use-a-state-machine), import `./cell.lottie?bloddie&state-machine=red`. Add `&sound` to include its soundtrack.
 - `hero.src` is the URL of the original file. You can also give it to other players or to `fetch()`.
 - In **server components** of React, `&render=css` needs no JavaScript. Import all others in a file with `'use client'`.
 - With `render=css` and without `autoplay`, an animation shows its first frame and never moves.
@@ -174,8 +175,9 @@ The report of the build gives you the reason. These are the usual ones:
 
 - The file has text in a font that the build doesn't have. [Add the font](#use-your-own-fonts).
 - The file has a rare effect or layer style, or it looks different when compiled.
-- The tag has `sound`, and the file has sounds.
-- A [state machine](../player#use-a-state-machine) plays the file. If you don't need it, add `state-machine="false"`.
+- The build can't read a sound you asked for. Check the path and the file type.
+- A [state machine](../player#use-a-state-machine) blends between states, shows another animation of the file or needs more than solid colors in a theme. The report says which. To play without the machine, add `state-machine="false"`.
+- A script starts a state machine by name at runtime. To compile it, choose the machine on the tag or in the import. Your script can still set inputs and fire events.
 - A script sets a new `src`, reads `info.warnings`, creates a `<bloddie-player>`, or imports `bloddie`.
 - The `src` of a tag is not a file in your project.
 
@@ -235,12 +237,22 @@ Emoji and scripts such as Arabic, Hebrew and Hindi always need the full engine.
 
 ## Sound
 
-Sound needs the full engine. Compiled files and CSS are silent.
+Add `sound` to the tag. The build compiles the picture and keeps the sound in a separate file. CSS plays silently.
 
-- For a tag, add `sound`. The build then uses the full engine.
-- For an import, use `./party.json?bloddie`. If the sounds are files next to the JSON, use `./party.json?bloddie&sound`.
+```js
+import hero from './party.json?bloddie&sound'
+```
 
-The build puts sound files next to the JSON into the animation. For a long sound that means a long wait. Put such a sound into `public/` instead, and use its path from the root of the site in the JSON: `"u": "/sounds/"`. Then the animation starts without waiting for it.
+Use `&sound` to include sounds next to the JSON or to turn sound on later. This also works with `&render=raster` and `&render=canvas`.
+Pass `sound` to the component or call `player.set({ sound: true })`. The picture can start before the sound arrives.
+
+The build compresses ordinary uncompressed WAV and AIFF sounds to FLAC when that saves at least 10%.
+It keeps the timing, sample rate and channels. It uses up to 24 bits per sample, including for 32-bit and floating-point input.
+The build report shows the change, for example `sounds 172.3 KB -> 35.3 KB`.
+To keep your audio bytes unchanged, supply a compressed file such as MP3 or FLAC.
+
+For long sounds, put the files in `public/` and use a path from the root in the JSON: `"u": "/sounds/"`.
+The browser then loads each sound from that URL. This also works when the engine plays the file.
 
 To know whether to show a sound button, check `hero.sound` of an import.
 

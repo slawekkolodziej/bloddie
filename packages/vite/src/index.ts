@@ -11,7 +11,7 @@ import { writtenFor } from '../../core/src/auto.ts'
 import { fill, mark, needsElement, type Page } from '../../core/src/pages.ts'
 import { session } from '../../core/src/ask.ts'
 import { slashes } from '../../core/src/scripts.ts'
-import { APP, appIn, AUTO, ELEMENT, imports, isOurs, OWN_ENGINE, playerFolder, RIV_APP, served } from '../../core/src/vite.ts'
+import { APP, appIn, AUTO, ELEMENT, imports, isOurs, OWN_ENGINE, playerFolder, RIV_APP, served, serveScore } from '../../core/src/vite.ts'
 import { building, loose, saidBy, serving } from './scripts.ts'
 
 export type { BloddieOptions, CssLimits } from '../../core/src/choice.ts'
@@ -67,7 +67,7 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
         const said = await saidBy(html, filename, config, server ? serving(server, filename) : building(emit, filename), (id) => isOurs(id, [own, player]), all.auto.free)
         return server ? all.auto.settledHere(said) : said
       },
-      ...(server ? { at: (path) => config.base + served(path) } : { put: (name, source) => url(emit.getFileName(emit.emitFile({ type: 'asset', name, source }))) }),
+      ...(server ? { at: (path) => config.base + served(path), score: (data) => serveScore(config, data) } : { put: (name, source) => url(emit.getFileName(emit.emitFile({ type: 'asset', name, source }))) }),
       ...(app && { app: url(app) }),
       ...(rivApp && { rivApp: url(rivApp) }),
       ...(bundle && {
@@ -117,7 +117,8 @@ export default function bloddie(options: BloddieOptions = {}): Plugin[] {
           if (marked!.includes('data-compiled="app/')) emit.emitFile({ type: 'chunk', id: APP, name: 'bloddie' })
           if (marked!.includes('data-riv="app"')) emit.emitFile({ type: 'chunk', id: RIV_APP, name: 'bloddie-riv' })
           const said = await page.said()
-          const src = needsElement(marked!, writtenFor(said, !server)) ? ELEMENT : marked!.includes('data-compiled="auto/') ? AUTO : undefined
+          // A local tag can point at the very file a script imports. Only a hashed URL identifies a server-built import.
+          const src = needsElement(marked!, writtenFor(said)) ? ELEMENT : marked!.includes('data-compiled="auto/') ? AUTO : undefined
           const own = server && said.settled?.length && (said.element || src === ELEMENT)
           return { html: marked!, tags: [...(src ? [{ tag: 'script', attrs: { type: 'module', src }, injectTo: 'head' as const }] : []), ...(own ? [OWN_ENGINE] : [])] }
         },

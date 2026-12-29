@@ -229,6 +229,11 @@ test "orders for the player and messages for the page come in the order of the a
     assert s.said() == ",[0],[3,\"a\"],[5,\"$$t\"],[11,\"dark\",\"_blank\"]"
 }
 
+test "SetTheme also accepts a themeId" {
+    let s = begun_with(doing("a", "{\"type\":\"SetTheme\",\"themeId\":\"night\"}", "", ""), "", "")?
+    assert s.runner.words.is(0, "night")
+}
+
 test "a state says how to play its animation" {
     let s = begun("{\"initial\":\"a\",\"states\":[{\"type\":\"PlaybackState\",\"name\":\"a\",\"animation\":\"x\",\"loop\":true,\"loopCount\":3,\"autoplay\":true,\"mode\":\"ReverseBounce\",\"speed\":2,\"segment\":\"intro\",\"backgroundColor\":4278190335},{\"type\":\"PlaybackState\",\"name\":\"b\",\"animation\":\"\",\"loopCount\":3,\"speed\":-1}]}")?
     let a = s.plan.states[0]

@@ -1,0 +1,8 @@
+/// The state machine of a compiled file at work: `blood/machine` decides, and this moves the clock that the picture follows. A wasm file of
+/// its own with exports named `rg_*`, which a page loads when such a file comes near. See docs/decisions/0013-compiled-state-machines.md.
+Package {
+    name: "rig"
+    caps: []
+    deps: [Dep { name: "model", caps: [] }, Dep { name: "machine", caps: [] }, Dep { name: "playback", caps: [] }]
+    ffi: Ffi { symbols: ["rg_*"] }
+}

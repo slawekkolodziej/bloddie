@@ -31,7 +31,8 @@ test "stretched and reversed layers play slower and backwards" {
     std.test.assert_eq_str("notes", played("{\"ty\":6,\"refId\":\"a\",\"ip\":0,\"op\":60,\"st\":60,\"sr\":-1}", "")?, "0: 0.0..60.0 at 2.0 x-1.0 vol 1.0..1.0")
 }
 
-test "a level is in percent, or in decibels if it is ever below zero" {
+test "a level is in percent, or in decibels if it is ever below zero or always zero" {
+    std.test.assert_eq_str("notes", played(audio(",\"au\":{\"lv\":{\"a\":0,\"k\":[0,0]}}"), "")?, "0: 0.0..60.0 at 0.0 x1.0 vol 1.0..1.0")
     std.test.assert_eq_str("notes", played(audio(",\"au\":{\"lv\":{\"k\":[50,20]}}"), "")?, "0: 0.0..60.0 at 0.0 x1.0 vol 0.5..0.5")
     std.test.assert_eq_str("notes", played(audio(",\"au\":{\"lv\":{\"k\":[500,500]}}"), "")?, "0: 0.0..60.0 at 0.0 x1.0 vol 1.0..1.0")
     std.test.assert_eq_str("notes", played(audio(",\"au\":{\"lv\":{\"k\":[-6.02,-6.02]}}"), "")?, "0: 0.0..60.0 at 0.0 x1.0 vol 0.5..0.5")
@@ -46,6 +47,12 @@ test "a precomp hands its times on, each time it is used" {
     std.test.assert_eq_str("notes", played(layers.replace("0.5", "2"), inner)?, "0: 10.0..20.0 at 0.0 x1.0 vol 1.0..1.0 | 0: 30.0..60.0 at 0.5 x0.5 vol 1.0..1.0")
     let hidden = layers.replace("\"st\":10", "\"hd\":true,\"st\":10")
     assert played(hidden, inner)?.is_empty()
+}
+
+test "a precomp is heard next to a sound that is not in it, however deep" {
+    let comps = "{\"id\":\"c\",\"layers\":[${audio("")},{\"ty\":0,\"refId\":\"d\",\"ip\":0,\"op\":60,\"st\":5}]},{\"id\":\"d\",\"layers\":[${audio("")}]}"
+    let both = "${audio("")},{\"ty\":0,\"refId\":\"c\",\"ip\":0,\"op\":60,\"st\":10}"
+    std.test.assert_eq_str("notes", played(both, comps)?, "0: 0.0..60.0 at 0.0 x1.0 vol 1.0..1.0 | 0: 10.0..60.0 at 0.0 x1.0 vol 1.0..1.0 | 0: 15.0..60.0 at 0.0 x1.0 vol 1.0..1.0")
 }
 
 test "remapped time changes the speed, and holds and jumps in it are silence and new starts" {
