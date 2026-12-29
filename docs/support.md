@@ -193,8 +193,7 @@ The build chooses between CSS, a compiled file and the full engine. [What these 
 | Text in a font that the build doesn't have | The engine |
 | Arabic, Hebrew, Hindi or emoji | The engine |
 | Sound that you turn on | Compiled files and the engine |
-| A state machine that plays, on a tag in HTML | A compiled file. The engine if it blends, shows another animation of the file or changes the theme |
-| A state machine that plays, in a file that a script imports | The engine |
+| A state machine on an HTML tag or in a script import | A compiled file. Blends, switches to another animation and themes beyond solid colors need the engine. |
 | Slots for solid colors that a script changes | CSS or a compiled file |
 | Other slots that a script changes | The engine |
 

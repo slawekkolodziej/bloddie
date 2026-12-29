@@ -176,7 +176,7 @@ The report of the build gives you the reason. These are the usual ones:
 - The file has text in a font that the build doesn't have. [Add the font](#use-your-own-fonts).
 - The file has a rare effect or layer style, or it looks different when compiled.
 - The build can't read a sound you asked for. Check the path and the file type.
-- A [state machine](../player#use-a-state-machine) plays the file, and it blends between states, shows another animation of the file, or changes the theme. The report says which. If you don't need the state machine, add `state-machine="false"`.
+- A [state machine](../player#use-a-state-machine) blends between states, shows another animation of the file or needs more than solid colors in a theme. The report says which. To play without the machine, add `state-machine="false"`.
 - A script starts a state machine by name at runtime. To compile it, choose the machine on the tag or in the import. Your script can still set inputs and fire events.
 - A script sets a new `src`, reads `info.warnings`, creates a `<bloddie-player>`, or imports `bloddie`.
 - The `src` of a tag is not a file in your project.

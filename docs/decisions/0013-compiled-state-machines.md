@@ -1,6 +1,6 @@
 # 0013: State machines in compiled files
 
-Decided 2026-12-29. The plugins use it for tags in HTML. Not yet: imports in scripts, `optimize()` and `bloddie/optimized`.
+Decided 2026-12-29. This covers tags in HTML, imports in scripts, `optimize()` and `bloddie/optimized`.
 
 Before, a `.lottie` file with a state machine needed the engine, and so did every other animation on its page. Now the build compiles it
 like any other file, and puts the state machine into it.
@@ -29,18 +29,24 @@ For the singing cell of the site (23,722 frames) this part is 53 KB, and 3.6 KB 
 
 ## What stays with the engine
 
-The build report says why. Of 45 open corpus files and site files with a state machine, 28 compile.
+The build report says why. Of 45 open corpus files and site files with a state machine, 29 compile.
 
 | Reason in the report | Files |
 |---|---|
 | its state machine blends from one state into the next | 9 |
 | a state of its state machine shows another animation of the file | 3 |
-| its state machine changes the theme | 1 |
 | text in a font that the test did not have. With the font they may compile | 4 |
 
-Also with the engine: a tag with `sound` whose file has sounds, a script that sets `stateMachine` or calls `stateMachineStart()` itself, a script that calls `stateMachineSetInput()` or
-`stateMachineFireEvent()` for a tag without `state-machine`, and a tag
-on a page whose scripts import animations. The player of those imports is chosen before the build sees the tag.
+`inside.lottie` blends into `leave` for 150 ms. The engine interpolates properties before it draws.
+It can keep layers from the first state and match paths with different numbers of points.
+Compiled frames contain the resulting drawing commands. Interpolating their numbers cannot reproduce those steps.
+
+An animation switch needs another compiled timeline, markers, hit boxes and score. The engine transfers the machine to that animation.
+The compiled player has one timeline per file. The three switches are `mascot`, `toggle` and `heading`.
+`heading` also uses blends.
+
+`motionary-states` changes the solid color `accent`. The compiler checks that every theme fits the color slots,
+since the name can come from an input. The worker applies the last theme of a step before drawing.
 
 A compiled file has one state machine: the one that the tag names, or the one that the file starts with. `stateMachineStart()` with
 another name reports that there is none.
@@ -49,35 +55,33 @@ another name reports that there is none.
 
 `blood/precompile/acts_tests.blood` gives the engine and `blood/rig` the same things to do, 250 steps with three seeds per file:
 time that passes, inputs, events, the pointer at random points, stop and start, with and without less motion, and commands of the page.
-After each step both must say the same and be on the same frame. All 28 files pass.
+After each step both must say the same and be on the same frame. All 29 files pass.
 
 `packages/core/test/acts.spec.ts` builds a page with Vite and uses it in Chromium, Firefox and WebKit: clicks on and next to a layer,
 `stateMachineSetInput()`, `stateMachineFireEvent()`, `stateMachineStop()`, the events, and what is fetched when.
 
+The browser tests also compare ten seeded hits on `red.lottie` and check that a hold silences a playing segment.
+The score test compares the engine's note data with the compiled score, including offsets, rates and gains.
+
 ## What it costs
 
-The singing cell without sound, alone on a page, gzip, measured in Chromium on a local server:
+`red.lottie` with sound, alone on a page, measured in Chromium on a local server.
+The test counts each asset once, using the smaller of gzip and the original size. It excludes HTML.
 
 | | Requests | KB | 
 |---|---|---|
-| Engine | 9 | 135.8 |
-| Compiled | 7 | 72.7 |
+| Engine | 13 | 141.0 |
+| Compiled | 9 | 81.9 |
 
-Of the 72.7 KB: the player `lines.wasm` 31.4, `rig.wasm` 14.6, the worker 10.6, the file 7.0 (3.2 without its state machine),
-`page-acts.js` 5.7, `acts.js` 3.0. Locally the state machine started after 37 ms in both. We did not measure a slow network.
+The picture and machine take 7,478 bytes together. The score takes 5,844 bytes.
 
-Pages without a state machine: all wasm files are byte for byte the same as before. The scripts have the same number of bytes, and
-differ by up to 2 bytes packed, because the minifier names variables differently. `machine.js` of the engine grew from 2.58 to
-2.65 KB.
+The npm package keeps the build-only `-core.wasm` variants for Rive together in one Brotli stream.
+The plugins extract the original bytes at build time. The package limit is 5.1 MB and `machine.js` has a 2.55 KB gzip limit.
 
-The package is 5.11 MB packed now, with four more files for pages with such a file, and a larger compiler. Its limit was 5.1 MB and
-is 5.15 MB now.
+## Choose a machine
 
-## What we did not do
-
-- **Imports in scripts** (`import cell from './cell.lottie?bloddie'`). A forced compiled import plays without its state machine,
-  with a warning, as before. Others get the engine.
-- **`optimize()`, `bloddie/optimized` and the CLI** leave such files to the engine, as before.
-- **A page with such a file and a `.riv` program** gets two finished builds, not the base and patches of [0012](0012-patches.md).
-- **`canvas`:** a page with such a file uses `raster`.
-- **Sound.** A part for sound can ask the player where the picture is: `Engine.frame` is set in the same place for both clocks.
+The compiler follows the manifest. To choose another machine, use `state-machine="red"` or
+`import cell from './red.lottie?bloddie&state-machine=red&sound'`. Use `false` to disable it.
+`optimize()` and the CLI mark these files with `-acts.bin`. `bloddie/optimized` reads this suffix to choose the worker.
+The player uses `raster`. With a `.riv` program it can share the [base and patches](0012-patches.md).
+The [score](0014-compiled-sound.md) follows the machine clock.
