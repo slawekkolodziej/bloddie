@@ -51,9 +51,13 @@ addEventListener('dragleave', (event) => { if (!event.relatedTarget) over(false)
 addEventListener('drop', (event) => { if (files(event)) { event.preventDefault(); over(false); void bring(event.dataTransfer!.files[0]) } })
 
 // On a phone there is one tube at a time.
-const tubes = by('tubes'), flips = [...by('flip').children] as HTMLElement[]
-flips.forEach((flip, i) => { flip.onclick = () => tubes.scrollTo({ left: i * tubes.clientWidth }) })
-tubes.addEventListener('scroll', () => flips.forEach((flip, i) => { flip.ariaPressed = `${i === Math.round(tubes.scrollLeft / tubes.clientWidth)}` }), { passive: true })
+const tubes = by('tubes'), [flips, beads] = ['flip', 'beads'].map((id) => [...by(id).children] as HTMLElement[]) as [HTMLElement[], HTMLElement[]]
+for (const all of [flips, beads]) all.forEach((it, i) => { it.onclick = () => tubes.scrollTo({ left: i * tubes.clientWidth }) })
+tubes.addEventListener('scroll', () => {
+  const at = Math.round(tubes.scrollLeft / tubes.clientWidth)
+  flips.forEach((flip, i) => { flip.ariaPressed = `${i === at}` })
+  beads.forEach((bead, i) => bead.classList.toggle('on', i === at))
+}, { passive: true })
 
 // The one that needs the full engine has a page of its own.
 by('sing').onclick = () => {

@@ -106,11 +106,12 @@ section { max-width: 1360px; margin: 150px auto 0; padding: 0 48px; display: gri
 .lying { grid-template-columns: minmax(0, 1fr); gap: 34px }
 .lying .about { display: grid; grid-template-columns: 270px repeat(2, minmax(0, 1fr)); gap: 0 56px }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px }
-.pair article { display: grid; grid-template-rows: auto 1fr; justify-items: start; min-width: 0 }
-.pair h3, .flip button { font-size: 19px; line-height: 26px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; padding: 10px 26px 9px; background: var(--box); border-top: 3px solid var(--red) }
-.flip { display: none }
+.pair article { display: grid; min-width: 0 }
+.pair h3 { grid-column: 1 / -1; margin-bottom: 16px }
+.pair h3 em { font-size: 17px; padding: 4px 12px }
+.flip, .beads { display: none }
 /* A tube is 240 by 620, and its liquid is from 100 to 580 of that: animations/count.ts. All of it is `--k` times that size here. */
-.count { --k: clamp(.5333px, .0667vw, .9px); --high: calc(480 * var(--k)); --row: 68px; width: 100%; display: grid; grid-template: auto 1fr / calc(222 * var(--k)) minmax(0, 1fr); background: var(--box); padding: 26px 28px 30px }
+.count { --k: clamp(.5333px, .0667vw, .9px); --high: calc(480 * var(--k)); --row: 68px; width: 100%; display: grid; grid-template: auto auto 1fr / calc(222 * var(--k)) minmax(0, 1fr); background: var(--box); padding: 26px 28px 30px }
 .count .big { grid-column: 1 / -1; margin-bottom: 22px }
 .count bloddie-player { width: calc(240 * var(--k)); height: calc(620 * var(--k)); margin-left: calc(-18 * var(--k)) }
 /* A label is where its layer begins, but never on the one before. */
@@ -357,12 +358,18 @@ footer a { cursor: pointer }
 @media (max-width: 700px) {
   .lying .about { display: block }
   .js .flip { display: grid; grid-template-columns: 1fr 1fr }
-  .js .flip button { text-align: center }
+  .js .flip button { font-size: 19px; line-height: 26px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; text-align: center; padding: 10px 0 9px; background: var(--box); border-top: 3px solid var(--red) }
   .js .flip [aria-pressed=false] { background: none; color: var(--grey); border-color: var(--line); font-weight: 400 }
   .js .pair { grid-template-columns: 100% 100%; gap: 0; background: var(--box); overflow: auto hidden; scroll-snap-type: x mandatory; scroll-behavior: smooth; scrollbar-width: none; overscroll-behavior-x: contain }
   .js .pair::-webkit-scrollbar { display: none }
-  .js .pair article { scroll-snap-align: start; scroll-snap-stop: always; grid-template-rows: 1fr }
+  .js .pair article { scroll-snap-align: start; scroll-snap-stop: always }
   .js .pair h3 { display: none }
+  .js .count { grid-template-rows: auto 1fr; padding-bottom: 0 }
+  .js .beads { display: flex; justify-content: center; background: var(--box); padding: 4px 0 14px }
+  .beads i { padding: 8px; cursor: pointer }
+  /* Two drops: the one of the card that is there is full. */
+  .beads i::before { content: ""; display: block; width: 13px; height: 13px; border: 2px solid var(--grey); border-radius: 0 50% 50%; rotate: 45deg; transition: background .2s, border-color .2s }
+  .beads .on::before { background: var(--red); border-color: var(--red) }
   html:not(.js) .pair { grid-template-columns: minmax(0, 1fr); gap: 28px }
   .count { --row: 60px }
   .count li { padding-top: 4px }

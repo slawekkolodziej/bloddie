@@ -106,8 +106,8 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         <div class="flip" id="flip"><button type="button" aria-pressed="true">lottie</button><button type="button" aria-pressed="false">rive</button></div>
         <div class="pair" id="tubes">
           <article aria-label="Lottie">
-            <h3>lottie</h3>
             <div class="count" style={heights(tubes.lottie)}>
+              <h3><em>lottie</em></h3>
               <p class="big"><b>{collected.lottie.light}%</b> don't need the full engine.</p>
               <Bloddie src={count} data-name="count" autoplay loop role="img" aria-label="A test tube for Lottie. CSS floats on top, compiled files fill most of it, and the full engine is a little sediment at the bottom. Somebody shakes it, and it settles again." width={240} height={620} />
               <ul>
@@ -118,8 +118,8 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             </div>
           </article>
           <article aria-label="Rive">
-            <h3>rive</h3>
             <div class="count" style={heights(tubes.rive)}>
+              <h3><em>rive</em></h3>
               <p class="big"><b>{collected.rive.light}%</b> don't need Rive's own player.</p>
               <Bloddie src={countRive} render="raster" data-name="count-rive" autoplay loop role="img" aria-label="A test tube for Rive. A thin layer of CSS floats on top, and compiled files fill most of it. Below them, the files that don't work yet are asleep. Somebody shakes it, and it settles again." width={240} height={620} />
               <ul>
@@ -130,6 +130,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             </div>
           </article>
         </div>
+        <p class="beads" id="beads" aria-hidden="true"><i class="on"></i><i></i></p>
       </div>
     </section>
 
