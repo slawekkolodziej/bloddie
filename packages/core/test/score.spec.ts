@@ -51,6 +51,7 @@ test('a repeated sound is kept once and an unrelated file never goes into the sc
   expect(score.readUInt32LE()).toBe(2)
   const at = score.readUInt32LE(12)
   expect(score.readUInt32LE(28)).toBe(at)
-  expect(score.subarray(at).equals(clip)).toBe(true)
+  expect(score.toString('ascii', at, at + 4)).toBe('fLaC')
+  expect(score.length).toBe(at + score.readUInt32LE(16))
   await expect(scoreOf(data, () => Buffer.from('not an audio file'))).rejects.toThrow('cannot read')
 })

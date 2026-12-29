@@ -75,7 +75,8 @@ function unpacked(result: Awaited<ReturnType<typeof optimize>>, saved: Record<st
   const animation = inflateRawSync(Buffer.from(encoded, 'base64'))
   const src = marker ?? (inline ? url.split(',')[0] : url.slice(url.indexOf('.')))
   delete saved[url]
-  const score = sound && gunzipSync(Buffer.from(saved[sound]!, 'base64'))
+  const raw = sound && Buffer.from(saved[sound]!, 'base64')
+  const score = raw && raw[0] === 31 && raw[1] === 139 ? gunzipSync(raw) : raw
   if (sound) delete saved[sound]
   return { result: { ...result, src }, animation, score, saved }
 }
@@ -83,9 +84,11 @@ function unpacked(result: Awaited<ReturnType<typeof optimize>>, saved: Record<st
 test('browser and Node emit identical animations after unpacking', async ({ page }) => {
   await page.goto(base)
   files['photo.json'] = file([0, 0, 1], [...lacking[0]], [{ ...lacking[1][0], e: 1, p: `data:image/png;base64,${photo.toString('base64')}` }])
-  for (const name of ['hop.json', 'logo.json', 'drop.lottie', 'sea.riv', 'door.riv', 'slide.riv', 'blue.json', 'photo.json', 'linked.json']) {
+  const song = sounding()
+  files['pcm.json'] = Buffer.from(JSON.stringify({ ...song, layers: [...song.layers, rect([1, 0, 0])] }))
+  for (const name of ['hop.json', 'logo.json', 'drop.lottie', 'pcm.json', 'sea.riv', 'door.riv', 'slide.riv', 'blue.json', 'photo.json', 'linked.json']) {
     const linked = name === 'linked.json'
-    const attributes = name === 'drop.lottie' ? { ...how, render: 'compiled', sound: true } : how
+    const attributes = name === 'drop.lottie' || name === 'pcm.json' ? { ...how, render: 'compiled', sound: true } : how
     const data = Buffer.from(files[linked ? 'blue.json' : name] ?? readFileSync(new URL(`../../site/src/anim/${name}`, import.meta.url)))
     const saved: Record<string, string> = {}
     const expected = await optimize(data, { attributes, load: linked ? () => photo : undefined, put(name, data) {

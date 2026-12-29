@@ -102,6 +102,10 @@ The names of all effects that Bloddie knows are at the top of [`effects.blood`](
 | SVG images | yes | yes | no |
 | Sound | yes, [if you turn it on](../packages/player/README.md#play-sound) | partly: you have to add Howler.js or your own audio code | yes |
 
+The build and `optimize()` can shorten the download for both compiled files and the engine.
+They [compress PCM to FLAC](decisions/0014-compiled-sound.md#compress-pcm-at-build-time) for ordinary mono and stereo WAV or AIFF files.
+They keep compressed clips and external URLs as supplied. The browser has to support the resulting audio format.
+
 ### Files, themes and scripts
 
 | Feature | Bloddie | lottie-web | dotlottie-web |

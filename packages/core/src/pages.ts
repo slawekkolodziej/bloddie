@@ -6,7 +6,7 @@ import type { Colors, Riv } from './convert.ts'
 import { ACTS, asksToCompile, ends, isActed, wantsSound, write, type Attributes, type Backend } from './elements.ts'
 import { picture, type BuiltAnimation } from './markup.ts'
 import { base, css } from './styles.ts'
-import { dataUri, kb, type Prepared } from './prepare.ts'
+import { dataUri, kb, soundSavings, type Prepared } from './prepare.ts'
 import { autoImport, compiledImport, conflict, machineOf, mention, placeOf, rivImport, type Auto, type Said } from './scripts.ts'
 import type { Whole } from './beside.ts'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
@@ -86,7 +86,7 @@ const live = ({ still, fonts }: Prepared) => (fonts.length ? undefined : still)
 const SMALLER = 9_000
 const programFor = (it: Prepared, { program, acts }: Riv) => `compiled for the .riv player${acts ? ' with its state machine' : ''}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(program!.data.length)}`)}`
 
-const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled, open = !!film!.facts.slots) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(film!.data.length)}`)}${textIn(fonts)}${open ? ', colors in slots can change' : it.slots ? FIXED : ''}${film?.score ? `, sound ${kb(film.score.length)} separately` : it.sounds ? SILENT : ''}`
+const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled, open = !!film!.facts.slots) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(film!.data.length)}`)}${textIn(fonts)}${open ? ', colors in slots can change' : it.slots ? FIXED : ''}${film?.score ? `${soundSavings(film.audio)}, sound ${kb(film.score.length)} separately` : it.sounds ? SILENT : ''}`
 
 /** A fragment stays out of the picture request. Only the worker that plays sound asks for this file. */
 export function filmUrl(name: string, { data, score }: NonNullable<Compiled['film']>, put?: Put, serve?: Page['score']) {

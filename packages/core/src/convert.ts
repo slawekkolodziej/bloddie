@@ -12,6 +12,7 @@ export interface Exports {
   blood_alloc(len: number, align: number): number
   bc_open(ptr: number, len: number): bigint
   bc_sound(ptr: number, len: number, name: number, size: number, out: number, words: number): number
+  bc_flac(ptr: number, len: number, out: number, size: number): number
   bc_problem(h: bigint): number
   bc_info(h: bigint, out: number, n: number): number
   bc_sources(h: bigint): number
@@ -114,6 +115,7 @@ export interface Sheets extends Elements {
 /** A file for packages/tiny. */
 export interface Film {
   score?: Uint8Array
+  audio?: { before: number; after: number }
   /** To be packed with raw deflate. */
   data: Uint8Array
   /** How often it has what, and how far off it is at worst, where 1 is the most that is allowed. */
@@ -314,7 +316,11 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, read
     if (typeof data === 'string') filmProblem = data
     else film = { ...(stiff && { stiff }), data, facts: Object.fromEntries([...(named ? [['slots', 1]] : []), ...(acts ? [['acts', 1]] : []), ...facts.filter(([name]) => name[0] !== '@')]) }
   }
-  if (film && sounds && sound) film.score = await soundtrack(own, source, load)
+  if (film && sounds && sound) {
+    const audio = { before: 0, after: 0 }
+    film.score = await soundtrack(own, source, load, audio)
+    if (audio.after < audio.before) film.audio = audio
+  }
   const inside = letters ? (film ? await lettered(own, h, source, (data) => convertHere(data, { film: true, ...(load && { load }), ...(paint && { paint }) }, precompile)) : { problem: filmProblem!, terms: [] }) : undefined
   let still: Still | undefined
   let stillProblem: string | undefined

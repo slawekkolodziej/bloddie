@@ -226,7 +226,7 @@ export const free: Record<string, { app: Case; becomes: 'css' | 'compiled' | 'en
     app: { items: [], script: `${shows('orbit', 'beside', '&sound')}
 div.title = orbit.sound
 div.onclick = () => div.firstChild.player.set({ sound: true })` },
-    becomes: 'compiled', ids: ['orbit'], says: [/beside\.json: compiled for raster, .*sound .* separately/],
+    becomes: 'compiled', ids: ['orbit'], says: [/beside\.json: compiled for raster, .*sounds 31\.3 KB -> \d+\.\d KB, sound .* separately/],
   },
   nothing: {
     app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: shows('orbit') }, items: beside }, becomes: 'compiled', ids: ['tag', 'line', 'orbit'],

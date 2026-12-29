@@ -130,6 +130,8 @@ returns `-5`. `bl_needs` never asks for `sound`.
 
 The build calls `bc_sound(data: [u8], name: [u8], mut out: [u32]) -> i32` in `precompile.wasm`.
 It uses the same functions and output as `bl_sound`, without a player handle or module downloads.
+Only the compiler exports `bc_flac(data: [u8], mut out: [u8]) -> u32`. It returns the number of FLAC bytes written.
+Zero means keep the input. Pass an output buffer as large as the input, up to 16 MB.
 
 - **JSON** gives a score:
   - the number of files, the number of notes, and the frame rate,

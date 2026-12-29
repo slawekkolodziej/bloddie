@@ -48,6 +48,7 @@ export type Optimize = (source: string | URL | Bytes, options?: OptimizeOptions)
 
 /** What is not the same everywhere. */
 export interface Host {
+  compiler(): WebAssembly.Module | Promise<WebAssembly.Module>
   /** The browser can explain the choice without changing the saved animation. */
   explain?(before: number, reason: string | undefined, modules: number): void
   film?(facts: NonNullable<Converted['film']>['facts']): void
@@ -75,7 +76,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 const bufferOf = (data: Bytes) => (ArrayBuffer.isView(data) ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : Buffer.from(data))
 
 /** A file, and what can be made of it until `end`. Fails if it is no animation. */
-export async function open({ convert: run, encode, film: describe }: Host, source: Buffer, end: number, load: OptimizeOptions['load'], attributes: Attributes = {}) {
+export async function open({ convert: run, encode, compiler, film: describe }: Host, source: Buffer, end: number, load: OptimizeOptions['load'], attributes: Attributes = {}) {
   const riv = isRiv(source)
   if (riv) new Budget(MOST).take(source.length)
   const selection = riv ? { ...machineOf(attributes), artboard: attributes.artboard } : {}
@@ -133,8 +134,8 @@ export async function open({ convert: run, encode, film: describe }: Host, sourc
     },
     /** For every player, with the files next to it. */
     async lottie(sounds: boolean): Promise<Buffer> {
-      if (archive || !load) return small
-      const it = await inTime(whole(small, find, sounds)).catch((error) => (problems.push(`files next to it not included: ${why(error)}`), { data: small, problems: [] }))
+      if (!sounds && (archive || !load)) return small
+      const it = await inTime(whole(small, load ? find : undefined, sounds, sounds ? await compiler() : undefined)).catch((error) => (problems.push(`files next to it not included: ${why(error)}`), { data: small, problems: [] }))
       problems.push(...it.problems.map((problem) => `it ${problem}`))
       return it.data
     },

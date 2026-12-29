@@ -3,11 +3,13 @@ import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { audio, isBeside } from './beside.ts'
 import type { ConvertOptions, start } from './convert.ts'
+import { compress } from './pcm.ts'
 
 const LIMIT = 16_000_000
 const MAX_SCORE = 4 * (3 + 64 * 4 + 4096 * 8)
 
-export async function soundtrack({ x, put }: ReturnType<typeof start>, source: Uint8Array, load: ConvertOptions['load']) {
+export async function soundtrack(own: ReturnType<typeof start>, source: Uint8Array, load: ConvertOptions['load'], sizes = { before: 0, after: 0 }) {
+  const { x, put } = own
   const original = put(source)
   const ask = (data: Uint8Array, name = '', room = MAX_SCORE) => {
     const input = data === source ? original : put(data)
@@ -62,6 +64,7 @@ export async function soundtrack({ x, put }: ReturnType<typeof start>, source: U
     }
     total += data.length
     if (total > LIMIT) throw new Error('the sound files together exceed 16 MB')
+    if (!words[i + 2]) data = compress(data, () => own, sizes)
     const key = createHash('sha256').update(data).digest('hex')
     if (!known.has(key)) {
       known.set(key, length)

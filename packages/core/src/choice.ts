@@ -9,6 +9,7 @@ import { hasSlots } from '../../tiny/parts.ts'
 import type { Colors, Moment } from './convert.ts'
 import { fontFiles, missingFonts, systemFonts, textIn, type FontFile, type Fonts, type FontUse, type Letters, type Saving } from './fonts.ts'
 import { whole } from './beside.ts'
+import { compiler } from './compiler.ts'
 import { convert, loader, shrinker } from './disk.ts'
 import { segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
@@ -113,7 +114,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   const joined = kept(async (file, _, sounds: boolean) => {
     const { source } = await slimmed(file)
-    return file.endsWith('.json') ? whole(source, load(file), sounds) : { data: source, note: '', silent: false, problems: [] }
+    return file.endsWith('.json') || (sounds && source[0] === 80) ? whole(source, load(file), sounds, sounds ? compiler() : undefined) : { data: source, note: '', silent: false, problems: [] }
   })
   /** What the engine gets: the file with those next to it, and their sounds if somebody wants to hear them. */
   async function live(file: string, sounds: boolean) {

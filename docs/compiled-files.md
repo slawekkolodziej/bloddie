@@ -14,7 +14,8 @@ Add `sound` to the tag or `&sound` to the import. The picture stays the same. Th
 The browser leaves the fragment out of the picture request. The worker asks for the `.score` file when you turn sound on.
 
 The file starts with the [engine score](abi.md#sounds). Each four-word file entry holds a byte offset from the start of the uncompressed file,
-a byte count, a flag and a reserved zero. The bytes after the notes are the original audio (flag 0) or a UTF-8 web URL (flag 1).
+a byte count, a flag and a reserved zero. The bytes after the notes are audio (flag 0) or a UTF-8 web URL (flag 1).
+The build can [compress PCM to FLAC](decisions/0014-compiled-sound.md#compress-pcm-at-build-time). It leaves compressed audio alone.
 Unused entries are zero. Identical files share bytes. The build uses gzip when it saves space.
 The worker checks the size before and during decompression. The limits are 64 files, 4096 notes and 16 MB of sound in total.
 

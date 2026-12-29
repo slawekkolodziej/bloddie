@@ -53,7 +53,42 @@ Both builds sometimes took an extra frame. The silent page stayed at 5,004 bytes
 The raster worker went from 7,905 to 7,904. Removing build tables from `optimized.js` brought it from 7,342 to 7,097 bytes
 against a fresh build of the parent revision. A page that shares a player with a sounding animation gets the sound scripts too.
 
-## Keep the audio bytes
+## Compress PCM at build time
+
+The build and `optimize()` read the bytes of local sounds. They keep MP3, AAC, Ogg, Opus and FLAC unchanged.
+For uncompressed audio, `precompile.wasm` writes FLAC if it saves at least 10%. Playback needs no encoder.
+The compiled score and engine use the same encoder. For the engine, it handles sounds embedded in JSON,
+files beside the JSON and separate sound entries in ZIP archives. It keeps an archive if repacking would make it larger.
+Root-relative and HTTP URLs stay URLs.
+
+The encoder accepts mono and stereo PCM from 8 to 192 kHz. It reads ordinary WAV, extensible WAV and uncompressed AIFF.
+It preserves 8-, 16- and 24-bit integer samples exactly. For 32-bit integers it keeps the high 24 bits.
+It rounds 32-bit floats in the range −1 to 1 to 24-bit PCM. Those two conversions can lose precision.
+It keeps unusual inputs, including other channel layouts, nonfinite floats and unsupported chunks.
+The encoder uses 2,048 samples per block, fixed predictors of orders zero to four and Rice coding.
+It adds 24,782 bytes to the compiler, 8,696 bytes with gzip level 9.
+
+We synthesized five 44.1 kHz, 16-bit WAVs locally. FFmpeg supplied the two reference encodings,
+including the MP3 gapless information. All sizes are bytes on disk, including headers.
+The last column is median time over 11 calls to the Blood encoder in Node, excluding the host copies.
+
+| Clip | WAV | FFmpeg FLAC | MP3 at 256 kbit/s | Blood FLAC | ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Interface tap, mono | 9,780 | 9,757 | 5,894 | 2,378 | 0.04 |
+| Speech, mono | 197,206 | 63,016 | 73,603 | 80,832 | 1.28 |
+| Pink noise, mono | 88,278 | 85,546 | 34,315 | 77,891 | 0.77 |
+| Seamless loop, stereo | 176,478 | 34,639 | 34,315 | 36,119 | 0.76 |
+| Chords, stereo | 529,278 | 92,475 | 97,845 | 106,446 | 2.56 |
+| Total | 1,001,020 | 285,433 | 245,972 | 303,666 | 5.41 |
+
+Chromium and Firefox trimmed the MP3s to the original length. WebKit returned 1,332 to 2,061 extra samples.
+The one-second loop gained 1,980 samples (45 ms). Correcting that in the score would cut audio in the other browsers.
+All three decoded FLAC with the original length and onset via `decodeAudioData`. Only WebKit decoded the original AIFF.
+FFmpeg recovered the exact 16-bit samples from all five Blood files. Browser sample scaling varies slightly:
+the largest RMS difference from the WAV in these tests was about 0.000006. For 8-bit WAV, the peak difference
+in the separate loop test was below one 8-bit step.
+
+## Keep compressed audio unchanged
 
 The only available audio was MP3. `ffprobe` found three stereo clips in Happy birthday: 44.1 kHz, 128 kbit/s,
 0.601 to 13.949 seconds, 328,515 bytes (62% of the JSON before base64). Only the 95,712-byte clip is in the score.
@@ -67,7 +102,7 @@ The build also stores identical bytes once. No clip had a leading ID3 tag to rem
 Re-encoding MP3 loses quality. At 64 kbit/s the 20.53 seconds of open audio would take about 164 KB, saving 164 KB
 before dropping unused clips. For the one used clip the estimate is 48 KB, already larger than its compressed score.
 At 32 kbit/s the site's 47.30 seconds would take about 189 KB, saving about 87 KB before headers and pruning.
-These are bitrate estimates. We did not transcode or measure encoder CPU time.
+These are bitrate estimates. We did not transcode the MP3s.
 
 Chrome 103, Firefox 114 and Safari 16.4 support [MP3](https://caniuse.com/mp3), [FLAC](https://caniuse.com/flac)
 and [gzip decompression](https://developer.mozilla.org/en-US/docs/Web/API/DecompressionStream).

@@ -12,7 +12,7 @@ export interface Limits {
   most: number
 }
 
-/** Bytes of all PNG and JPEG images in a file, and what is left of them. */
+/** Bytes before and after compression. */
 export interface Sizes {
   before: number
   after: number
@@ -65,6 +65,7 @@ const MAX_IMAGES = 30_000
 const imagesIn = (svg: string) => [...new Set(svg.match(/"data:image[^"]*/g))].reduce((sum, { length }) => sum + length * 0.75, 0)
 
 export const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
+export const soundSavings = (sizes?: Sizes) => sizes?.before ? `, sounds ${kb(sizes.before)} -> ${kb(sizes.after)}` : ''
 const zipped = (data: Uint8Array | string) => gzipSync(data, { level: 9 }).length
 
 export async function prepare(file: string, source: Uint8Array, moment: Moment | undefined, { convert, limits, segment, load, fonts, theme, machine, original, sizes, rough }: More): Promise<Prepared> {

@@ -48,6 +48,7 @@ for (const name of names) {
           })
           await expect.poll(() => kinds(page)).toEqual(expected)
           if (which === 'singing') {
+            if (mode === 'build') expect(made(name).said).toMatch(/beside\.json: compiled .*sounds 31\.3 KB -> \d+\.\d KB/)
             await page.locator('#singing').click()
             await expect.poll(() => page.evaluate(() => window.heard().level)).toBeGreaterThan(0.01)
           }
@@ -73,7 +74,7 @@ for (const name of names) {
         expect(wrong).toEqual([])
         if (mode === 'dev') return
         const found = await page.evaluate(() => Promise.all([...document.querySelectorAll('bloddie-player')].map(async (it) => (await (await fetch(it.getAttribute('src')!)).json()).assets.map(({ p }: { p: string }) => p.slice(0, 14)))))
-        expect(found).toEqual([['data:image/avi', 'data:audio/wav'], ['data:image/avi', 'chirp.wav'], ['data:image/avi', 'data:audio/wav']])
+        expect(found).toEqual([['data:image/avi', 'data:audio/fla'], ['data:image/avi', 'chirp.wav'], ['data:image/avi', 'data:audio/fla']])
         if (name !== 'astro') expect(made(name).said).toContain('without the sound files next to it (add "&sound" to the import)')
         expect(made(name).said).toMatch(/beside\.json: engine, .*, files next to it 5\d\.\d KB/)
       })

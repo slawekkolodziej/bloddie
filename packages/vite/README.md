@@ -243,6 +243,12 @@ import hero from './party.json?bloddie&sound'
 
 Use `&sound` to include sounds next to the JSON or to turn sound on later. This also works with `&render=raster` and `&render=canvas`.
 Pass `sound` to the component or call `player.set({ sound: true })`. The picture can start before the sound arrives.
+
+The build compresses ordinary uncompressed WAV and AIFF sounds to FLAC when that saves at least 10%.
+It keeps the timing, sample rate and channels. It uses up to 24 bits per sample, including for 32-bit and floating-point input.
+The build report shows the change, for example `sounds 172.3 KB -> 35.3 KB`.
+To keep your audio bytes unchanged, supply a compressed file such as MP3 or FLAC.
+
 For long sounds, put the files in `public/` and use a path from the root in the JSON: `"u": "/sounds/"`.
 The browser then loads each sound from that URL. This also works when the engine plays the file.
 
