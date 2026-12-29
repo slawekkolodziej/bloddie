@@ -3,11 +3,11 @@
  * they are measured or explained in this repository, and the build stops if they are not there any more. The others are
  * from scripts/weigh.ts, or counted live in the browser.
  */
-import flat from '../../../../docs/decisions/0003-flat-files.md?raw'
 import visual from '../../../visual/README.md?raw'
 import effects from '../../../../blood/eval/effects.blood?raw'
 import rare from '../../../../blood/eval/effects_rare.blood?raw'
 import lab from '../../benchmark/lab.json'
+import { players } from '../scripts/players.ts'
 import corpus from './corpus.json'
 import measured from './measured.json'
 
@@ -17,21 +17,13 @@ function table(text: string, title: string): string[][] {
   if (!rows) throw new Error(`src/data/numbers.ts: the documents have no table after "${title}" any more`)
   return rows.trim().split('\n').slice(2).map((row) => row.split('|').slice(1, -1).map((it) => it.trim()))
 }
-const row = (rows: string[][], name: string) => {
-  const found = rows.find((it) => it[0] === name)?.slice(1).map(Number)
-  if (!found || found.some(Number.isNaN)) throw new Error(`src/data/numbers.ts: no "${name}" in its table any more`)
-  return found
-}
 
 /** scripts/measure.ts, with src/anim/hop.json: a CPU four times slower, 1.6 Mbit/s, 150 ms, cold cache, medians of 7, chromium. */
 export const cost = measured.cost.pages
 /** KB of the player for compiled files. */
 export const player = Math.round(measured.cost.sizes.compiled / 1024)
-// The texts below the bars say so.
-if (cost.light.ms >= cost.raster.ms || Math.abs(cost.light.kb / cost.raster.kb - 1) > 0.1 || cost.live.kb < cost.lottie.kb) throw new Error('src/pages/index.astro says that lottie-web light starts sooner than what is compiled and is as small, and that the engine is the largest')
 if (cost.raster.seen * 1.5 > cost.light.seen) throw new Error('src/pages/index.astro says that the first frame is there long before lottie-web draws it')
-/** Bars with the best first. */
-export const best = <T extends { value: number }>(rows: T[]) => rows.sort((a, b) => a.value - b.value)
+if (cost.light.ms >= cost.raster.ms) throw new Error('src/pages/index.astro says that lottie-web light starts to move a little sooner')
 
 /** scripts/measure.ts: renderings at 80 px that match the reference picture of After Effects. */
 const { files, same } = measured.looks
@@ -47,13 +39,6 @@ export const faithful = { files, rows: [
 const runs = table(visual, 'An iPhone with Safari 27.2 on 2026-12-25').map((it) => Number(it[2]))
 if (runs.length !== 18 || runs.some(Number.isNaN)) throw new Error('src/data/numbers.ts: the table of the phone has changed')
 export const phone = ['A', 'B', 'C', 'D', 'E', 'F'].map((file, i) => ({ file, bloddie: runs[i * 3]!, svg: runs[i * 3 + 1]!, canvas: runs[i * 3 + 2]! }))
-
-/** docs/decisions/0003-flat-files.md, "Measurements": ms per frame, geometric mean of 10 website files. */
-const frames = table(flat, 'CPU of the whole browser and GPU, ms per frame, geometric mean of 10 files')
-export const frame = ([['compiled', 'Rasterizer'], ['original file', 'Live engine'], ['lottie-web, svg', 'lottie-web svg'], ['compiled, 2d canvas', '2D canvas']] as const).map(([name, its]) => {
-  const [cpu, gpu, cpu1000, gpu1000] = row(frames, its)
-  return { name, cpu: cpu!, gpu: gpu!, cpu1000: cpu1000!, gpu1000: gpu1000!, ours: !its.startsWith('lottie-web') }
-})
 
 /** packages/visual/README.md, "On a desktop": at 2 megapixels, for how many files lottie-web's svg needs less CPU, and Bloddie less GPU. */
 const pairs = table(visual, 'CPU of the whole browser and GPU, ms per frame on the development machine').map((it) => it.slice(1, 3).map((cell) => cell.split('+').map(Number)))
@@ -71,9 +56,17 @@ const collect = ({ files, css, compiled, ...others }: typeof corpus.lottie) => {
 /** `rest` stays as it is, or doesn't work if it is a Rive file. */
 export const collected = { lottie: collect(corpus.lottie), rive: collect(corpus.rive) }
 
-/** scripts/bench-lab.ts, as on the benchmark page. */
-const shown = lab.results.rive.map(({ name, kb, lines, cpu, gpu, mb }) => ({ name: { built: 'bloddie', 'rive-canvas': 'rive, canvas', 'rive-webgl2': 'rive, webgl2' }[name]!, ours: name === 'built', values: [kb, lines['4g'].seen, lines['4g'].moves, cpu, gpu, mb].map(Math.round) }))
-export const outside = { rows: shown, what: ['download', 'first frame', 'it moves', 'cpu', 'gpu', 'memory'], units: ['KB', 'ms', 'ms', 'ms', 'ms', 'MB'] }
+/** scripts/bench-lab.ts: all players, the one with the soonest first frame first. */
+export const measures = [['player size', 'KB'], ['first frame', 'ms'], ['animation starts', 'ms'], ['CPU', 'ms'], ['GPU', 'ms'], ['memory', 'MB']] as const
+const raced = (format: 'lottie' | 'rive') => lab.results[format].map(({ name, kb, lines, cpu, gpu, mb }) => ({ ...players[format].find((it) => it.name === name)!, values: [kb, lines['4g'].seen, lines['4g'].moves, cpu, gpu, mb].map(Math.round) })).sort((a, b) => a.values[1]! - b.values[1]!)
+export const results = { lottie: raced('lottie'), rive: raced('rive') }
+{
+  const [size, first, starts, cpu] = [0, 1, 2, 3], of = (name: string) => results.lottie.find((it) => it.name === name)!.values, [ours, light] = [of('built'), of('lottie-light')]
+  const says = Object.values(results).every((all) => all[0]!.name === 'built' && all[0]!.values[first]! < all[1]!.values[first]!)
+    && results.rive.slice(1).every(({ values }) => values.every((it, i) => it > results.rive[0]!.values[i]!))
+    && light[size]! < ours[size]! && light[starts]! < ours[starts]! && Math.abs(light[cpu]! / ours[cpu]! - 1) < 0.05
+  if (!says) throw new Error('src/pages/index.astro and benchmark.astro say that Bloddie shows the first frame soonest, wins everywhere with Rive files, and that lottie-web light is smaller, starts sooner and needs as little CPU')
+}
 
 /** The effects that the engine knows by name, but for older versions of the same one and what is only a part of another. */
 const twice = /Easy Levels2|Gaussian Blur"|Fast Blur|Box Blur2|PosPin/

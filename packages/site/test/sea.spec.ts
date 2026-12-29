@@ -390,7 +390,7 @@ test('nothing of the sea is loaded before one is near, and nothing moves when it
     if (PerformanceObserver.supportedEntryTypes.includes('layout-shift')) new PerformanceObserver((list) => shifts.push(...list.getEntries().map((it) => (it as any).value))).observe({ type: 'layout-shift', buffered: true })
   })
   await page.goto('/')
-  await page.locator('#vital').evaluate((it) => it.scrollIntoView({ behavior: 'instant' }))
+  await page.locator('#benchmarks').evaluate((it) => it.scrollIntoView({ behavior: 'instant' }))
   await page.waitForTimeout(1000)
   expect(late()).toEqual([])
   const box = () => page.locator('#sea').evaluate((it) => { const { top, height } = it.getBoundingClientRect(); return [top + scrollY, height, document.documentElement.scrollHeight].map(Math.round) })

@@ -1,36 +1,32 @@
 ---
+import Bars from '../components/Bars.astro'
 import Nav from '../components/Nav.astro'
 import Page from '../components/Page.astro'
 import Stage from '../components/Stage.astro'
 import lab from '../../benchmark/lab.json'
 import { repository } from '../data/links.ts'
-import { players } from '../scripts/players.ts'
+import { faithful, large, measures, phone, results } from '../data/numbers.ts'
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
-/** What scripts/bench-lab.ts has written. */
-const columns = ['player size', 'first frame', 'animation starts', 'CPU', 'GPU', 'memory']
-const outside = (['lottie', 'rive'] as const).map((format) => {
-  const rows = lab.results[format].map(({ name, kb, lines, cpu, gpu, mb }) => ({ ...players[format].find((it) => it.name === name)!, values: [kb, lines['4g'].seen, lines['4g'].moves, cpu, gpu, mb].map(Math.round) })).sort((a, b) => a.values[1]! - b.values[1]!)
-  return { format, rows, best: columns.map((_, i) => Math.min(...rows.map(({ values }) => values[i]!))) }
-})
-const units = ['KB', 'ms', 'ms', 'ms', 'ms', 'MB'], { kbit, rtt } = lab.lines['4g']
+const outside = (['lottie', 'rive'] as const).map((format) => ({ format, rows: results[format], best: measures.map((_, i) => Math.min(...results[format].map(({ values }) => values[i]!))) }))
+const { kbit, rtt } = lab.lines['4g']
 ---
-<Page title="Bloddie benchmark: Lottie and Rive players on your device" description="What Lottie and Rive players cost a web page: download, first frame, CPU, GPU and memory. You can run the same test on your own device.">
+<Page title="Bloddie benchmarks: Lottie and Rive players on your device" description="What Lottie and Rive players cost a web page: download, first frame, CPU, GPU and memory. You can run the same test on your own device.">
   <Nav here="benchmark" />
   <main id="main" class="race">
-    <h1>benchmark</h1>
+    <h1>benchmarks</h1>
     <p>Bloddie shows the first frame sooner than the others. For Rive files, it also has the smallest download and needs the least CPU, GPU and memory. For Lottie files, <span class="whole">lottie-web</span> light is smaller, starts to move a little sooner, and needs as little CPU.</p>
     <p class="fine">We measured this on our computer. You can <a href="#yourself">check it yourself</a>.</p>
     {outside.map(({ format, rows, best }) => (
       <div class="wide-table" tabindex="0" role="region" aria-label={`${format === 'rive' ? 'Rive' : 'Lottie'} players, measured from the outside`}>
         <table class="list">
-          <thead><tr><th scope="col">{format === 'rive' ? 'Rive' : 'Lottie'}</th>{columns.map((it) => <th scope="col">{it}</th>)}</tr></thead>
-          <tbody>{rows.map(({ title, note, ours, values }) => <tr class={ours && 'ours'}><th scope="row">{title}<small>{note}</small></th>{values.map((it, i) => <td class={it === best[i] && 'best'}>{it} {units[i]}</td>)}</tr>)}</tbody>
+          <thead><tr><th scope="col">{format === 'rive' ? 'Rive' : 'Lottie'}</th>{measures.map(([it]) => <th scope="col">{it}</th>)}</tr></thead>
+          <tbody>{rows.map(({ title, note, ours, values }) => <tr class={ours && 'ours'}><th scope="row">{title}<small>{note}</small></th>{values.map((it, i) => <td class={it === best[i] && 'best'}>{it} {measures[i]![1]}</td>)}</tr>)}</tbody>
         </table>
       </div>
     ))}
     <p>A script opens the same page with each player and measures the whole browser from the outside: what is on the screen, what it downloads, and how much all of its processes work. No player reports its own numbers, and workers count, too.</p>
-    <p class="fine">Less is better everywhere, and the best of each column is underlined. Player size, first frame and animation starts: a first visit to a page with one animation, over {kbit / 1000} Mbit/s with {rtt} ms for each round trip, the median of all files. The player size is all that such a page downloads, so the animation is in it, too. CPU and GPU: milliseconds of work in each second while 9 animations play at 60 fps. They and the memory are without what an empty page needs. {lab.date}, Chromium {lab.browser.split('.')[0]}, {lab.machine.replace(/ \d+-Core Processor/, '')}, Linux. <a class="out" href={`${repository}/blob/main/packages/site/scripts/bench-lab.ts`}>The script</a></p>
+    <p class="fine">Less is better everywhere, and the best of each column is underlined. Player size, first frame and animation starts: a first visit to a page with one animation, over {kbit / 1000} Mbit/s with {rtt} ms for each round trip, the median of all files. The player size is all that such a page downloads, so the animation is in it, too. CPU and GPU: milliseconds of work in each second while 9 animations play at 60 fps. They and the memory are without what an empty page needs. On canvases of 2 megapixels it is mixed: <span class="whole">lottie-web</span>'s SVG needs less CPU for {large.cpu} of {large.all} files, and Bloddie less GPU for {large.gpu}. {lab.date}, Chromium {lab.browser.split('.')[0]}, {lab.machine.replace(/ \d+-Core Processor/, '')}, Linux. <a class="out" href={`${repository}/blob/main/packages/site/scripts/bench-lab.ts`}>The script</a></p>
 
     <h2 id="yourself">check it yourself</h2>
     <p>Don't take our word for it. Play the files of the benchmark with Bloddie, with a competitor, or with both, split by a line that you can drag. Then block the page for two seconds and see which one keeps moving.</p>
@@ -53,6 +49,24 @@ const units = ['KB', 'ms', 'ms', 'ms', 'ms', 'MB'], { kbit, rtt } = lab.lines['4
     <div class="stage" id="stage" hidden></div>
     <div id="results"></div>
 
+    <h2 id="phone">on an iphone</h2>
+    <table class="grid">
+      <thead><tr><th scope="col">file</th><th scope="col">bloddie</th><th scope="col">lottie-web svg</th><th scope="col">lottie-web canvas</th></tr></thead>
+      <tbody>
+        {phone.map((row) => (
+          <tr>
+            <th scope="row">{row.file}</th>
+            {(['bloddie', 'svg', 'canvas'] as const).map((who) => <td class:list={[who === 'bloddie' && 'ours']}><b>{row[who].toFixed(1)}</b><span class="bar" style={`--w:${Math.round((row[who] / 60) * 100)}%`}></span></td>)}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="fine">Frames per second, 60 at best, for six animations from live websites. Half of them run well in any player. The other half is why Bloddie exists. <span class="whole">lottie-web</span>'s canvas draws a sharper picture here, at a pixel ratio of 3. Bloddie uses 2.</p>
+
+    <h2 id="looks">does it look right?</h2>
+    <Bars head="same picture as after effects" unit={`of ${faithful.files}, more is better`} most={faithful.files} rows={faithful.rows} />
+    <p class="fine">{faithful.files} test files, each with one feature of After Effects. With Bloddie, all of them look the same as in After Effects.</p>
+
     <h2>how the test on your device works</h2>
     <ul class="fine">
       <li>The files are examples from the public repositories of LottieFiles and Rive. None is ours. <a href={`${base}/bench/LICENSES.txt`}>Licences</a></li>
@@ -71,6 +85,7 @@ const units = ['KB', 'ms', 'ms', 'ms', 'ms', 'MB'], { kbit, rtt } = lab.lines['4
   .race { max-width: 760px; margin: auto; padding: 0 20px 80px }
   .race h1 { font-size: 34px; line-height: 44px; font-weight: 600; color: var(--red); margin: 12px 0 }
   .race h2 { margin: 72px 0 12px }
+  .race > table { margin-bottom: 16px }
   .race h3 { font-size: 15px; font-weight: 600; margin: 40px 0 0 }
   .race h3 + p { margin-bottom: 10px }
   .race .stage { background: var(--box); aspect-ratio: 1; position: relative; overflow: hidden }

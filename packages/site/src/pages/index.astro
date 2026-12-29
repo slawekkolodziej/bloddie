@@ -12,7 +12,6 @@ import chain from '../anim/germ-chain.json?bloddie'
 import rod from '../anim/germ-rod.json?bloddie'
 import twins from '../anim/germ-twins.json?bloddie'
 import virus from '../anim/germ-virus.json?bloddie'
-import hop from '../anim/hop.json?bloddie'
 import drop from '../anim/hop.json?bloddie&still=40'
 import lab from '../anim/lab.json?bloddie'
 import mark from '../anim/mark.json?bloddie'
@@ -21,15 +20,14 @@ import press from '../anim/press.json?bloddie'
 import pulse from '../anim/pulse.json?bloddie'
 import red from '../anim/red.lottie?bloddie&state-machine=false&still=176'
 import sea from '../anim/sea.riv?bloddie'
-import Bars from '../components/Bars.astro'
 import Code from '../components/Code.astro'
 import Nav from '../components/Nav.astro'
 import Page from '../components/Page.astro'
 import Tabs from '../components/Tabs.astro'
 import { HIGH, type Layers, tubes } from '../../animations/count-layers.ts'
 import { blood, repository } from '../data/links.ts'
-import { best, collected, cost, faithful, frame, large, outside, over, phone, player } from '../data/numbers.ts'
-import { how } from '../data/snippets.ts'
+import { collected, cost, measures, over, player, results } from '../data/numbers.ts'
+import { bundlers, direct, frameworks } from '../data/snippets.ts'
 import { workerFor } from '../../../core/src/program.ts'
 import { workerOf } from '../../../tiny/parts.ts'
 import { playerSizes } from '../../scripts/player-sizes.ts'
@@ -51,12 +49,6 @@ const germs = [0, 1, 2, 3].flatMap((ring) => Array.from({ length: ring * 6 || 1 
 const said = new Set<string>()
 const once = (name: string) => (said.has(name) ? undefined : (said.add(name), `germ-${name}`))
 
-const types = [
-  { type: 'A', attributes: ['autoplay', 'loop'], say: 'Starts by itself, again and again.', autoplay: true, loop: true, bounce: false },
-  { type: 'B', attributes: ['bounce', 'loop'], say: 'There and back, once you click.', autoplay: false, loop: true, bounce: true },
-  { type: 'AB', attributes: ['autoplay', 'bounce', 'loop'], say: 'Starts by itself, there and back.', autoplay: true, loop: true, bounce: true },
-  { type: 'O', attributes: [], say: 'Plays once when you click.', autoplay: false, loop: false, bounce: false },
-]
 /** Where the labels of a tube go. */
 const heights = (it: Layers) => `--css:${(it.css / HIGH).toFixed(4)};--rest:${(it.sediment / HIGH).toFixed(4)}`
 const made = [['mark', 'logo'], ['lab', 'machine'], ['count', 'tube'], ['cells', 'lens'], ['pulse', 'runner'], ['germ-virus', 'germ'], ['press', 'press'], ['hop', 'drop'], ['platelet', 'platelet']] as const
@@ -69,7 +61,6 @@ const { players: engines, modules } = playerSizes(workerOf, workerFor), kb = (by
 const engine = Math.round([...engines.engine!, ...modules.filter(([name]) => ['unpacking', 'state machine', 'sound'].includes(name))].reduce((sum, [, bytes]) => sum + bytes, 0) / 1024)
 /** How far it is from one letter of the name to the next in animations/mark.ts, where all of it is 700 wide. */
 const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, e: 100 }
-const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
 ---
 <Page title="Bloddie: the optimizer for Lottie and Rive animations" description="Your build already shrinks images, CSS and JavaScript. Bloddie takes care of your animations: some become pure CSS, others small files, and each page loads only the player it needs.">
   <a class="skip" href="#main">skip to the text</a>
@@ -219,7 +210,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
           <figure class:list={['visit-of', ours && 'ours']} data-text={text} data-seen={seen - text < 17 ? text : seen} data-moves={ms}>
             <div class="screen" aria-hidden="true">
               <i></i><i></i><i></i>
-              <div><Bloddie src={drop} still={40} class="first" autoplay loop fit="contain" width={320} height={200} /></div>
+              <div><Bloddie src={drop} data-name={ours ? 'hop' : undefined} still={40} class="first" autoplay loop fit="contain" width={320} height={200} /></div>
               <i></i><i></i>
             </div>
             <figcaption>
@@ -277,116 +268,45 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       </div>
     </section>
 
-    <section aria-labelledby="vital" class="turned">
+    <section aria-labelledby="benchmarks" class="turned">
       <div class="about">
-        <h2 id="vital">vital signs</h2>
-        <p>If CSS can play it, a page with one animation is {times(cost.light.kb, css.kb)}× smaller than with <span class="whole">lottie-web</span> light.</p>
-        <p>A small animation keeps the main thread busy for <em>{cost.raster.busy || 'less than 1'} ms</em> per second. With <span class="whole">lottie-web</span> it is {cost.lottie.busy} ms.</p>
-        <p>We also show where we lose.</p>
-        <p>Don't take our word for it. <a href={`${base}/benchmark${html}#yourself`}>Run the benchmark</a> on your own device, next to other players.</p>
+        <h2 id="benchmarks">benchmarks</h2>
+        <p>Bloddie shows the first frame sooner than the others. With Rive files, it wins everything else, too.</p>
+        <p>With Lottie files, <span class="whole">lottie-web</span> light is still smaller and starts to move a little sooner.</p>
+        <p>Don't take our word for it. <a href={`${base}/benchmark${html}#yourself`}>Run them on your own device</a>.</p>
       </div>
-      <Tabs id="numbers" label="Measurements" tabs={{ size: 'size', start: 'start', work: 'work', phone: 'phone', frame: 'frame', looks: 'looks', rive: 'rive' }}>
-        <div slot="size">
-          <Bars head="a whole page with one small animation" unit="KB, less is better" digits={1} rows={best([
-            { name: 'css', value: cost.css.kb, ours: true, note: 'no script' },
-            { name: 'compiled, 2d canvas', value: cost.canvas.kb, ours: true },
-            { name: 'compiled', value: cost.raster.kb, ours: true, note: 'the default' },
-            { name: 'lottie-web light', value: cost.light.kb },
-            { name: 'lottie-web', value: cost.lottie.kb },
-            { name: 'original file', value: cost.live.kb, ours: true, note: 'any file, all features' },
-          ])} />
-          <p class="fine">The zipped download of a page, the player and one animation. More animations add only their own files. An original file needs the most player code, so the build only keeps it when it has to.</p>
-        </div>
-        <div slot="start">
-          <Bars head="until you see it, then until it moves" unit="ms, less is better" rows={best([
-            { name: 'css', value: cost.css.seen, then: cost.css.ms, ours: true },
-            { name: 'compiled, 2d canvas', value: cost.canvas.seen, then: cost.canvas.ms, ours: true },
-            { name: 'lottie-web light', value: cost.light.seen, then: cost.light.ms },
-            { name: 'compiled', value: cost.raster.seen, then: cost.raster.ms, ours: true },
-            { name: 'lottie-web', value: cost.lottie.seen, then: cost.lottie.ms },
-            { name: 'original file', value: cost.live.seen, then: cost.live.ms, ours: true, note: 'without a build' },
-          ])} />
-          <p class="fine">With a build, the first frame comes <a href="#sight">together with the text</a>. <span class="whole">lottie-web</span> light starts to move a little sooner than a compiled file. Measured in Chromium (CPU slowed down 4×, 1.6 Mbit/s, empty cache).</p>
-        </div>
-        <div slot="work">
-          <Bars head="the main thread, while a small animation plays" unit="ms per second, less is better" rows={best([
-            { name: 'css', value: cost.css.busy, ours: true },
-            { name: 'compiled', value: cost.raster.busy, ours: true },
-            { name: 'original file', value: cost.live.busy, ours: true },
-            { name: 'lottie-web', value: cost.lottie.busy },
-            { name: 'lottie-web light', value: cost.light.busy },
-          ])} />
-          <p class="fine">How long the main thread is busy in each second. Bloddie draws in a worker, so scrolling and clicks stay quick. Measured in Chromium with the drop from <a href="#types">blood types</a> (CPU slowed down 4×).</p>
-        </div>
-        <div slot="phone">
-          <table class="grid">
-            <thead><tr><th scope="col">file</th><th scope="col">bloddie</th><th scope="col">lottie-web svg</th><th scope="col">lottie-web canvas</th></tr></thead>
-            <tbody>
-              {phone.map((row) => (
-                <tr>
-                  <th scope="row">{row.file}</th>
-                  {(['bloddie', 'svg', 'canvas'] as const).map((who) => <td class:list={[who === 'bloddie' && 'ours']}><b>{row[who].toFixed(1)}</b><span class="bar" style={`--w:${Math.round((row[who] / 60) * 100)}%`}></span></td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p class="fine">Frames per second on an iPhone (60 at best), for six animations from live websites. Half of them run well in any player. The other half is why Bloddie exists. <span class="whole">lottie-web</span>'s canvas draws a sharper picture here, at a pixel ratio of 3. Bloddie uses 2.</p>
-        </div>
-        <div slot="frame">
-          <table class="grid">
-            <thead><tr><th scope="col">ms per frame</th><th scope="col">cpu + gpu, 400 px</th><th scope="col">cpu + gpu, 1000 px</th></tr></thead>
-            <tbody>
-              {frame.map((row) => (
-                <tr>
-                  <th scope="row">{row.name}</th>
-                  {([[row.cpu, row.gpu], [row.cpu1000, row.gpu1000]] as const).map(([cpu, gpu]) => <td class:list={[row.ours && 'ours']}><b>{cpu.toFixed(2)} + {gpu.toFixed(2)}</b><span class="bar two" style={`--w:${Math.round((cpu / 5.3) * 100)}%;--v:${Math.round((gpu / 5.3) * 100)}%`}></span></td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p class="fine">CPU and GPU time for one frame, less is better. Averages of 10 files from websites, in Chromium on a fast desktop. On even larger canvases it is mixed: <span class="whole">lottie-web</span>'s SVG needs less CPU for {large.cpu} of {large.all} files, Bloddie less GPU for {large.gpu}.</p>
-        </div>
-        <div slot="looks">
-          <Bars head="same picture as after effects" unit={`of ${faithful.files}, more is better`} most={faithful.files} rows={faithful.rows} />
-          <p class="fine">{faithful.files} test files, each with one feature of After Effects. With Bloddie, all of them look the same as in After Effects.</p>
-        </div>
-        <div slot="rive">
-          <table class="grid three">
-            <thead><tr><th scope="col">rive files</th>{outside.rows.map(({ name, ours }) => <th scope="col" class={ours && 'ours'}>{name}</th>)}</tr></thead>
-            <tbody>{outside.what.map((what, i) => <tr><th scope="row">{what}</th>{outside.rows.map(({ ours, values }) => <td class:list={[ours && 'ours']}><b>{values[i]} {outside.units[i]}</b><span class="bar" style={`--w:${Math.round((values[i]! / Math.max(...outside.rows.map((it) => it.values[i]!))) * 100)}%`}></span></td>)}</tr>)}</tbody>
-          </table>
-          <p class="fine">Less is better. The download is a whole page with one animation. CPU and GPU are ms of work per second while 9 animations play. The files are examples by Rive that Bloddie can play. <a href={`${base}/benchmark${html}`}>How we measured</a></p>
-        </div>
+      <div>
+      <Tabs id="numbers" label="Benchmarks" tabs={{ lottie: 'lottie', rive: 'rive' }}>
+        {(['lottie', 'rive'] as const).map((format) => {
+          const rows = results[format].filter(({ name }) => format === 'rive' || ['built', 'lottie-light', 'dotlottie'].includes(name))
+          return <div slot={format}>
+            <table class="grid three">
+              <thead><tr><th scope="col">less is better</th>{rows.map(({ title, note, ours }) => <th scope="col" class={ours && 'ours'}>{title.toLowerCase()}{!ours && note !== 'as it comes' && `, ${note.replace('light, SVG', 'light')}`}</th>)}</tr></thead>
+              <tbody>{measures.map(([what, unit], i) => <tr><th scope="row">{what}</th>{rows.map(({ ours, values }) => <td class:list={[ours && 'ours']}><b>{values[i]} {unit}</b><span class="bar" style={`--w:${Math.round((values[i]! / Math.max(...rows.map((it) => it.values[i]!))) * 100)}%`}></span></td>)}</tr>)}</tbody>
+            </table>
+          </div>
+        })}
       </Tabs>
+      <p class="fine">Size, first frame and start are for a page with one animation. CPU and GPU are the work in each second while 9 animations play. <a href={`${base}/benchmark${html}`}>All players, and how we measured</a></p>
+      </div>
     </section>
 
-    <section aria-labelledby="use">
+    <section aria-labelledby="use" class="lying">
       <div class="about">
         <h2 id="use">how to use</h2>
-        <p>Import an animation and use it like an image. The build does the rest.</p>
         <p>Your designers can keep their tools. Bloddie reads the files they already export.</p>
+        <p>You need two steps, and the build does the rest. <a class="out" href={`${repository}/blob/main/packages/player/README.md#options`}>All options</a></p>
       </div>
-      <Tabs id="how" label="How to use it" tabs={Object.fromEntries(Object.entries(how).map(([key, { name }]) => [key, name]))}>
-        {Object.entries(how).map(([key, { say, code }]) => <div slot={key}><p>{say}</p><Code code={code} /></div>)}
-      </Tabs>
-    </section>
-
-    <section aria-labelledby="types" class="lying">
-      <div class="about">
-        <h2 id="types">blood types</h2>
-        <p>Attributes decide how an animation plays. Click one to try it.</p>
-        <div class="actions"><button type="button" class="push" id="rhesus" aria-pressed="false">Rhesus <span>+</span></button> <p class="fine">Rhesus negative plays backwards.</p></div>
-      </div>
-      <ul class="types" id="bank">
-        {types.map(({ type, attributes, say, autoplay, loop, bounce }) => (
-          <li>
-            <h3>{type}<sup>+</sup></h3>
-            <button type="button" aria-label={`play type ${type}`}><Bloddie src={hop} data-name={type === 'A' ? 'hop' : undefined} class="type" autoplay={autoplay} loop={loop} bounce={bounce} still={56} aria-hidden="true" width={320} height={200} /></button>
-            <p>{say}</p>
-            <p class="attributes room" data-room={[...attributes, 'direction="-1"'].join(' ')}><code>{attributes.join(' ') || 'no attributes'}</code></p>
-          </li>
+      <div class="steps">
+        {([['bundler', 'add it to your bundler', bundlers, 1], ['ui', 'show the animation', frameworks, 2], ['direct', 'no bundler? use the js api', direct]] as const).map(([id, title, ways, step]) => (
+          <div>
+            <h3>{step && <b>{step}</b>}{title}</h3>
+            <Tabs id={id} label={title} tabs={Object.fromEntries(Object.entries(ways).map(([key, { name }]) => [key, name]))}>
+              {Object.entries(ways).map(([key, { say, code }]) => <div slot={key}><p>{say}</p><Code code={code} /></div>)}
+            </Tabs>
+          </div>
         ))}
-      </ul>
+      </div>
     </section>
 
     <section aria-labelledby="plays" class="turned">
@@ -395,7 +315,8 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         <p>Bloddie plays most of what After Effects can export to Lottie.</p>
         <p>Rive is not that far yet: about {Math.round(collected.rive.light / 10)} in 10 files work today. If yours doesn't, the build tells you why.</p>
         <p><a class="out" href={`${repository}/blob/main/docs/support.md`}>Every feature, next to other players</a></p>
-        <p>Chrome 103, Firefox 114, Safari 16.4 and later.</p>
+        <h3>browsers</h3>
+        <p>Chrome and Edge 103, Firefox 114, Safari 16.4, or later. That is every version since the summer of 2023.</p>
       </div>
       <div class="plays">
         <div>

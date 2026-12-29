@@ -249,26 +249,6 @@ seen(dish, (is) => {
   shown = is
 })
 
-// Blood types: a tap plays, and rhesus turns time around.
-const bank = by('bank')
-bank.addEventListener('click', ({ target }) => (target as HTMLElement).closest('button')?.querySelector<Element>('.type')?.play())
-const rhesus = by<HTMLButtonElement>('rhesus')
-rhesus.onclick = () => {
-  const negative = rhesus.getAttribute('aria-pressed') !== 'true', sign = negative ? '−' : '+'
-  rhesus.setAttribute('aria-pressed', `${negative}`)
-  rhesus.querySelector('span')!.textContent = sign
-  for (const drop of bank.querySelectorAll<Element>('.type')) {
-    drop.toggleAttribute('data-negative', negative)
-    if (negative) drop.setAttribute('direction', '-1')
-    else drop.removeAttribute('direction')
-    const card = drop.closest('li')!
-    card.querySelector('sup')!.textContent = sign
-    const line = card.querySelector<HTMLElement>('.attributes')!
-    line.dataset.plain ??= line.textContent!
-    line.querySelector('code')!.textContent = line.dataset[negative ? 'room' : 'plain']!
-  }
-}
-
 // The drop in the name can be pushed, and the key B does the same. What is in it is only loaded once somebody keeps holding it.
 if (!still.matches) {
   const mark = document.querySelector<Element>('.mark')!, WAIT = 280, drop = name(mark, voice)

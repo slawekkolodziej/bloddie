@@ -350,7 +350,7 @@ test('a finger that scrolls does not make it jump, and opens nothing', async ({ 
 
 test('it works with the keyboard alone', async ({ page }) => {
   await drop(page)
-  await page.locator('#rhesus').evaluate((it) => { it.scrollIntoView({ behavior: 'instant' }); it.focus({ preventScroll: true }) })
+  await page.locator('#clog').evaluate((it) => { it.scrollIntoView({ behavior: 'instant' }); it.focus({ preventScroll: true }) })
   await page.keyboard.down('b')
   const { frame, been } = await visit(page)
   await been('inside: still')
@@ -370,7 +370,7 @@ test('it works with the keyboard alone', async ({ page }) => {
   await been('germ: play')
   await page.keyboard.press('Escape')
   await expect(page.locator('iframe')).toHaveCount(0, { timeout: 20_000 })
-  await expect(page.locator('#rhesus')).toBeFocused()
+  await expect(page.locator('#clog')).toBeFocused()
   // One was brought to where it happens, and stays there.
   await expect(page.locator('.mark')).toBeInViewport({ ratio: 0.7 })
 })

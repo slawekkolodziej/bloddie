@@ -25,7 +25,7 @@ const test = base.extend<{ said: string[] }, { url: string }>({
 })
 
 /** Everything that plays, in the order of the page. */
-const players = ['.mark', '.eyepiece bloddie-player', '.count bloddie-player >> nth=0', '.count bloddie-player >> nth=1', '.is-css bloddie-player', '.outcomes .is-compiled bloddie-player', '#pulse', '.germ >> nth=18', '.type >> nth=0', '#sea']
+const players = ['.mark', '.eyepiece bloddie-player', '.count bloddie-player >> nth=0', '.count bloddie-player >> nth=1', '.is-css bloddie-player', '.outcomes .is-compiled bloddie-player', '#pulse', '.germ >> nth=18', '#sea']
 const scrollTo = (it: Locator) => it.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
 
 async function moves(page: Page, it: Locator, within = 8000) {
@@ -100,7 +100,7 @@ test('without JavaScript there are pictures, all texts and no dead buttons', asy
     await expect(it).toBeVisible()
   }
   for (const panel of await page.locator('[role=tabpanel]').all()) await expect(panel).toBeVisible()
-  for (const button of ['#clog', '#squash', '.trial', '#rhesus', '[role=tab] >> nth=0']) await expect(page.locator(button)).toBeHidden()
+  for (const button of ['#clog', '#squash', '.trial', '[role=tab] >> nth=0']) await expect(page.locator(button)).toBeHidden()
   const pictures = await page.locator('bloddie-player img').count()
   expect(pictures).toBeGreaterThan(40)
   await page.context().close()
@@ -114,7 +114,6 @@ test('who wants less motion gets still pictures, and no player before something 
   await page.goto(url)
   for (const player of players) {
     await scrollTo(page.locator(player))
-    if (player.startsWith('.type')) expect(loaded.filter((it) => /\.wasm|\.bin/.test(it))).toEqual([])
     expect(await moves(page, page.locator(player), 700), player).toBe(false)
   }
   await page.context().close()
@@ -143,14 +142,16 @@ test('nothing below is downloaded before it is near', async ({ page }) => {
 
 test('tabs work with the keyboard', async ({ page }) => {
   await page.goto('/')
-  await page.locator('#how-vite-tab').focus()
+  await page.locator('#bundler-vite-tab').focus()
   await page.keyboard.press('ArrowRight')
-  await expect(page.locator('#how-rspack-tab')).toBeFocused()
-  await expect(page.locator('#how-rspack')).toBeVisible()
-  await expect(page.locator('#how-vite')).toBeHidden()
+  await expect(page.locator('#bundler-rspack-tab')).toBeFocused()
+  await expect(page.locator('#bundler-rspack')).toBeVisible()
+  await expect(page.locator('#bundler-vite')).toBeHidden()
   await page.keyboard.press('End')
-  await expect(page.locator('#how-js')).toContainText('new Player')
-  await expect(page.locator('#how-js')).toContainText('optimize')
+  await expect(page.locator('#bundler-astro')).toBeVisible()
+  // The others have their own.
+  await expect(page.locator('#ui-html')).toBeVisible()
+  await expect(page.locator('#direct-server')).toBeVisible()
 })
 
 test('a squashed germ grows back', async ({ page }) => {
@@ -195,35 +196,18 @@ test('with a clogged main thread one group goes on, and the other stands still',
   await draws(page.locator('.germ >> nth=0'))
 })
 
-test('rhesus negative plays backwards, and blood type O waits to be asked', async ({ page }) => {
-  await page.goto('/')
-  const [a, o] = [page.locator('.type >> nth=0'), page.locator('.type >> nth=3')]
-  await scrollTo(o)
-  await draws(a)
-  // First the canvas takes over from the picture.
-  await expect.poll(() => moves(page, o, 600)).toBe(false)
-  await page.getByRole('button', { name: 'play type O' }).click()
-  expect(await moves(page, o)).toBe(true)
-  await page.locator('#rhesus').click()
-  await expect(page.locator('#bank code').first()).toHaveText('autoplay loop direction="-1"')
-  await expect(page.locator('#bank code').last()).toHaveText('direction="-1"')
-  const order = await a.evaluate((it: any) => new Promise<number[]>((done) => { const seen: number[] = []; it.addEventListener('frame', ({ detail }: CustomEvent) => { seen.push(detail); if (seen.length === 8) done(seen) }) }))
-  const steps = order.slice(1).map((frame, i) => frame - order[i]!)
-  expect(steps.filter((step) => step < 0).length).toBeGreaterThan(5)
-})
-
-test('neither tabs, rhesus nor the result of the trial move what is below', async ({ page, browserName }) => {
+test('neither tabs nor the result of the trial move what is below', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'the same layout everywhere')
   await page.goto('/')
   const tabs = page.locator('[role=tab]')
   for (const width of [320, 402, 700, 848, 861, 1024, 1200, 1440, 2560]) {
     await page.setViewportSize({ width, height: 900 })
-    const places = () => page.evaluate(() => [...document.querySelectorAll('#bank *, #rhesus, #plays')].map((it) => Math.round(it.getBoundingClientRect().top + scrollY)))
+    const places = () => page.evaluate(() => [...document.querySelectorAll('#benchmarks, #use, #plays')].map((it) => Math.round(it.getBoundingClientRect().top + scrollY)))
     const before = await places()
     await page.locator('#clogged').evaluate((it) => { it.dataset.was = it.textContent!; it.textContent = 'The main thread was clogged for 2.0 s. In that time, Bloddie drew 147 frames. Now try the placebo.' })
     expect(await places(), `${width} px`).toEqual(before)
     await page.locator('#clogged').evaluate((it) => { it.textContent = it.dataset.was! })
-    const sections = () => page.evaluate(() => ['#pulse', '#build', '#types'].map((it) => Math.round(document.querySelector(it)!.getBoundingClientRect().top + scrollY)))
+    const sections = () => page.evaluate(() => ['#pulse', '#build', '#use', '#plays'].map((it) => Math.round(document.querySelector(it)!.getBoundingClientRect().top + scrollY)))
     const there = await sections()
     for (const tab of await tabs.all()) { await tab.click(); expect(await sections(), `${width} px, ${await tab.textContent()}`).toEqual(there) }
     const buttons = () => page.evaluate(() => [...document.querySelectorAll('.groups button')].map((it) => { const { width, height } = it.getBoundingClientRect(); return [width, height] }))
@@ -231,12 +215,11 @@ test('neither tabs, rhesus nor the result of the trial move what is below', asyn
     await page.locator('.groups button').last().evaluate((it) => { it.ariaBusy = 'true' })
     expect(await buttons(), `${width} px`).toEqual(idle)
     await page.locator('.groups button').last().evaluate((it) => { it.ariaBusy = null })
-    for (const _ of ['negative', 'positive']) { await page.locator('#rhesus').click(); expect(await places(), `${width} px`).toEqual(before) }
   }
 })
 
 test('the same links are at the top of every page, and on phones in a menu', async ({ page }) => {
-  const names = ['try your file', 'benchmark', 'source', 'npm'], links = page.locator('#links a'), menu = page.locator('#menu')
+  const names = ['try your files', 'benchmarks', 'source', 'npm'], links = page.locator('#links a'), menu = page.locator('#menu')
   for (const path of ['/', '/try.html', '/benchmark.html', '/404.html']) {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto(path)
