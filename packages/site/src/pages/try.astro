@@ -16,7 +16,7 @@ import { samples } from '../data/samples.ts'
     <div class="about">
       <h1>your file, please</h1>
       <p>Drop a <code>.json</code>, <code>.lottie</code>, <code>.tgs</code> or <code>.riv</code> file here. It stays in your browser.</p>
-      <p>The original plays at once. Bloddie prepares the version for your visitors in the meantime, and shows it when it is ready.</p>
+      <p>The original plays right away. Bloddie optimizes it in the background and shows the result when it is ready.</p>
       <p><label class="push pick"><input type="file" id="file" accept=".json,.lottie,.tgs,.riv,application/json" />Pick a file</label></p>
       <p class="ready">Or one of ours: {Object.entries(samples).map(([id, { name }], i) => <>{i > 0 && ', '}<a href={`#${id}`}>{name}</a></>)}.</p>
       <p id="said" role="status"></p>
@@ -54,7 +54,7 @@ import { samples } from '../data/samples.ts'
       </figure>
       <div id="use" hidden>
         <h2>use it</h2>
-        <p>Add the <a class="out" href={`${repository}/blob/main/packages/vite/README.md`}>plugin of your build tool</a>. Then write this, with your original file. The build does the rest.</p>
+        <p>Add the <a class="out" href={`${repository}/blob/main/packages/vite/README.md`}>plugin for your build tool</a>. Then use your original file like this. The build does the rest.</p>
         <pre tabindex="0"><code id="recipe">{'<bloddie-player src="./logo.json"\n  autoplay loop></bloddie-player>'}</code></pre>
       </div>
       <a id="save" download hidden>Download the optimized file</a>

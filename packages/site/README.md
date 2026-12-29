@@ -46,9 +46,16 @@ Bloddie is an optimizer for Lottie and Rive animations, as SVGO is for SVG files
 - Lottie and Rive are not on the same level yet. Never write as if they were.
 - The three results have one color each, in all animations and texts: bone for CSS, red for compiled, dark red for the full engine.
 
+### Layout
+
+Sections take turns: text on the left, on the right (`turned`), or on top (`lying`). Don't put more than two of the same kind after each other. On a phone, the text always comes first.
+
 ## How to write the texts
 
 - Write short sentences that somebody understands who has never heard of Bloddie. Use capitals where they belong.
+- Short is not choppy. Join sentences that belong together, and read the text aloud.
+- Don't explain what the picture next to it shows, or what every web developer knows.
+- Say everything once. If you see it in two places, delete one.
 - Labels, tabs, tables and lists are not sentences. They start with a small letter.
 - A joke may come after the fact, not instead of it.
 - Below a chart, write in this order: what it shows, what that means for a visitor, and how it was measured.
@@ -71,7 +78,7 @@ downloads them only after a visitor presses "start".
 
 - `src/scripts/players.ts` lists the players. `src/scripts/contestants.ts` starts them, in a frame of their own.
 - `benchmark/` has the files. All are examples of LottieFiles and Rive. Don't add our own, and don't choose files because Bloddie is good at them.
-- Under "see it yourself", the same files play on [the stage](#the-stage), as many as the visitor chooses. That part measures nothing for the results.
+- Under "check it yourself", the same files play on [the stage](#the-stage), as many as the visitor chooses. That part measures nothing for the results.
 - A page can't see everything: a worker looks free there, although it uses the processor. `scripts/bench-lab.ts` measures the same pages from the outside. It counts all threads, all bytes, and what is
   on the screen.
 - The page begins with the results of that script, from `benchmark/lab.json`. Below them, visitors can check it themselves. To renew them, run `TO=benchmark/lab.json node scripts/bench-lab.ts`. Then check that the text above the tables is still true.

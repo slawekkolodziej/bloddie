@@ -332,7 +332,8 @@ test('the one that needs the full engine comes when somebody asks for it, and th
   expect(loaded.filter((it) => /resident|engine|lottie/.test(it))).toEqual([])
   await page.locator('#sing').click()
   await expect(page.locator('#resident img')).toHaveCount(0, { timeout: 15000 })
-  expect(await moves(page, page.locator('#resident'))).toBe(true)
+  const cell = page.frameLocator('#resident iframe').locator('#red'), first = await draws(cell)
+  await expect.poll(() => draws(cell)).not.toBe(first)
   expect(page.frames().length).toBe(2)
 })
 
@@ -737,7 +738,7 @@ test('neither the runner in the air nor the swimmer is cut off at the top, howev
     expect(await drawnIn(page, { x, y: y + height * 0.2, width: wide, height: height * 0.3 }), `there is a swimmer at ${width}`).toBe(true)
     await page.evaluate(() => (document.querySelector('main')!.style.visibility = ''))
     // What is written on the sea keeps to the column.
-    const [text, column] = await page.evaluate(() => ['.sea p', '#plays'].map((it) => document.querySelector(it)!.getBoundingClientRect().left))
+    const [text, column] = await page.evaluate(() => ['.sea p', '#hood'].map((it) => document.querySelector(it)!.getBoundingClientRect().left))
     expect(text).toBeCloseTo(column!, 0)
   }
 })

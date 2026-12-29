@@ -365,7 +365,7 @@ footer a { cursor: pointer }
   .lying h2 { grid-column: 1 / -1 }
   .pair { gap: 0 16px }
   .count { padding: 18px 16px 20px }
-  .count i:not(.too) { display: none }
+  .count i { display: none }
   .count ul { min-height: calc((1 - var(--rest)) * var(--high) + 175px) }
 }
 /* On a phone one card is there at a time, and one swipes to the other. */
@@ -533,6 +533,6 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
   /* Before its player is there. */
   .js .plain #links::before { content: ""; position: absolute; z-index: -1; width: 660px; height: 660px; border-radius: 50%; background: var(--red); right: -374px; top: -337px }
 }
-@media (max-width: 380px) { .count .too { display: none } .count ul { min-height: calc((1 - var(--rest)) * var(--high) + 240px) } .count li b { font-size: 20px; margin-right: 0 } .count li span { font-size: 13px } }
+@media (max-width: 380px) { .count ul { min-height: calc((1 - var(--rest)) * var(--high) + 240px) } .count li b { font-size: 20px; margin-right: 0 } .count li span { font-size: 13px } }
 @media (max-width: 350px) { nav a.out::after { content: none } }
 @media (max-width: 600px) { .sea > div, .sea > div > div { display: grid; gap: 14px } }

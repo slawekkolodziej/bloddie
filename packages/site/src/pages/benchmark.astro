@@ -19,7 +19,7 @@ const units = ['KB', 'ms', 'ms', 'ms', 'ms', 'MB'], { kbit, rtt } = lab.lines['4
   <Nav here="benchmark" />
   <main id="main" class="race">
     <h1>benchmark</h1>
-    <p>Bloddie shows the first frame sooner than the others, and needs the least of everything for Rive files. But for Lottie files, <span class="whole">lottie-web</span> light is smaller, starts to move a little sooner, and needs as little of the CPU.</p>
+    <p>Bloddie shows the first frame sooner than the others. For Rive files, it also has the smallest download and needs the least CPU, GPU and memory. For Lottie files, <span class="whole">lottie-web</span> light is smaller, starts to move a little sooner, and needs as little CPU.</p>
     <p class="fine">We measured this on our computer. You can <a href="#yourself">check it yourself</a>.</p>
     {outside.map(({ format, rows, best }) => (
       <div class="wide-table" tabindex="0" role="region" aria-label={`${format === 'rive' ? 'Rive' : 'Lottie'} players, measured from the outside`}>
@@ -29,11 +29,11 @@ const units = ['KB', 'ms', 'ms', 'ms', 'ms', 'MB'], { kbit, rtt } = lab.lines['4
         </table>
       </div>
     ))}
-    <p>A script opens the same pages with each player and watches the whole browser from the outside: what is on the screen, what comes over the line, and how much work all of its processes do. No player reports anything about itself, and a worker is not free.</p>
+    <p>A script opens the same page with each player and measures the whole browser from the outside: what is on the screen, what it downloads, and how much all of its processes work. No player reports its own numbers, and workers count, too.</p>
     <p class="fine">Less is better everywhere, and the best of each column is underlined. Player size, first frame and animation starts: a first visit to a page with one animation, over {kbit / 1000} Mbit/s with {rtt} ms for each round trip, the median of all files. The player size is all that such a page downloads, so the animation is in it, too. CPU and GPU: milliseconds of work in each second while 9 animations play at 60 fps. They and the memory are without what an empty page needs. {lab.date}, Chromium {lab.browser.split('.')[0]}, {lab.machine.replace(/ \d+-Core Processor/, '')}, Linux. <a class="out" href={`${repository}/blob/main/packages/site/scripts/bench-lab.ts`}>The script</a></p>
 
     <h2 id="yourself">check it yourself</h2>
-    <p>Don't take our word for it. The files of the benchmark play here, with Bloddie, with a competitor, or with both and a line between them. Then make the page work for two seconds, as a shop does when it opens its cart.</p>
+    <p>Don't take our word for it. Play the files of the benchmark with Bloddie, with a competitor, or with both, split by a line that you can drag. Then block the page for two seconds and see which one keeps moving.</p>
     <div class="groups" role="group" aria-label="What to compare">
       <button type="button" data-format="lottie" aria-pressed="true"><b>Lottie</b>9 ways to play</button>
       <button type="button" data-format="rive" aria-pressed="false"><b>Rive</b>3 ways to play</button>
@@ -47,7 +47,7 @@ const units = ['KB', 'ms', 'ms', 'ms', 'ms', 'MB'], { kbit, rtt } = lab.lines['4
     </Stage>
 
     <h2>run it on your device</h2>
-    <p>Your device plays the same animations in each player, and more of them each time, until they are not smooth any more. It takes about 5 minutes for Lottie and 2 for Rive, whichever you have chosen above. Nothing of it is loaded before you press start.</p>
+    <p>Each player gets the same animations, and more of them each time, until they are not smooth any more. It takes about 5 minutes for Lottie and 2 for Rive, whichever you chose above. Nothing loads before you press start.</p>
     <div class="actions"><button type="button" class="push" id="go">start</button><button type="button" class="push quiet" id="copy" hidden>copy the results</button></div>
     <p id="now" role="status">Keep this page open and don't scroll while it runs.</p>
     <div class="stage" id="stage" hidden></div>

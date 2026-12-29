@@ -76,7 +76,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
     <div class="intro">
       <Bloddie src={mark} data-name="mark" segment="0,540" data-inside={`${base}/inside${html}`} autoplay loop role="img" aria-label="bloddie" class="mark" width={700} height={420} />
       <h1>Meet the missing <span>animation optimizer.</span></h1>
-      <p class="lead">Your build already shrinks images, CSS and JavaScript. Bloddie does the same for <em>Lottie</em> and <em>Rive</em> animations. It turns them into lighter versions that look the same, and your page loads only the parts of the player that it needs. <span class="phrase">Sometimes that is none.</span></p>
+      <p class="lead">Your build already shrinks images, CSS and JavaScript. Bloddie does the same for <em>Lottie</em> and <em>Rive</em> animations. It makes lighter versions that look the same, and ships only the player code that your page needs. <span class="phrase">Sometimes that is none.</span></p>
       <p class="actions"><a class="push" href={`${base}/try${html}`}>try your animation</a><a class="push quiet" href={`${base}/benchmark${html}`}>see the benchmark</a></p>
       <Tabs id="get" label="How to get it" tabs={{ npm: 'npm', pnpm: 'pnpm', yarn: 'yarn', bun: 'bun' }}>
         <div slot="npm"><pre tabindex="0"><code>npm install bloddie</code></pre></div>
@@ -99,8 +99,8 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
     <section aria-labelledby="count" class="lying">
       <div class="about">
         <h2 id="count">blood count</h2>
-        <p>We collected {collected.lottie.files} Lottie and {collected.rive.files} Rive files from websites, apps and open source projects. Then we ran a normal build on each of them. Each format has its own tube.</p>
-        <p>The build compares every result with the original at many moments. If it sees a difference in a Lottie file, it keeps the full engine. That finds most mistakes, but it can't promise that every pixel is the same. <a class="out" href={`${repository}/blob/main/docs/corpus.md#what-a-build-makes-of-it`}>How we counted</a></p>
+        <p>We collected {collected.lottie.files} Lottie and {collected.rive.files} Rive files from websites, apps and open source projects. We tested Bloddie on each of them. Here are the results.</p>
+        <p>Bloddie compares its frames with the original ones. If they differ, it keeps the full engine. This catches most mistakes, but it can't promise that every pixel is the same. <a class="out" href={`${repository}/blob/main/docs/corpus.md#what-a-build-makes-of-it`}>How we counted</a></p>
       </div>
       <div class="counts">
         <div class="flip" id="flip"><button type="button" aria-pressed="true">lottie</button><button type="button" aria-pressed="false">rive</button></div>
@@ -113,7 +113,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
               <ul>
                 <li class="is-css"><b>{collected.lottie.share.css}%</b> <span>pure css</span> <small>{collected.lottie.css} files<i>. No player, no script.</i></small></li>
                 <li class="is-compiled"><b>{collected.lottie.share.compiled}%</b> <span>compiled</span> <small>{collected.lottie.compiled} files. All of them on a page share one small player.</small></li>
-                <li class="is-engine"><b>{collected.lottie.share.rest}%</b> <span>full engine</span> <small>Only {collected.lottie.rest} files needed it. Often a font or an image is missing. If the author adds it, the file may not need the engine any more.</small></li>
+                <li class="is-engine"><b>{collected.lottie.share.rest}%</b> <span>full engine</span> <small>Only {collected.lottie.rest} files needed it, often because a font or an image is missing. Adding it can be enough to get rid of the engine.</small></li>
               </ul>
             </div>
           </article>
@@ -124,8 +124,8 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
               <Bloddie src={countRive} render="raster" data-name="count-rive" autoplay loop role="img" aria-label="A test tube for Rive. A thin layer of CSS floats on top, and compiled files fill most of it. Below them, the files that don't work yet are asleep. Somebody shakes it, and it settles again." width={240} height={620} />
               <ul>
                 <li class="is-css"><b>{collected.rive.share.css}%</b> <span>pure css</span> <small>{collected.rive.css} files</small></li>
-                <li class="is-compiled"><b>{collected.rive.share.compiled}%</b> <span>compiled</span> <small>{collected.rive.compiled} files<i class="too">. They share a small player, too.</i></small></li>
-                <li class="is-not"><b>{collected.rive.share.rest}%</b> <span>not yet</span> <small>{collected.rive.rest} files don't work, as we have no full engine for Rive. Many have scripts, which only Rive's own player can run. <a href="#plays">See what else is missing</a>.</small></li>
+                <li class="is-compiled"><b>{collected.rive.share.compiled}%</b> <span>compiled</span> <small>{collected.rive.compiled} files</small></li>
+                <li class="is-not"><b>{collected.rive.share.rest}%</b> <span>not yet</span> <small>{collected.rive.rest} files don't work yet. Many have scripts, which only Rive's own player can run, and Bloddie has no full engine for Rive. <a href="#plays">See what else is missing</a>.</small></li>
               </ul>
             </div>
           </article>
@@ -137,12 +137,12 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
     <section aria-labelledby="build">
       <div class="about">
         <h2 id="build">the diagnosis</h2>
-        <p>You import an animation. The build decides how to ship it, and tells you what it chose and why.</p>
+        <p>Import an animation, and the build decides how to ship it. It also tells you why.</p>
         <ol>
           <li>It tries <strong>CSS</strong> first.</li>
-          <li>If CSS can't show it, or if it gets too large, it <strong>compiles</strong> the file.</li>
+          <li>If CSS can't play it, or gets too large, it <strong>compiles</strong> the file.</li>
           <li>It compares the result with the original.</li>
-          <li>If they differ, it keeps the file and takes the <strong>full engine</strong>.</li>
+          <li>If they differ, it keeps the Lottie file and uses the <strong>full engine</strong>.</li>
         </ol>
         <p>All Lottie files on a page share one player: the small one or the full engine, never both.</p>
       </div>
@@ -151,13 +151,13 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
           <li class="is-css">
             <Bloddie src={platelet} data-name="platelet" autoplay loop role="img" aria-label="A platelet floats and waves." width={260} height={260} />
             <h3>pure css</h3>
-            <p>The browser plays it by itself. It moves even with scripts turned off.</p>
+            <p>The browser plays it without any player, even if JavaScript is off.</p>
             <dl><div><dt>lottie</dt><dd><data value="platelet.json"></data></dd></div><div><dt>after</dt><dd><data value="platelet.size"></data></dd></div><div><dt>player</dt><dd>none</dd></div></dl>
           </li>
           <li class="is-compiled">
             <Bloddie src={cells} data-name="cells" autoplay loop role="img" aria-label="Under a microscope: red blood cells drift by while a stern white one follows a germ." width={260} height={260} />
             <h3>compiled</h3>
-            <p>Everything that can be worked out before is worked out by the build. The player only has to draw.</p>
+            <p>The build does the math in advance, so the small player only has to draw.</p>
             <dl><div><dt>lottie</dt><dd><data value="cells.json"></data></dd></div><div><dt>after</dt><dd><data value="cells.size"></data></dd></div><div><dt>player</dt><dd>{player} KB, shared</dd></div></dl>
           </li>
           <li class="is-engine">
@@ -168,7 +168,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             <p class="hint"><button type="button" class="link" id="sing">load it here</button></p>
           </li>
         </ul>
-        <p class="fine">Smaller isn't always better for each file alone. The platelet got larger as CSS, but it needs no player. If all animations on a page are like this, that saves about {player} KB. If something else needs the player anyway, it does not.</p>
+        <p class="fine">A larger file can still make a smaller page. The platelet grew as CSS, but it needs no player. That saves about {player} KB, unless another animation on the page needs the player anyway.</p>
         <details class="made">
           <summary>what the build made of all Lottie files on this page</summary>
           <figure class="press">
@@ -189,14 +189,14 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       <div class="slide" id="slide" data-to={`${base}/try${html}`}>
       <div class="about">
         <h2 id="sample">bring a sample</h2>
-        <p>Drop one of your own animations here. You see it before and after, with all sizes, and next to other players.</p>
-        <p>All of it happens in your browser. Your file is not uploaded.</p>
+        <p>Drop an animation here to see it before and after, with all sizes, and next to other players.</p>
+        <p>Everything runs in your browser. Nothing is uploaded.</p>
       </div>
       <div class="bring">
         <p class="big">What would Bloddie make of yours?</p>
         <p class="actions"><label class="push pick hint"><input type="file" id="mine" accept=".json,.lottie,.tgs,.riv,application/json" />pick a file</label><a class="push nojs" href={`${base}/try${html}`}>open the lab</a></p>
         <p class="fine hint">A <code>.json</code>, <code>.lottie</code>, <code>.tgs</code> or <code>.riv</code> file. <span id="lost" role="status"></span></p>
-        <p class="ready hint">No file at hand? Take one of ours: {Object.entries(samples).map(([id, { name }], i) => <>{i > 0 && ', '}<a href={`${base}/try${html}#${id}`}>{name}</a></>)}.</p>
+        <p class="ready hint">No file at hand? Try one of ours: {Object.entries(samples).map(([id, { name }], i) => <>{i > 0 && ', '}<a href={`${base}/try${html}#${id}`}>{name}</a></>)}.</p>
       </div>
       </div>
     </section>
@@ -204,9 +204,8 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
     <section aria-labelledby="sight" class="turned roomy">
       <div class="about">
         <h2 id="sight">at first sight</h2>
-        <p>An animation usually is a hole in your page until its player has loaded. With Bloddie, your visitors see the animation <strong>together with your text</strong>.</p>
-        <p>The build puts the <strong>first frame</strong> into your HTML. Later, the player takes over from that same frame. Nothing shifts, and nothing flashes.</p>
-        <p>This happens by itself. You don't need a placeholder.</p>
+        <p>Most animations leave a hole in your page until their player has loaded. With Bloddie, visitors see the animation <strong>together with your text</strong>.</p>
+        <p>The build puts the <strong>first frame</strong> into your HTML, and the player takes over from there. Nothing shifts or flashes, and you don't need a placeholder.</p>
       </div>
       <div class="visits" id="visits">
         {/* What comes less than a frame after the text comes with it. */}
@@ -228,7 +227,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
           </figure>
         ))}
         <p class="actions"><button type="button" class="push" id="visit">load both again</button><span class="clock" aria-hidden="true">page clock: <b id="page-clock">{seconds(Math.max(cost.raster.ms, cost.light.ms))}</b></span></p>
-        <p class="fine">The same page on a slow phone, played back four times slower. To be fair, <span class="whole">lottie-web</span> light moves a little sooner. But until then, there is a hole in your page. Measured in Chromium, with a processor slowed down 4×, 1.6 Mbit/s and an empty cache.</p>
+        <p class="fine">The same page on a slow phone, played back at a quarter of the speed. <span class="whole">lottie-web</span> light starts to move a little sooner, but leaves a hole until then. Measured in Chromium (CPU slowed down 4×, 1.6 Mbit/s, empty cache).</p>
       </div>
     </section>
 
@@ -240,9 +239,8 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
     <section aria-labelledby="idle" class="test">
       <div class="about">
         <h2 id="idle">a steady pulse</h2>
-        <p>Your page stays quick while animations play, and the animations go on while your page is busy.</p>
-        <p>Every germ in this dish is an animation, <strong>37</strong> in all. Make the page busy and see for yourself.</p>
-        <p>It works because a worker draws them, not the main thread.</p>
+        <p>Your page stays responsive while animations play, and they keep playing while your page is busy.</p>
+        <p>Every germ in this dish is an animation, <strong>37</strong> in all. A worker draws them, so the main thread stays free.</p>
         <p><span class="hint">Click a germ to <button type="button" class="link" id="squash">squash it</button>. It grows back.</span></p>
       </div>
       <div class="lab">
@@ -253,7 +251,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
         </div>
         <div class="trial" id="trial">
           <h3>a small clinical trial</h3>
-          <p class="what">Every page has one main thread, and a heavy script can block it. When this happens, buttons don't answer and most animations freeze. This button is such a script. It clogs the main thread of this page for <strong>two seconds</strong>, then the flow is back. Watch the germs: do they keep moving?</p>
+          <p class="what">The button clogs the main thread of this page for <strong>two seconds</strong>, as a heavy script would. Do the germs keep moving?</p>
           <div class="groups" role="group" aria-label="Which player draws the germs">
             <button type="button" aria-pressed="true" value="medicine"><b>medicine</b> bloddie</button>
             <button type="button" aria-pressed="false" value="placebo"><b>placebo</b> {control}</button>
@@ -267,7 +265,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
               <tr data-group="placebo"><th scope="row">lottie-web</th><td>–</td><td>–</td><td>–</td></tr>
             </tbody>
           </table>
-          <p class="fine">FPS means frames per second, counted live in your browser. Many displays show 60 at best, and newer ones 120. Both players draw the same germs at the same size. <span class="whole">lottie-web</span> draws on the main thread, so it stops when the thread does. <span class="fox">In Firefox, the germs may freeze with Bloddie, too: its worker keeps drawing, but Firefox does not show it.</span></p>
+          <p class="fine">Frames per second, counted live in your browser. Your display sets the limit, often 60 or 120. Both players draw the same germs at the same size, but <span class="whole">lottie-web</span> does it on the main thread, so it freezes together with it. <span class="fox">In Firefox, the germs may freeze with Bloddie, too: its worker keeps drawing, but Firefox does not show it.</span></p>
         </div>
         <p class="calm">You asked for less motion, so these stand still.</p>
       </div>
@@ -291,7 +289,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             { name: 'lottie-web', value: cost.lottie.kb },
             { name: 'full engine', value: cost.live.kb, ours: true, note: 'any file, all features' },
           ])} />
-          <p class="fine">What a visitor downloads: the page, the player and one animation, all zipped. Each further animation adds only its own file. The full engine is the largest, so a build uses it only when a file needs it.</p>
+          <p class="fine">The zipped download of a page, the player and one animation. More animations add only their own files. The build uses the full engine only when a file needs it.</p>
         </div>
         <div slot="start">
           <Bars head="until you see it, then until it moves" unit="ms, less is better" rows={best([
@@ -302,7 +300,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             { name: 'lottie-web', value: cost.lottie.seen, then: cost.lottie.ms },
             { name: 'full engine', value: cost.live.seen, then: cost.live.ms, ours: true, note: 'without a build' },
           ])} />
-          <p class="fine">On a slow device with a slow connection. With a build, you see the first frame <a href="#sight">together with the text</a>. To be fair, <span class="whole">lottie-web</span> light moves a little sooner than a compiled file. Measured in Chromium, with a processor slowed down 4×, 1.6 Mbit/s and an empty cache.</p>
+          <p class="fine">With a build, the first frame comes <a href="#sight">together with the text</a>. <span class="whole">lottie-web</span> light starts to move a little sooner than a compiled file. Measured in Chromium (CPU slowed down 4×, 1.6 Mbit/s, empty cache).</p>
         </div>
         <div slot="work">
           <Bars head="the main thread, while a small animation plays" unit="ms per second, less is better" rows={best([
@@ -312,7 +310,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             { name: 'lottie-web', value: cost.lottie.busy },
             { name: 'lottie-web light', value: cost.light.busy },
           ])} />
-          <p class="fine">How long the main thread is busy in each second. With Bloddie, the drawing happens elsewhere, so your page stays free to scroll and answer. Measured in Chromium with the drop from <a href="#types">blood types</a>, on a processor slowed down 4×.</p>
+          <p class="fine">How long the main thread is busy in each second. Bloddie draws in a worker, so scrolling and clicks stay quick. Measured in Chromium with the drop from <a href="#types">blood types</a> (CPU slowed down 4×).</p>
         </div>
         <div slot="phone">
           <table class="grid">
@@ -326,7 +324,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
               ))}
             </tbody>
           </table>
-          <p class="fine">Frames per second on an iPhone, 60 at best. Six animations from live websites. Half of them run well in any player. The other half is why Bloddie exists. To be fair, <span class="whole">lottie-web</span>'s canvas draws a sharper picture here: 3×3 pixels per point, Bloddie 2×2.</p>
+          <p class="fine">Frames per second on an iPhone (60 at best), for six animations from live websites. Half of them run well in any player. The other half is why Bloddie exists. <span class="whole">lottie-web</span>'s canvas draws a sharper picture here, at a pixel ratio of 3. Bloddie uses 2.</p>
         </div>
         <div slot="frame">
           <table class="grid">
@@ -340,18 +338,18 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
               ))}
             </tbody>
           </table>
-          <p class="fine">How long the processor (cpu) and the graphics chip (gpu) work on one frame. Less is better. Averages of 10 files from websites, in Chromium on a fast desktop. On even larger canvases it is mixed: <span class="whole">lottie-web</span>'s SVG is easier on the processor for {large.cpu} of {large.all} files, Bloddie on the graphics chip for {large.gpu}.</p>
+          <p class="fine">CPU and GPU time for one frame, less is better. Averages of 10 files from websites, in Chromium on a fast desktop. On even larger canvases it is mixed: <span class="whole">lottie-web</span>'s SVG needs less CPU for {large.cpu} of {large.all} files, Bloddie less GPU for {large.gpu}.</p>
         </div>
         <div slot="looks">
           <Bars head="same picture as after effects" unit={`of ${faithful.files}, more is better`} most={faithful.files} rows={faithful.rows} />
-          <p class="fine">{faithful.files} test files, each with one feature of After Effects. How many of them look the same as there? With Bloddie, all of them.</p>
+          <p class="fine">{faithful.files} test files, each with one feature of After Effects. With Bloddie, all of them look the same as in After Effects.</p>
         </div>
         <div slot="rive">
           <table class="grid three">
             <thead><tr><th scope="col">rive files</th>{outside.rows.map(({ name, ours }) => <th scope="col" class={ours && 'ours'}>{name}</th>)}</tr></thead>
             <tbody>{outside.what.map((what, i) => <tr><th scope="row">{what}</th>{outside.rows.map(({ ours, values }) => <td class:list={[ours && 'ours']}><b>{values[i]} {outside.units[i]}</b><span class="bar" style={`--w:${Math.round((values[i]! / Math.max(...outside.rows.map((it) => it.values[i]!))) * 100)}%`}></span></td>)}</tr>)}</tbody>
           </table>
-          <p class="fine">Less is better. The download is a whole page with one animation. CPU and GPU are milliseconds of work in each second while 9 animations play. The files are examples by Rive that Bloddie can play. <a href={`${base}/benchmark${html}`}>How we measured</a></p>
+          <p class="fine">Less is better. The download is a whole page with one animation. CPU and GPU are ms of work per second while 9 animations play. The files are examples by Rive that Bloddie can play. <a href={`${base}/benchmark${html}`}>How we measured</a></p>
         </div>
       </Tabs>
     </section>
@@ -359,8 +357,8 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
     <section aria-labelledby="use">
       <div class="about">
         <h2 id="use">how to use</h2>
-        <p>Import an animation. Use it like an image. The build does the rest.</p>
-        <p>Your designers can keep their tools: Bloddie reads the files they export today.</p>
+        <p>Import an animation and use it like an image. The build does the rest.</p>
+        <p>Your designers can keep their tools. Bloddie reads the files they already export.</p>
       </div>
       <Tabs id="how" label="How to use it" tabs={Object.fromEntries(Object.entries(how).map(([key, { name }]) => [key, name]))}>
         {Object.entries(how).map(([key, { say, code }]) => <div slot={key}><p>{say}</p><Code code={code} /></div>)}
@@ -370,7 +368,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
     <section aria-labelledby="types" class="lying">
       <div class="about">
         <h2 id="types">blood types</h2>
-        <p>Attributes decide how an animation plays. These are the four types. Click one to play it.</p>
+        <p>Attributes decide how an animation plays. Click one to try it.</p>
         <div class="actions"><button type="button" class="push" id="rhesus" aria-pressed="false">Rhesus <span>+</span></button> <p class="fine">Rhesus negative plays backwards.</p></div>
       </div>
       <ul class="types" id="bank">
@@ -389,7 +387,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
       <div class="about">
         <h2 id="plays">compatibility</h2>
         <p>Bloddie plays most of what After Effects can export to Lottie.</p>
-        <p>With Rive we are not that far yet: about {Math.round(collected.rive.light / 10)} in 10 files work today. The build tells you if yours does, and why not.</p>
+        <p>Rive is not that far yet: about {Math.round(collected.rive.light / 10)} in 10 files work today. If yours doesn't, the build tells you why.</p>
         <p><a class="out" href={`${repository}/blob/main/docs/support.md`}>Every feature, next to other players</a></p>
         <p>Chrome 103, Firefox 114, Safari 16.4 and later.</p>
       </div>
@@ -402,13 +400,13 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             <li>masks, mattes, blend modes, layer styles, motion blur</li>
             <li>blurs, glows, wipes, the puppet tool, fractal noise: over {over} effects</li>
             <li>text, its animators, text on a path</li>
-            <li>images, svg ones too, and sound</li>
+            <li>images (svg too) and sound</li>
             <li>expressions, without <code>eval</code></li>
             <li>state machines: clicks, hovering, your data</li>
           </ul>
           <ul class="not">
-            <li>3d with cameras, not reliably</li>
-            <li>effects that Bloddie doesn't know: it leaves them out, and the build doesn't tell you yet</li>
+            <li>3d with cameras is not reliable</li>
+            <li>unknown effects are left out, and the build doesn't warn you yet</li>
           </ul>
         </div>
         <div>
@@ -417,13 +415,13 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
             <li>state machines with inputs, listeners and events</li>
             <li>bones, meshes, constraints, joysticks</li>
             <li>data binding with numbers, flags, colors and choices</li>
-            <li>text in the fonts of the file, layouts, soft edges</li>
-            <li>artboards inside of the first one</li>
+            <li>text in embedded fonts, layouts, soft edges</li>
+            <li>nested artboards</li>
           </ul>
           <ul class="not">
             <li>scripts, 3d, sounds</li>
-            <li>text that your script sets</li>
-            <li>files that ask for Rive's watermark</li>
+            <li>text set from JavaScript</li>
+            <li>files that need Rive's watermark</li>
           </ul>
           <p><a class="out" href={`${repository}/blob/main/packages/rive/README.md`}>All details about Rive files</a></p>
         </div>
@@ -433,7 +431,7 @@ const css = cost.css, times = (a: number, b: number) => (a / b).toFixed(1)
     <section aria-labelledby="hood">
       <div class="about"><h2 id="hood">under the hood</h2></div>
       <div class="hood">
-        <p>The compiler and the players are written in <a class="out" href={blood}>Blood</a> and compiled to WebAssembly. One compiler does it all: in your build, on your server, and in this browser when you <a href={`${base}/try${html}`}>try a file</a>. <a class="out" href={`${repository}/blob/main/docs/architecture.md`}>How it fits together</a></p>
+        <p>The compiler and the players are written in <a class="out" href={blood}>Blood</a> and compiled to WebAssembly. The same compiler runs in your build, on your server, and in your browser when you <a href={`${base}/try${html}`}>try a file</a>. <a class="out" href={`${repository}/blob/main/docs/architecture.md`}>How it fits together</a></p>
       </div>
     </section>
 

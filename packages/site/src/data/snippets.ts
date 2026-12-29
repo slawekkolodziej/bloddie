@@ -2,7 +2,7 @@
 export const how = {
   vite: {
     name: 'vite',
-    say: 'A plugin, and no script to add. It turns each file into the smallest version that looks the same.',
+    say: 'Add the plugin. It turns each file into the smallest version that looks the same, and adds the player if one is needed.',
     code: `// vite.config.js
 import bloddie from 'bloddie/vite'
 export default { plugins: [bloddie()] }
@@ -26,7 +26,7 @@ export default { tools: { rspack: { plugins: [new BloddiePlugin()] } } }
   },
   esbuild: {
     name: 'esbuild',
-    say: 'esbuild does not read HTML, so a script puts the animation into the page.',
+    say: 'esbuild does not read HTML, so you add the animation from JavaScript.',
     code: `// build.mjs
 import * as esbuild from 'esbuild'
 import bloddie from 'bloddie/esbuild'
@@ -41,7 +41,7 @@ document.querySelector('#hero').innerHTML =
   },
   bun: {
     name: 'bun',
-    say: '1.4 and later. It finds the animations in your HTML and in your scripts.',
+    say: 'Bun 1.4 and later. The plugin finds the animations in your HTML and in your scripts.',
     code: `// build.mjs
 import bloddie from 'bloddie/bun'
 await Bun.build({ entrypoints: ['./index.html'],
@@ -61,7 +61,7 @@ import hero from './hero.json?bloddie'
   },
   react: {
     name: 'react',
-    say: '18 and 19, server components too. The import brings the player that the file needs.',
+    say: 'React 18 and 19, with server components. The import brings only the player that the file needs.',
     code: `import { Bloddie } from 'bloddie/react'
 import hero from './hero.json?bloddie'
 
@@ -69,7 +69,7 @@ import hero from './hero.json?bloddie'
   },
   vue: {
     name: 'vue',
-    say: '3.5 and later.',
+    say: 'Vue 3.5 and later.',
     code: `<script setup>
 import { Bloddie } from 'bloddie/vue'
 import hero from './hero.json?bloddie'
@@ -81,7 +81,7 @@ import hero from './hero.json?bloddie'
   },
   svelte: {
     name: 'svelte',
-    say: '5 and later.',
+    say: 'Svelte 5 and later.',
     code: `<script>
   import { Bloddie } from 'bloddie/svelte'
   import hero from './hero.json?bloddie'
@@ -91,7 +91,7 @@ import hero from './hero.json?bloddie'
   },
   html: {
     name: 'html',
-    say: 'One element and one line of script. The full engine loads when an animation is about to be visible.',
+    say: 'One element and one line of script, without a build. The full engine loads when an animation is about to be visible.',
     code: `<script type="module">
   import 'bloddie/element'
 </script>
@@ -101,7 +101,7 @@ import hero from './hero.json?bloddie'
   },
   js: {
     name: 'js api',
-    say: 'A canvas, and options you can change while it plays. For files that are not part of your build, there is optimize().',
+    say: 'Play on a canvas, and change the options at any time. For files outside of your build, run optimize() on your server.',
     code: `import { Player } from 'bloddie'
 
 const player = new Player(canvas, { src: 'hello.lottie', autoplay: true })
