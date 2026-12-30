@@ -225,7 +225,7 @@ for (const name of names) {
       await page.goto(made(name).build + path(name, 'neighbors'))
       await expect.poll(async () => (await kinds(page)).sort()).toEqual([['door', 'riv'], ['line', 'compiled']])
       await is(page, '#door', RED)
-      expect(warned.filter((text) => /smaller player/.test(text)).length).toBe(1)
+      expect(warned.filter((text) => text.includes('Check for missing or mismatched files in levels/'))).toHaveLength(1)
       const whole = ['riv', 'compiled'].flatMap((folder) => readdirSync(new URL(`../${folder}/`, riv)).filter((file) => file.endsWith('.wasm')).map((file) => readFileSync(new URL(`../${folder}/${file}`, riv)).toString('base64')))
       expect(finished.filter((body) => whole.includes(body)).length).toBe(2)
     })
