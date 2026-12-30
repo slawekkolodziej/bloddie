@@ -1,7 +1,7 @@
 /** A typed face for the WebAssembly ABI (docs/abi.md). Nothing here knows about canvases or the page. */
 import { Cmd } from '../protocol.ts'
 import type { AnimationInfo } from '../types.ts'
-import { bit, loadActs, loadFilm, once, parts, type Part } from './load.ts'
+import { bit, loadActs, loadFilm, loadMachine, once, parts, type Part } from './load.ts'
 import { ZIP } from './modules.ts'
 
 export interface Exports {
@@ -95,7 +95,7 @@ export class Engine {
   #coming = new Map<Part, Promise<void>>()
   #h = 0n
   #films = new Map<number, Promise<Engine>>()
-  acts = loadActs
+  acts = () => Promise.all([loadActs(), loadMachine()])
   #scratch: number
 
   constructor({ exports, extend }: Core) {

@@ -11,9 +11,9 @@ export function reader(owner: Engine, exports: Exports, mask: number): Engine {
   return Object.assign(films, {
     images: Promise.resolve({ show }),
     async act(animation: Animation) {
-      const [missing, { run }] = await Promise.all([owner.extend(MACHINE), owner.acts()])
+      const [missing, [{ run }, machine]] = await Promise.all([owner.extend(MACHINE), owner.acts()])
       if (missing.length) throw new Error(missing.join(', '))
-      return run(animation, Promise.resolve({ exports } as unknown as WebAssembly.Instance))
+      return run(animation, Promise.resolve({ exports } as unknown as WebAssembly.Instance), machine.run)
     },
   }) as unknown as Engine
 }
