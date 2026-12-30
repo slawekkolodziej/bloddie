@@ -7,6 +7,8 @@ import * as esbuild from 'esbuild'
 import { bunPath, listen, site } from '../../core/test/adapters.ts'
 import { kinds, watch } from '../../core/test/page.ts'
 import { serve } from '../../core/test/serve.ts'
+import { chirp, tape } from '../../player/test/chirp.ts'
+import { bell } from '../../rive/test/make.ts'
 
 /** Shows an import, with one that loads later. */
 const shows = (query: string, id = 'here') => `import { markup } from 'bloddie/markup'
@@ -35,14 +37,18 @@ function bun(root: string, how: string) {
   return stdout + stderr
 }
 
-async function plays(page: Page, folder: string, script: string | undefined, kind: string, type = 'type="module"') {
+async function plays(page: Page, folder: string, script: string | undefined, kind: string, type = 'type="module"', check?: () => Promise<void>) {
   if (script) writeFileSync(`${folder}/index.html`, `<!doctype html><meta charset="utf-8"><title>test</title><body><script ${type} src="${script}"></script></body>`)
   const host = await serve(folder)
   const { wrong } = watch(page)
   await page.goto(host.url)
   await expect.poll(async () => (await kinds(page)).map(([, kind]) => kind), { timeout: 15_000 }).toEqual([kind])
-  expect(wrong).toEqual([])
-  host.close()
+  try {
+    await check?.()
+    expect(wrong).toEqual([])
+  } finally {
+    host.close()
+  }
 }
 
 for (const [kind, script] of [['compiled', COMPILED], ['engine', ENGINE], ['riv', RIV]] as const) {
@@ -70,11 +76,19 @@ for (const [kind, script] of [['compiled', COMPILED], ['engine', ENGINE], ['riv'
 }
 
 test('.riv files that no build has seen play with bloddie/riv, in both', async ({ page }) => {
-  const { root } = make('whole', { 'main.js': WHOLE })
+  const { root, write } = make('whole', { 'main.js': WHOLE })
+  write('door.riv', bell(chirp(1)))
+  await page.addInitScript(tape)
   await build(root, { loader: { '.riv': 'file' } })
-  await plays(page, `${root}dist`, 'main.js', 'engine')
   bun(root, `entrypoints: ['./main.js'], outdir: './bun'`)
-  await plays(page, `${root}bun`, 'main.js', 'engine')
+  for (const folder of ['dist', 'bun']) {
+    await plays(page, root + folder, 'main.js', 'engine', 'type="module"', async () => {
+      const door = page.locator('bloddie-player')
+      await door.evaluate((it: any) => it.player.set({ sound: true }))
+      await door.click()
+      await expect.poll(() => page.evaluate(() => window.given.all)).toBe(1)
+    })
+  }
 })
 
 test.describe('without a browser', () => {
