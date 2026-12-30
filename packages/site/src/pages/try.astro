@@ -24,6 +24,9 @@ import { samples } from '../data/samples.ts'
     </div>
     <Stage>
       <Bloddie src={mark} render="engine" id="patient" autoplay loop role="img" aria-label="Your animation" width={700} height={420} />
+      <div id="compiling" role="progressbar" aria-label="Optimizing animation" aria-live="off" hidden>
+        <span>Optimizing…</span><i></i>
+      </div>
       <div slot="more" id="acts" hidden>
         <label>state machine<select id="machine"></select></label>
         <label>state<select id="goto"></select></label>
@@ -48,9 +51,6 @@ import { samples } from '../data/samples.ts'
         <thead><tr><td></td><th scope="col">in total</th><th scope="col">vs. Bloddie</th></tr></thead>
         <tbody></tbody>
       </table>
-      <div id="compiling" role="progressbar" aria-label="Optimizing animation" aria-live="off" hidden>
-        <span>Optimizing…</span><i></i>
-      </div>
       <p id="note"></p>
       <figure id="first" hidden>
         <img alt="The first frame of your animation" />

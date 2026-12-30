@@ -25,7 +25,7 @@ const test = base.extend<{ said: string[] }, { url: string }>({
 })
 
 /** Everything that plays, in the order of the page. */
-const players = ['.mark', '.eyepiece bloddie-player', '.count bloddie-player >> nth=0', '.count bloddie-player >> nth=1', '.is-css bloddie-player', '.outcomes .is-compiled bloddie-player', '#pulse', '.germ >> nth=18', '#sea']
+const players = ['.mark', '.eyepiece bloddie-player', '.count bloddie-player >> nth=0', '.count bloddie-player >> nth=1', '.is-css bloddie-player', '.outcomes [data-name=cells]', '#red', '#pulse', '.germ >> nth=18', '#sea']
 const scrollTo = (it: Locator) => it.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
 
 async function moves(page: Page, it: Locator, within = 8000) {
@@ -364,16 +364,15 @@ test('a file that somebody brings to the front page plays on Try, and so do the 
   await expect(page.locator('#became em')).toHaveText('pure css', { timeout: 20000 })
 })
 
-test('the one that stays a Lottie file comes when somebody asks for it, and the page keeps its player', async ({ page }) => {
+test('the cell that sings loads its modules when somebody gets there, and never vanishes', async ({ page }) => {
   const loaded: string[] = []
   page.on('request', (request) => loaded.push(new URL(request.url()).pathname))
   await page.goto('/')
-  await scrollTo(page.locator('#sing'))
   await page.waitForTimeout(500)
-  expect(loaded.filter((it) => /resident|engine|lottie/.test(it))).toEqual([])
-  // It is there all the time: how much of the picture is red, from before the click until it moves.
-  const place = page.locator('#resident'), shots = [await place.screenshot()]
-  await page.locator('#sing').click()
+  expect(loaded.filter((it) => /rig\.|\.score|engine|lottie/.test(it))).toEqual([])
+  // How much of the picture is red, from the first moment until it moves.
+  const place = page.locator('#singer'), shots: Buffer[] = []
+  await scrollTo(place)
   for (const end = Date.now() + 2500; Date.now() < end;) shots.push(await place.screenshot())
   const full = await page.evaluate((shots) => Promise.all(shots.map(async (it) => {
     const image = new Image()
@@ -386,10 +385,13 @@ test('the one that stays a Lottie file comes when somebody asks for it, and the 
   })), shots.map((it) => it.toString('base64')))
   expect(full[0]).toBeGreaterThan(500)
   expect(Math.min(...full) / full[0]!, `${full}`).toBeGreaterThan(0.85)
-  await expect(page.locator('#resident img')).toHaveCount(0, { timeout: 15000 })
-  const cell = page.frameLocator('#resident iframe').locator('#red'), first = await draws(cell)
+  const cell = page.locator('#red'), first = await draws(cell)
   await expect.poll(() => draws(cell)).not.toBe(first)
-  expect(page.frames().length).toBe(2)
+  expect(loaded.filter((it) => /engine|lottie/.test(it))).toEqual([])
+  // A key is as good as a finger.
+  await cell.evaluate((it: HTMLElementTagNameMap['bloddie-player']) => { it.player!.on('stateMachineCustomEvent', ({ eventName }) => { it.dataset.said = eventName }) })
+  await place.press('Enter')
+  await expect(cell).toHaveAttribute('data-said', 'tapped')
 })
 
 test.describe('the page for own files', () => {

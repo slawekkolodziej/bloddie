@@ -26,9 +26,11 @@ export function weigh(): AstroIntegration {
             const id = /data-name="([^"]*)"/.exec(tag)?.[1]
             if (!id || found.has(id)) continue
             const css = tag.includes('data-css')
-            const src = /\ssrc="([^"]*)"/.exec(tag)?.[1]
+            const src = /\ssrc="([^"#]*)/.exec(tag)?.[1]
             const file = src && join(folder, src.slice(base.replace(/\/$/, '').length))
-            const json = readFileSync(new URL(`../src/anim/${id}.json`, import.meta.url))
+            const source = ['json', 'lottie'].map((type) => new URL(`../src/anim/${id}.${type}`, import.meta.url)).find((it) => existsSync(it))
+            if (!source) throw new Error(`${name}: there is no ${id}`)
+            const json = readFileSync(source)
             if (!css && !(file && existsSync(file))) throw new Error(`${name}: nobody knows how large ${id} is`)
             found.set(id, { tier: css ? 'css' : file!.endsWith('.bin') ? 'compiled' : 'original', json: kb(size(json)), size: kb(css ? size(inside) : size(readFileSync(file!))), star: css && size(inside) > size(json) ? '*' : '' })
           }
