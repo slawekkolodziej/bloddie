@@ -234,6 +234,9 @@ thead th { color: var(--grey); font-size: 13px; padding-bottom: 12px }
 .bars td { display: flex; align-items: center; gap: 20px; padding: 9px 0; min-height: 60px }
 .bars td b { width: 56px; text-align: right; font-weight: 400 }
 .bars td .both { width: 92px; white-space: nowrap }
+.parts td { min-height: 0 }
+.bars.parts td b { white-space: nowrap }
+.bars.parts td .both { flex: none; width: 48px; text-align: right }
 .ours b { color: var(--red); font-weight: 600 }
 .grid td, .grid tbody th { padding: 9px 24px 9px 0 }
 .grid td { font-variant-numeric: tabular-nums }

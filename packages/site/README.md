@@ -52,6 +52,9 @@ Bloddie is an optimizer for Lottie and Rive animations, as SVGO is for SVG files
 - Lottie and Rive are not on the same level yet. Never write as if they were.
 - The three results have one color each, in all animations and texts: bone for CSS, red for compiled, dark red for original.
 
+The section "one player" takes its sizes from the build, and its shares from `src/data/corpus.json`. The site doesn't build if they don't fit together. Then run
+`packages/browser/scripts/count.ts` again.
+
 ### Layout
 
 Sections take turns: text on the left, on the right (`turned`), or on top (`lying`). Don't put more than two of the same kind after each other. On a phone, the text always comes first.

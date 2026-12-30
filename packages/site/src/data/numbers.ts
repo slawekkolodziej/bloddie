@@ -44,18 +44,46 @@ export const phone = ['A', 'B', 'C', 'D', 'E', 'F'].map((file, i) => ({ file, bl
 const pairs = table(visual, 'CPU of the whole browser and GPU, ms per frame on the development machine').map((it) => it.slice(1, 3).map((cell) => cell.split('+').map(Number)))
 export const large = { all: pairs.length, cpu: pairs.filter(([ours, svg]) => svg![0]! < ours![0]!).length, gpu: pairs.filter(([ours, svg]) => ours![1]! < svg![1]!).length }
 
+/** Shares in percent. Rounded one by one, they often add up to 99 or 101. So those that lose most by rounding down get what is missing. */
+function sharesOf(counts: number[]) {
+  const files = counts.reduce((a, b) => a + b), exact = counts.map((it) => (it / files) * 100), whole = exact.map(Math.floor), lost = (i: number) => exact[i]! - whole[i]!
+  for (const i of counts.map((_, i) => i).sort((a, b) => lost(b) - lost(a)).slice(0, 100 - whole.reduce((a, b) => a + b))) whole[i]!++
+  return whole
+}
+
 /** What a build makes of all files that we collected: packages/browser/scripts/count.ts. */
 const collect = ({ files, css, compiled, ...others }: typeof corpus.lottie) => {
   const rest = others.engine + others.failed + others.refused, grouped = (it: number) => it.toLocaleString('en')
   if (css + compiled + rest !== files) throw new Error('src/data/corpus.json: the numbers do not add up')
-  // Rounded one by one, shares often add up to 99 or 101. So the ones that lose most get what is missing.
-  const exact = [css, compiled, rest].map((it) => (it / files) * 100), whole = exact.map(Math.floor), lost = (i: number) => exact[i]! - whole[i]!
-  for (const i of [0, 1, 2].sort((a, b) => lost(b) - lost(a)).slice(0, 100 - whole.reduce((a, b) => a + b))) whole[i]!++
-  const share = { css: whole[0]!, compiled: whole[1]!, rest: whole[2]! }, light = 100 - share.rest
+  const [first = 0, second = 0, third = 0] = sharesOf([css, compiled, rest]), share = { css: first, compiled: second, rest: third }, light = 100 - third
   return { files: grouped(files), css: grouped(css), compiled: grouped(compiled), rest: grouped(rest), share, light }
 }
 /** `rest` stays as it is, or doesn't work if it is a Rive file. */
 export const collected = { lottie: collect(corpus.lottie), rive: collect(corpus.rive) }
+
+/** How many of the compiled Lottie files need which build of the player, by its size: packages/browser/scripts/count.ts. `kb` says how large a build is. */
+export function parts(kb: (build: string) => number) {
+  const groups: [name: string, builds: string[]][] = [
+    ['minimal base', ['shapes']],
+    ['+ outlines or images', ['lines', 'images']],
+    ['+ gradients and masks', ['drawings']],
+    ['+ all of the above', ['pictures']],
+    ['all modules*', ['all']],
+  ]
+  const left = new Map(Object.entries(corpus.players)), counts = groups.map(([, builds]) => builds.reduce((sum, build) => {
+    const size = `${kb(build)}`, count = left.get(size)
+    if (!count) throw new Error(`src/data/corpus.json counts no player of ${size} KB (${build}): run packages/browser/scripts/count.ts again`)
+    left.delete(size)
+    return sum + count
+  }, 0))
+  if (left.size) throw new Error(`src/data/corpus.json counts players of ${[...left.keys()]} KB, which are no builds`)
+  const files = counts.reduce((a, b) => a + b)
+  let sum = 0
+  /** `enough` is for how many of the files, in percent, this and what is above it is all they need. */
+  const rows = groups.map(([name, builds], i) => ({ name, kb: Math.max(...builds.map(kb)), enough: Math.round(((sum += counts[i]!) / files) * 100) }))
+  if (Math.abs(rows[1]!.enough - 50) > 3) throw new Error('src/pages/index.astro says that half of the files need the base and at most one module')
+  return rows
+}
 
 /** scripts/bench-lab.ts: all players, the one with the soonest first frame first. */
 export const measures = [['player size', 'KB'], ['first frame', 'ms'], ['animation starts', 'ms'], ['CPU', 'ms'], ['GPU', 'ms'], ['memory', 'MB']] as const

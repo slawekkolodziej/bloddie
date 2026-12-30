@@ -26,7 +26,7 @@ import Page from '../components/Page.astro'
 import Tabs from '../components/Tabs.astro'
 import { HIGH, type Layers, tubes } from '../../animations/count-layers.ts'
 import { blood, repository } from '../data/links.ts'
-import { collected, cost, measures, over, player, results } from '../data/numbers.ts'
+import { collected, cost, measures, over, parts, player, results } from '../data/numbers.ts'
 import { bundlers, direct, frameworks } from '../data/snippets.ts'
 import { workerFor } from '../../../core/src/program.ts'
 import { workerOf } from '../../../tiny/parts.ts'
@@ -54,9 +54,10 @@ const heights = (it: Layers) => `--css:${(it.css / HIGH).toFixed(4)};--rest:${(i
 /** Two pages that load, with what has been measured of them. */
 const visits = [{ name: 'bloddie', ours: true, ...cost.raster }, { name: 'lottie-web light', ours: false, ...cost.light }]
 const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} s`
-const { players } = playerSizes(workerOf, workerFor), all = (build: string) => players[build]!.reduce((sum, [, bytes]) => sum + bytes, 0)
+const { players } = playerSizes(workerOf, workerFor), kb = (build: string) => Math.round(players[build]!.reduce((sum, [, bytes]) => sum + bytes, 0) / 1024)
 /** What a state machine and sound add to the player. */
-const singing = Math.round((all('lines-acts-sound') - all('lines')) / 1024)
+const machine = kb('lines-acts') - kb('lines'), sound = kb('lines-sound') - kb('lines')
+const needs = parts(kb), riv = Object.keys(players).filter((it) => /^(reel|acts)-/.test(it) && !it.endsWith('-sound')).map(kb)
 /** How far it is from one letter of the name to the next in animations/mark.ts, where all of it is 700 wide. */
 const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, e: 100 }
 ---
@@ -138,7 +139,6 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
           <li>It compares the result with the original.</li>
           <li>If they differ, it keeps the <strong>original</strong> file.</li>
         </ol>
-        <p>The player comes in parts, too. The ones for images or effects, for example, only load if an animation needs them.</p>
       </div>
       <div>
         <ul class="outcomes swipe">
@@ -158,11 +158,28 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
             <button type="button" class="singer" id="singer" aria-label="Tap the cell"><Bloddie src={red} id="red" data-name="red" state-machine="alone" sound aria-hidden="true" width={260} height={260} /></button>
             <h3>compiled, with sound</h3>
             <p>It sings when you tap it. The player loads two more modules for that: sound and state machines.</p>
-            <dl><div><dt>lottie</dt><dd><data value="red.json"></data></dd></div><div><dt>after</dt><dd><data value="red.size"></data></dd></div><div><dt>player</dt><dd>{player} + {singing} KB</dd></div></dl>
+            <dl><div><dt>lottie</dt><dd><data value="red.json"></data></dd></div><div><dt>after</dt><dd><data value="red.size"></data></dd></div><div><dt>player</dt><dd>{player} + {machine + sound} KB</dd></div></dl>
           </li>
         </ul>
         <p class="beads" aria-hidden="true"><i class="on"></i><i></i><i></i></p>
         <p class="fine">A larger file can still make a smaller page. The platelet grew as CSS, but it needs no player. That saves about {player} KB, unless another animation on the page needs the player anyway.</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="parts" class="turned">
+      <div class="about">
+        <h2 id="parts">one player</h2>
+        <p>Every page starts with the same <strong>minimal base</strong>. Images, effects, sound and state machines are <strong>modules</strong>. A page loads one only if an animation needs it.</p>
+        <p>Half of the files need at most one drawing module.</p>
+        <p>All animations on a page share the player, so you pay for it once.</p>
+      </div>
+      <div>
+        <table class="bars parts">
+          <thead><tr><th scope="col">what the page loads</th><th scope="col">enough for</th></tr></thead>
+          <tbody>{needs.map(({ name, kb, enough }) => <tr class="ours"><th scope="row">{name}</th><td><span class="bar" style={`--w:${Math.round((kb / needs.at(-1)!.kb) * 100)}%`}></span><b>{kb} KB</b><span class="both">{enough}%</span></td></tr>)}</tbody>
+        </table>
+        <p class="fine">The compiled Lottie files from our blood count, each alone on a page. Sizes are with gzip.</p>
+        <p class="fine">* All that draw, such as blurs and other effects. A state machine adds {machine} KB and sound {sound} KB. The few files that stay original need {kb('engine')} KB or more. For Rive files, the player has {Math.min(...riv)} to {Math.max(...riv)} KB.</p>
       </div>
     </section>
 
@@ -328,11 +345,11 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
             <li>data binding with numbers, flags, colors and choices</li>
             <li>text in embedded fonts, layouts, soft edges</li>
             <li>nested artboards</li>
+            <li>sound, and the splash screen of files from Rive's free plan</li>
           </ul>
           <ul class="not">
-            <li>scripts, 3d, sounds</li>
+            <li>scripts, 3d</li>
             <li>text set from JavaScript</li>
-            <li>files that need Rive's watermark</li>
           </ul>
           <p><a class="out" href={`${repository}/blob/main/packages/rive/README.md`}>All details about Rive files</a></p>
         </div>
