@@ -373,6 +373,8 @@ test('the cell that sings loads its modules when somebody gets there, and never 
   expect(loaded.filter((it) => /rig\.|\.score|engine|lottie/.test(it))).toEqual([])
   // How much of the picture is red, from the first moment until it moves.
   const place = page.locator('#singer'), shots: Buffer[] = []
+  // The test jumps there, so the picture may still have to be decoded.
+  await place.locator('img').evaluate((it: HTMLImageElement) => it.decode())
   await scrollTo(place)
   for (const end = Date.now() + 2500; Date.now() < end;) {
     const from = Date.now(), shot = await place.screenshot()
