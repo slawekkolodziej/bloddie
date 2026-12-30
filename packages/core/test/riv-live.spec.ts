@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { build } from 'vite'
-import { bent, curtain, door, glow, GREEN, gate, inside, lamp, letter, photo, RED, row, slide, stillSquare, words } from '../../rive/test/make.ts'
+import { bent, curtain, door, glow, GREEN, gate, inside, lamp, letter, marked, photo, RED, row, slide, stillSquare, words } from '../../rive/test/make.ts'
 import { colorAt, middle, watch } from './page.ts'
 import { serve } from './serve.ts'
 
@@ -11,6 +11,8 @@ const root = fileURLToPath(new URL('./.site/live/', import.meta.url))
 const tag = (id: string, src: string, more = '') => `<bloddie-player id="${id}" src="${src}" style="width:200px" autoplay loop ${more}></bloddie-player>`
 const pages: Record<string, [script: string, body: string]> = {
   alone: [`import 'bloddie/riv'`, tag('door', './files/door.riv')],
+  marked: [`import 'bloddie/riv'`, tag('mark', './files/marked.riv')],
+  'marked-built': ['', tag('mark', './marked.riv', 'state-machine="false"')],
   preview: [`import 'bloddie/riv'`, tag('still', './files/still.riv') + tag('door', './files/door.riv')],
   // In a bundle, both run before the page is looked at once more.
   before: [`import 'bloddie/riv'\nimport 'bloddie/element'`, tag('door', './files/door.riv') + tag('line', './files/line.json')],
@@ -43,7 +45,7 @@ document.body.append(window.other.canvas)`,
   ],
 }
 
-const BUILT = ['compiled', 'data-built', 'text-built', 'soft-built', 'row-built', 'photo', 'pictures']
+const BUILT = ['compiled', 'data-built', 'text-built', 'soft-built', 'row-built', 'photo', 'pictures', 'marked-built']
 
 let host: Awaited<ReturnType<typeof serve>>
 test.describe.configure({ mode: 'serial' })
@@ -52,6 +54,8 @@ test.beforeAll(async ({ browserName }) => {
   rmSync(at, { recursive: true, force: true })
   mkdirSync(`${at}public/files`, { recursive: true })
   writeFileSync(`${at}public/files/still.riv`, stillSquare())
+  writeFileSync(`${at}public/files/marked.riv`, marked())
+  writeFileSync(`${at}marked.riv`, marked())
   for (const [name, data] of Object.entries({ photo: photo(), row: row(), bent: bent(), curtain: curtain(), door: door(), gate: gate(), glow: glow(), inside: inside(), lamp: lamp(), letter: letter(), slide: slide(), words: words(), damaged: door().subarray(0, 90) })) writeFileSync(`${at}public/files/${name}.riv`, data)
   writeFileSync(`${at}door.riv`, door())
   for (const [name, data] of Object.entries({ row: row(), glow: glow(), inside: inside(), lamp: lamp(), letter: letter(), photo: photo(), bent: bent(), curtain: curtain() })) writeFileSync(`${at}${name}.riv`, data)
@@ -86,6 +90,28 @@ for (const name of ['alone', 'before', 'after', 'late', 'lottie', 'built/compile
     }
     // Until both are there, one cannot know the files of the other.
     expect(wrong.filter((text) => !/late|lottie/.test(name) || !/^bloddie:/.test(text))).toEqual([])
+  })
+}
+
+test('reduced motion keeps the host still until play starts the watermark', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const { wasm } = watch(page)
+  await page.goto(`${host.url}built/marked-built.html`)
+  await expect.poll(() => colorAt(page, '#mark', 0.25)).toEqual(RED)
+  expect(wasm()).toEqual([])
+  await page.locator('#mark').evaluate((it: any) => it.play())
+  await is(page, '#mark', GREEN)
+})
+
+for (const name of ['marked', 'built/marked-built']) {
+  test(`${name}: the watermark covers the host and both margins before the loop`, async ({ page }) => {
+    const { wrong } = watch(page)
+    await page.goto(`${host.url}${name}.html`)
+    await is(page, '#mark', GREEN)
+    expect(await colorAt(page, '#mark', 0.1)).toEqual([0, 0, 0])
+    expect(await colorAt(page, '#mark', 0.9)).toEqual([0, 0, 0])
+    await expect.poll(() => colorAt(page, '#mark', 0.25), { timeout: 8000 }).toEqual(RED)
+    expect(wrong).toEqual([])
   })
 }
 

@@ -61,6 +61,12 @@ export const slide = (width?: number) => riv([...square(120, red, width), ...sli
 export const stillSquare = () => riv(square(120, red))
 /** The same with the state machine that editors put next to every animation. */
 export const idle = () => riv([...square(120, red), ...slides, ...only])
+/** A wide host with a square green pre-roll lasting two seconds. */
+export const marked = () => riv([
+  [23], [642], [Contents, { 212: Buffer.from([2, 3, 1, 1, 1]) }],
+  ...square(160, red, 400).slice(1), ...slides, ...only,
+  ...square(100, green).slice(1), [Animation, { 55: 'Intro', 56: 60, 57: 120 }], ...slides.slice(1), ...only,
+])
 /** Red, and green while it is open, which a click changes, and the input "open". It says "Opened". */
 const opening = (event: number): Parameters<typeof riv>[0] => [
   ...square(160, red), [event, { [UP]: 0, [NAME]: 'Opened' }], ...paints('Closed', red), ...paints('Open', green),
