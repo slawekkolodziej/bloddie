@@ -47,19 +47,15 @@ priv fn grow_alpha(l: Layer, mut s: FxScratch, by: f32, inverse: bool) -> Area {
     let t = area_intersect(l.touched, to)
     let left = (t.x0 - to.x0).to_u64()
     grow_bytes(mut s.cov, w)
-    let fill_val = share[if inverse { 255u64 } else { 0 }]
     for y in 0..h {
+        let line = s.far.plane.slice_mut(y * stride, (y + 1) * stride)
+        line.fill(share[if inverse { 255u64 } else { 0 }])
         let row = to.y0 + y.to_i32()
         if row >= t.y0 && row < t.y1 {
-            let line = s.far.plane.slice_mut(y * stride, (y + 1) * stride)
-            line.fill(fill_val)
             shape_row(l, row, t, mut s.cov)
             for x in 0..area_width(t) { line[rim + left + x] = share[if inverse { 255 - s.cov[x] } else { s.cov[x] }] }
-            nearest(s.far.plane, mut s.far.next, y * stride + rim, w, 1, rim, rim, s.far.costs)
-        } else {
-            let empty_line = s.far.next.slice_mut(y * stride + rim, y * stride + rim + ((w + 15) / 16) * 16)
-            empty_line.fill(fill_val)
         }
+        nearest(s.far.plane, mut s.far.next, y * stride + rim, w, 1, rim, rim, s.far.costs)
     }
     let flat = padded(w)
     grow_bytes(mut s.plane, h * flat)
@@ -90,37 +86,13 @@ priv fn least(a: simd<u16, 16>, b: simd<u16, 16>) -> simd<u16, 16> { a - std.sim
 /// it takes the last one again, for more than it already cost.
 @overflow(wrap)
 priv fn nearest(from: [u16], mut to: [u16], at: u64, n: u64, step: u64, before: u64, after: u64, costs: [u16]) {
-    let zero = std.simd.u16x16.splat(0u16)
     let i = at
-    if before + 1 >= costs.len && after + 1 >= costs.len {
-        while i < at + n {
-            let best = std.simd.u16x16.load_slice(from, i)
-            if !(best == zero).all() {
-                let d = step
-                for k in 1..costs.len {
-                    let ck = std.simd.u16x16.splat(costs[k])
-                    if (best <= ck).all() { break }
-                    let a = std.simd.u16x16.load_slice(from, i - d)
-                    let b = std.simd.u16x16.load_slice(from, i + d)
-                    best = least(best, least(a, b) + ck)
-                    d += step
-                }
-            }
-            std.simd.u16x16.store_slice(best, mut to, i)
-            i += 16
-        }
-        return
-    }
     while i < at + n {
         let best = std.simd.u16x16.load_slice(from, i)
-        if !(best == zero).all() {
-            for k in 1..costs.len {
-                let ck = std.simd.u16x16.splat(costs[k])
-                if (best <= ck).all() { break }
-                let a = std.simd.u16x16.load_slice(from, i - std.num.min(k, before) * step)
-                let b = std.simd.u16x16.load_slice(from, i + std.num.min(k, after) * step)
-                best = least(best, least(a, b) + ck)
-            }
+        for k in 1..costs.len {
+            let a = std.simd.u16x16.load_slice(from, i - std.num.min(k, before) * step)
+            let b = std.simd.u16x16.load_slice(from, i + std.num.min(k, after) * step)
+            best = least(best, least(a, b) + std.simd.u16x16.splat(costs[k]))
         }
         std.simd.u16x16.store_slice(best, mut to, i)
         i += 16

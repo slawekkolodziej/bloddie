@@ -37,17 +37,13 @@ priv fn stencil_row(mut out: [u8], s: Stencil, inv: geom.Mat, color: u32, x: i32
     let share = step * step
     let half = 0.5 * step
     let base = inv.apply(geom.vec2(x.to_f32() + half, y.to_f32() + half))
-    let bx = base.x - 0.5
-    let by = base.y - 0.5
+    // Includes the +1 margin for `blend_texels` minus the 0.5 texel-center offset.
+    let bx = base.x + 0.5
+    let by = base.y + 0.5
     let dix = inv.a * step
     let diy = inv.b * step
     let djx = inv.c * step
     let djy = inv.d * step
-    let w_lim = (s.w + 1).to_f32()
-    let h_lim = (s.h + 1).to_f32()
-    let w_in = s.w.to_f32()
-    let h_in = s.h.to_f32()
-    let cov = s.cov.view_of()
     let at: u64 = 0
     while at + 4 <= out.len {
         let sum: f32 = 0.0
@@ -57,53 +53,39 @@ priv fn stencil_row(mut out: [u8], s: Stencil, inv: geom.Mat, color: u32, x: i32
             let tx = rx
             let ty = ry
             for _ in 0..n {
-                sum += blend_texels(cov, s.w, s.h, w_in, h_in, w_lim, h_lim, tx, ty)
+                sum += blend_texels(s, tx, ty)
                 tx += dix
                 ty += diy
             }
             rx += djx
             ry += djy
         }
-        let px_out = if sum <= 0.0 { 0u32 } else { mul_px(color, (sum * share + 0.5).to_u32()) }
-        std.bytes.store_u32_le_slice(mut out, at, px_out)
+        std.bytes.store_u32_le_slice(mut out, at, if sum <= 0.0 { 0u32 } else { mul_px(color, (sum * share + 0.5).to_u32()) })
         at += 4
         bx += inv.a
         by += inv.b
     }
 }
 
-/// Bilinear, with nothing outside.
-@inline(always)
+/// Bilinear, with nothing outside. `u` and `v` carry one texel of margin on each side.
+@inline
 @overflow(wrap)
-priv fn blend_texels(cov: [u8], w: u64, h: u64, w_in: f32, h_in: f32, w_lim: f32, h_lim: f32, x: f32, y: f32) -> f32 {
-    // One texel of margin on each side, so that whole numbers can be cut off instead of rounded down.
-    let (u, v) = (x + 1.0, y + 1.0)
-    if u >= 1.0 && v >= 1.0 && u < w_in && v < h_in {
-        let (i, j) = (u.to_u32().to_u64(), v.to_u32().to_u64())
-        let (fx, fy) = (u - i.to_f32(), v - j.to_f32())
-        let r0 = (j - 1) * w + i
-        let r1 = r0 + w
-        let a0 = cov[r0 - 1].to_f32()
-        let top = a0 + (cov[r0].to_f32() - a0) * fx
-        let a1 = cov[r1 - 1].to_f32()
-        let low = a1 + (cov[r1].to_f32() - a1) * fx
-        return top + (low - top) * fy
-    }
-    if !(u >= 0.0 && v >= 0.0 && u < w_lim && v < h_lim) { return 0.0 }
+priv fn blend_texels(s: Stencil, u: f32, v: f32) -> f32 {
+    if !(u >= 0.0 && v >= 0.0 && u < (s.w + 1).to_f32() && v < (s.h + 1).to_f32()) { return 0.0 }
     let (i, j) = (u.to_u32().to_u64(), v.to_u32().to_u64())
     let (fx, fy) = (u - i.to_f32(), v - j.to_f32())
-    let top = if j > 0 { pair(cov, w, i, j - 1, fx) } else { 0.0 }
-    let low = if j < h { pair(cov, w, i, j, fx) } else { 0.0 }
+    let top = if j > 0 { pair(s, i, j - 1, fx) } else { 0.0 }
+    let low = if j < s.h { pair(s, i, j, fx) } else { 0.0 }
     top + (low - top) * fy
 }
 
 /// Between texels `i - 1` and `i` of row `j`.
 @inline
 @overflow(wrap)
-priv fn pair(cov: [u8], w: u64, i: u64, j: u64, f: f32) -> f32 {
-    let row = j * w + i
-    let a = if i > 0 { cov[row - 1].to_f32() } else { 0.0 }
-    let b = if i < w { cov[row].to_f32() } else { 0.0 }
+priv fn pair(s: Stencil, i: u64, j: u64, f: f32) -> f32 {
+    let row = j * s.w + i
+    let a = if i > 0 { s.cov[row - 1].to_f32() } else { 0.0 }
+    let b = if i < s.w { s.cov[row].to_f32() } else { 0.0 }
     a + (b - a) * f
 }
 

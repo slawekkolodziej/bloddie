@@ -110,6 +110,7 @@ priv fn blend_px(mode: dlist.Blend, dst: u32, src: u32) -> u32 {
 }
 
 /// `B(cb, cs)` for the remaining modes.
+@inline(never)
 @overflow(wrap)
 priv fn mix_rare(mode: dlist.Blend, cb: simd<f32, 4>, cs: simd<f32, 4>) -> simd<f32, 4> {
     let one = all_4(1.0)

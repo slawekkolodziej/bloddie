@@ -275,12 +275,12 @@ priv fn load_paint(mut ramp: [u32; 1024], list: dlist.List, images: Images, pain
     match paint {
         .Solid(color) => .Solid(pack_color(color, 1.0))
         .Linear { inv, stops, alpha } if dlist.built(dlist.RAMPS) => {
-            let flags: u8 = if build_ramp(mut ramp, size, run_of(list.stops, stops), finite_unit(alpha)) { GRAD_OPAQUE } else { 0 }
-            .Gradient { inv, flags, focal: 0.0, last }
+            build_ramp(mut ramp, size, run_of(list.stops, stops), finite_unit(alpha))
+            .Gradient { inv, radial: false, focal: 0.0, last }
         }
         .Radial { inv, stops, alpha, focal } if dlist.built(dlist.RAMPS) => {
-            let flags: u8 = GRAD_RADIAL | if build_ramp(mut ramp, size, run_of(list.stops, stops), finite_unit(alpha)) { GRAD_OPAQUE } else { 0 }
-            .Gradient { inv, flags, focal, last }
+            build_ramp(mut ramp, size, run_of(list.stops, stops), finite_unit(alpha))
+            .Gradient { inv, radial: true, focal, last }
         }
         // One that has not arrived draws nothing.
         .Stencil { image, inv, color } if dlist.built(dlist.TEXT) && image.to_u64() < images.stencils.len() => .Stencil { inv, image: image.to_u64(), color: pack_color(color, 1.0) }
@@ -327,7 +327,7 @@ priv fn fill_rows(
         if n == 0 { continue }
         let solid: Option<u32> = match shade {
             .Solid(color) => .Some(color)
-            .Gradient { inv, flags, last, .. } if flags & GRAD_RADIAL == 0 => {
+            .Gradient { inv, radial: false, last, .. } => {
                 let left = area.x0 + s.scan.spans[0].from.to_i32()
                 let right = area.x0 + s.scan.spans[n - 1].to.to_i32()
                 solid_of_row(inv, last, s.ramp, left, right, y)
@@ -339,23 +339,13 @@ priv fn fill_rows(
             for p in found(s.scan) { paint_span(mut dst[line + p.from * 4..line + p.to * 4], color, p.cov) }
             continue
         }
-        let direct = shade is .Gradient { flags, .. } && flags & GRAD_OPAQUE != 0 && blend is .Normal && clip.mask == NO_MASK && alpha == 255
         let i: u64 = 0
         while i < n {
-            let p0 = s.scan.spans[i]
-            if direct && p0.cov == 255 {
-                let x = area.x0 + p0.from.to_i32()
-                let lo = line + p0.from * 4
-                let hi = line + p0.to * 4
-                shade_row(shade, s.ramp, images, mut dst[lo..hi], mut s.fx.line, x, y)
-                i += 1
-                continue
-            }
             // Spans that touch are painted in one go, then scaled one by one.
-            let first = p0.from
+            let first = s.scan.spans[i].from
             let end = first
             let k = i
-            while k < n && s.scan.spans[k].from == end && !(direct && s.scan.spans[k].cov == 255) {
+            while k < n && s.scan.spans[k].from == end {
                 end = s.scan.spans[k].to
                 k += 1
             }

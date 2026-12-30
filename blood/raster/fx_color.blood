@@ -19,40 +19,21 @@ priv fn recolor(mut l: Layer, how: dlist.Recolor, v: [f32]) {
     }
     let last: u32 = 0
     let answer = recolor_px(how, v, last)
-    let v_last = std.simd.u32x8.splat(last)
-    let v_ans = std.simd.u32x8.splat(answer)
     let n = area_width(t) * 4
     for y in t.y0..t.y1 {
         let at = offset_in(view_of(l.area), t.x0, y)
         let row = l.px.slice_mut(at, at + n)
         let i: u64 = 0
-        while i + 32 <= n {
-            let chunk = std.simd.u32x8.load(row, i)
-            if (chunk == v_last).all() {
-                if answer != last { std.simd.u32x8.store(v_ans, mut row, i) }
+        while i + 4 <= n {
+            if i + 32 <= n && (std.simd.u32x8.load(row, i) == std.simd.u32x8.splat(last)).all() {
+                if answer != last { std.simd.u32x8.store(std.simd.u32x8.splat(answer), mut row, i) }
                 i += 32
                 continue
             }
-            for k in 0u64..8 {
-                let p = i + k * 4
-                let px = std.bytes.load_u32_le(row, p)
-                if px != last {
-                    last = px
-                    answer = recolor_px(how, v, px)
-                }
-                if answer != px { std.bytes.store_u32_le_slice(mut row, p, answer) }
-            }
-            v_last = std.simd.u32x8.splat(last)
-            v_ans = std.simd.u32x8.splat(answer)
-            i += 32
-        }
-        while i + 4 <= n {
             let px = std.bytes.load_u32_le(row, i)
             if px != last {
                 last = px
                 answer = recolor_px(how, v, px)
-                v_last = std.simd.u32x8.splat(last)
-                v_ans = std.simd.u32x8.splat(answer)
             }
             if answer != px { std.bytes.store_u32_le_slice(mut row, i, answer) }
             i += 4
@@ -111,6 +92,7 @@ priv fn matrix_lane(m: [f32], i: u64, r: simd<f32, 8>, g: simd<f32, 8>, b: simd<
     std.simd.f32x8.select(x > std.simd.f32x8.splat(0.0), std.simd.f32x8.min(x, std.simd.f32x8.splat(1.0)), std.simd.f32x8.splat(0.0))
 }
 
+@inline(never)
 @overflow(wrap)
 priv fn recolor_px(how: dlist.Recolor, v: [f32], px: u32) -> u32 { pack_color(recolor_one(how, v, straight(px)), 1.0) }
 

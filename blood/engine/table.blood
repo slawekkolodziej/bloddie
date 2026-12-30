@@ -96,11 +96,11 @@ priv fn engine_open() -> u64 {
     store(move part)
 }
 
-/// Adds to the modules the host has loaded, and answers them all. Setting bit 31 instead marks
-/// failed parse modules to skip on the next `bl_load`.
+/// Adds to the modules the host has loaded, and answers them all. Setting bit 31 (except `0xFFFF_FFFF`)
+/// instead marks failed parse modules to skip on the next `bl_load`.
 priv fn add_modules(h: u64, more: u32) -> Option<u32> {
     let .Some(held) = check_out(h) else { return .None }
-    if more & 0x8000_0000 != 0 { held.part.skip = more & 0x7FFF_FFFF } else { held.part.modules |= more }
+    if more != 0xFFFF_FFFF && more & 0x8000_0000 != 0 { held.part.skip = more & 0x7FFF_FFFF } else { held.part.modules |= more }
     let all = held.part.modules
     put_back(move held)
     .Some(all)

@@ -35,7 +35,7 @@ The host keeps its own frame numbers and events.
 | Export | What it does |
 |---|---|
 | `bl_engine_new() -> u64` | Creates the engine. One per worker. |
-| `bl_have(h, modules: u32) -> i32` | Tells the engine that these modules have loaded. They are added to earlier ones. With bit 31 set, instead marks failed parser modules to skip on the next `bl_load`. |
+| `bl_have(h, modules: u32) -> i32` | Tells the engine that these modules have loaded. They are added to earlier ones. With bit 31 set (other than `-1`), instead marks failed parser modules to skip on the next `bl_load`. |
 | `bl_needs(h, id) -> i32` | Returns the modules that are needed to draw this animation completely. Ask after `bl_load`, `bl_slot` and `bl_theme`. |
 | `bl_load(h, data: [u8]) -> i32` | Parses JSON or a `.lottie` archive and returns the id. You can free the bytes afterwards. On `-6`, add the module `zip` and call it again. On `-(64 \| mask)`, add the modules in `mask` (or skip failed ones with bit 31 of `bl_have`) and call it again. |
 | `bl_unload(h, id) -> i32` | Frees the animation. Ids are reused. |
