@@ -42,8 +42,11 @@ export class Clock {
   #calls = MANY
   #pause = 0
 
-  constructor(ask: (calls: number) => void) {
+  constructor(ask: (calls: number) => void, own: number[] = [], votes = 0, refresh = 1000 / 60) {
     this.#ask = ask
+    this.#own = own
+    this.#votes = votes
+    this.refresh = refresh
   }
 
   /** Calls back for the refresh after the one at `previous`. `cost`: how long the work will take. */

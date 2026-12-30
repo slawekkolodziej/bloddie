@@ -366,7 +366,7 @@ if (!wanted || wanted.includes('package'))
     install(at, 'npm', ['publint@0.3.25', '@arethetypeswrong/cli@0.18.5', 'typescript@6.0.3'], packed)
     run(at, 'npx', ['publint', '--strict', packed])
     // Nobody imports files of the engine from a script, attw does not know .astro, and old resolution is not for packages with `exports`.
-    run(at, 'npx', ['attw', packed, '--profile', 'esm-only', '--exclude-entrypoints', 'astro/Bloddie.astro', 'worker.js', 'riv-worker.js', 'fonts.js', 'images.js', 'score.js'])
+    run(at, 'npx', ['attw', packed, '--profile', 'esm-only', '--exclude-entrypoints', 'astro/Bloddie.astro', 'worker.js', 'riv-worker.js', 'fonts.js', 'images.js', 'score.js', 'clock.js'])
     write(at, { 'check.ts': TYPES, 'hero.json': '{}' })
     for (const how of ['nodenext', 'bundler']) {
       const compilerOptions = { noEmit: true, strict: true, skipLibCheck: true, types: [], target: 'es2022', lib: ['es2023', 'dom', 'dom.iterable'], module: how === 'bundler' ? 'esnext' : how, moduleResolution: how }

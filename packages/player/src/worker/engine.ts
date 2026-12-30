@@ -88,15 +88,23 @@ export class Memory<T extends Heap> {
   loops = 0
   protected x: T
   protected scratch: number
+  #v: [ArrayBufferLike, Uint8Array, Float32Array, Int32Array] | undefined
 
   constructor(exports: T) {
     this.x = exports
     this.scratch = this.alloc(SCRATCH)
   }
 
+  #sync() {
+    const { buffer } = this.x.memory
+    return this.#v?.[0] === buffer
+      ? this.#v
+      : (this.#v = [buffer, new Uint8Array(buffer), new Float32Array(buffer, this.scratch, SCRATCH >> 2), new Int32Array(buffer, this.scratch, 4)])
+  }
+
   /** The current memory. Growing it detaches older views, so never keep the result across calls. */
   get bytes() {
-    return new Uint8Array(this.x.memory.buffer)
+    return this.#sync()[1]
   }
 
   alloc(size: number): number {
@@ -109,9 +117,19 @@ export class Memory<T extends Heap> {
     this.x.blood_free(ptr, size)
   }
 
+  /** Live scratch floats; copy with `numbers()` if held across calls that may grow memory. */
+  protected floats() {
+    return this.#sync()[2]
+  }
+
+  /** Copies the four damage-rect ints from scratch into `this.rect`. */
+  protected readRect() {
+    this.rect.set(this.#sync()[3])
+  }
+
   /** The first numbers of the last answer. */
   numbers(count: number) {
-    return new Float32Array(this.x.memory.buffer, this.scratch, count).slice()
+    return this.floats().slice(0, count)
   }
 
   /** Runs `use` with a copy of `data` in wasm memory. A trap leaks the copy; the engine is replaced then. */
@@ -284,14 +302,16 @@ export class Engine extends Memory<Exports> {
   /** Answers `Tick` bits and sets `frame` and `loops`. */
   tick(id: number, now: number): number {
     const bits = check(this.x.bl_tick(this.#h, id, now, this.scratch, 2))
-    ;[this.frame, this.loops] = this.numbers(2) as unknown as [number, number]
+    const f = this.floats()
+    this.frame = f[0]!
+    this.loops = f[1]!
     return bits
   }
 
   /** Draws into `size` bytes at `px`. Answers whether anything changed and sets `rect`. */
   render(id: number, fresh: boolean, px: number, size: number): boolean {
     const bits = check(this.x.bl_render(this.#h, id, +fresh, px, size, this.scratch, 4))
-    this.rect.set(new Int32Array(this.x.memory.buffer, this.scratch, 4))
+    this.readRect()
     this.waits = bits & 2
     this.over = bits & 8
     if (bits & 4) this.pump?.()

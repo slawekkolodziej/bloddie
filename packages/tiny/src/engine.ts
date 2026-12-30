@@ -109,13 +109,15 @@ export class Engine<F extends Film = Film> extends Memory<Exports> {
 
   tick({ h }: F, now: number): number {
     const bits = check(this.x.tn_tick(h, now, this.scratch, 2))
-    ;[this.frame, this.loops] = this.numbers(2) as unknown as [number, number]
+    const f = this.floats()
+    this.frame = f[0]!
+    this.loops = f[1]!
     return bits
   }
 
   render({ h }: F, fresh: boolean, px: number, size: number): boolean {
     const changed = check(this.x.tn_render(h, +fresh, px, size, this.scratch, 4))
-    this.rect.set(new Int32Array(this.x.memory.buffer, this.scratch, 4))
+    this.readRect()
     return !!changed
   }
 }

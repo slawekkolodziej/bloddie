@@ -2,7 +2,8 @@
 import { Cmd, Listen, Op, type FromWorker, type ToWorker, type WorkerEvents } from '../protocol.ts'
 import { Animation, type Surface } from './animation.ts'
 import { learn, pace } from './budget.ts'
-import { Clock } from './clock.ts'
+import { Clock as FullClock } from './clock.ts'
+import { Clock as LazyClock } from './ticker.ts'
 import { Engine, EngineError, FULL, LostError, Tick, type Core } from './engine.ts'
 import { expect, foresee, give, loadScore } from './load.ts'
 
@@ -32,7 +33,7 @@ export class Stage {
   /** Tells the page where the pictures are that it plays sounds for. */
   #hear: ((hidden: boolean, time: number) => void) | undefined
   #dropTimer: ReturnType<typeof setTimeout> | undefined
-  #clock = new Clock((calls) => postMessage([[0, 'calls', [calls, performance.timeOrigin + performance.now()]]] satisfies FromWorker[]))
+  #clock = new (FINISHED ? FullClock : LazyClock)((calls) => postMessage([[0, 'calls', [calls, performance.timeOrigin + performance.now()]]] satisfies FromWorker[]))
   #previous = 0
   /** Refreshes that went by, with those that were missed. */
   #ticks = 0

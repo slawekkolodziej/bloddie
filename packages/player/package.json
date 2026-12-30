@@ -122,6 +122,7 @@
     "./fonts.js": "./dist/fonts.js",
     "./images.js": "./dist/images.js",
     "./score.js": "./dist/score.js",
+    "./clock.js": "./dist/clock.js",
     "./*.wasm": "./dist/*.wasm"
   },
   "bin": {
