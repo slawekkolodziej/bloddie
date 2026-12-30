@@ -1,8 +1,8 @@
 <p><img src="docs/logo/logo-moves.svg" width="420" alt="bloddie"></p>
 
-Bloddie plays Lottie animations on web pages. Designers export these files from After Effects. A worker draws the animations, so your page stays free for everything else.
+Bloddie optimizes Lottie and Rive animations in your build, as other tools do with images and scripts.
 
-It comes with plugins for build tools, which turn each file into something lighter that looks the same. About one in four becomes plain CSS.
+It turns each file into something lighter that looks the same. About 3 in 10 Lottie files become plain CSS and need no player. The build compiles most of the others for a small player. A worker draws them, so your page stays free for everything else.
 
 This is pre-alpha: things can still break and change. Please don't use it in life support systems.
 
@@ -30,10 +30,10 @@ You don't need a script. The build also adds a picture of the first frame, so vi
 
 **Do you use React, Vue or Svelte?** Add the component as well. [Here is a complete example](packages/vite#react-vue-and-svelte).
 
-**No build tool?** Load the player from a CDN. Everything works, but each animation gets the full engine:
+**No build tool?** Load the player from a CDN. Everything works, but the page has to read the original files, so it loads more:
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/bloddie@0.1.0/dist/element.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/bloddie@0.2.0/dist/element.js"></script>
 
 <bloddie-player src="hello.json" width="400" height="300" autoplay loop></bloddie-player>
 ```
@@ -98,7 +98,7 @@ A page with one small animation, next to [lottie-web](https://github.com/airbnb/
 | lottie-web | 77.0 KB | 29 ms |
 | Bloddie, full engine | 91.7 KB | 1 ms |
 
-The full engine is the largest, so a build uses it only for files that need it. Of 4,255 animations from live websites, 1,124 became CSS and 103 needed the engine.
+The full engine is the largest, so a build uses it only for files that need it. Of 4,238 animations from live websites, 1,118 became CSS and 99 needed the engine.
 
 Measured in Chromium on 26 December 2026, on a processor slowed down four times, with [this script](packages/site/scripts/measure.ts). There are [more measurements](packages/visual), some from a phone.
 

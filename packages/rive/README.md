@@ -34,7 +34,7 @@ Use this for development, or to preview an upload. The browser downloads a trans
 For production, use a build plugin, or [optimize each file once on your server](../../docs/optimize.md#choose-what-plays-in-a-riv-file).
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/bloddie@0.1.0/dist/riv.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/bloddie@0.2.0/dist/riv.js"></script>
 
 <bloddie-player src="toggle.riv" width="400" height="300" autoplay loop></bloddie-player>
 ```

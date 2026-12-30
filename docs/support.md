@@ -207,7 +207,7 @@ On 2026-12-29, with these versions:
 
 | Player | Version |
 |---|---|
-| Bloddie | 0.1.0, from this repository |
+| Bloddie | 0.2.0, from this repository |
 | `lottie-web` | 5.13.0 |
 | `@lottiefiles/dotlottie-web` | 0.85.0, with its normal (not WebGL) version |
 | `@rive-app/canvas`, `@rive-app/webgl2` | 2.61.0 |

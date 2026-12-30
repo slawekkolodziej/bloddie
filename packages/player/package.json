@@ -1,9 +1,9 @@
 {
   "name": "bloddie",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "license": "MIT",
-  "description": "A Lottie and Rive player that stays off the main thread, and plugins that turn animations into CSS or small compiled files: for Vite, Rspack, webpack, Rsbuild, esbuild, Bun and Astro",
+  "description": "Optimizes Lottie and Rive animations in your build: into plain CSS, or small compiled files with a player that stays off the main thread. For Vite, Rspack, webpack, Rsbuild, esbuild, Bun and Astro",
   "author": "Slawek Kolodziej (https://github.com/slawekkolodziej)",
   "funding": "https://github.com/sponsors/slawekkolodziej",
   "homepage": "https://github.com/slawekkolodziej/bloddie#readme",
