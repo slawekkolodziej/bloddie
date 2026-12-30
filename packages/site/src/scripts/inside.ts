@@ -36,18 +36,6 @@ const around = (parent as unknown as { around?: Around }).around
 const alone = parent === window || !around
 const door = by<Element>('door'), vessel = by<Element>('vessel'), four = [...document.querySelectorAll<Element>('.one')], all = [door, vessel, ...four]
 const said = by('said').firstElementChild as HTMLElement, mute = by('mute'), clear = by('clear')
-if (!alone) {
-  // The player makes a context of its own, which only another tap would unlock. So it gets that of the page.
-  const { voice } = around!, late = parent.performance.timeOrigin - performance.timeOrigin
-  window.AudioContext = function () {
-    const it = voice.audio()
-    // It counts from when the page was opened, and not from when this one was.
-    it.getOutputTimestamp = () => { const { contextTime, performanceTime = 0 } = Object.getPrototypeOf(it).getOutputTimestamp.call(it); return { contextTime, performanceTime: performanceTime + late } }
-    // It may be running already, and the player waits to hear that.
-    queueMicrotask(() => it.dispatchEvent(new Event('statechange')))
-    return it
-  } as unknown as typeof AudioContext
-}
 /** `begun` as it starts out empty, too. */
 let held = false, begun = false, looper: Looper | undefined
 

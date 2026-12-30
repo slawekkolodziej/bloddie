@@ -177,7 +177,7 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
           <thead><tr><th scope="col">what the page loads</th><th scope="col">enough for</th></tr></thead>
           <tbody>{needs.map(({ name, kb, enough }) => <tr class="ours"><th scope="row">{name}</th><td><span class="bar" style={`--w:${Math.round((kb / needs.at(-1)!.kb) * 100)}%`}></span><b>{kb} KB</b><span class="both">{enough}%</span></td></tr>)}</tbody>
         </table>
-        <p class="fine">With the compiled Lottie files from our blood count, gzipped. * Sound adds {sound} KB, and a state machine {machine} KB. Rive files have a player of their own, with {Math.min(...riv)} to {Math.max(...riv)} KB.</p>
+        <p class="fine">With the compiled Lottie files from our blood count, gzipped. * Sound adds {sound} KB, and a state machine {machine} KB. Rive files add modules to the same base, for {Math.min(...riv)} to {Math.max(...riv)} KB in all.</p>
       </div>
     </section>
 
@@ -271,7 +271,7 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
       <div class="about">
         <h2 id="benchmarks">benchmarks</h2>
         <p>Bloddie shows the first frame sooner than the others. With Rive files, it wins everything else, too.</p>
-        <p>With Lottie files, <span class="whole">lottie-web</span> light is still smaller and starts to move a little sooner.</p>
+        <p>With Lottie files, <span class="whole">lottie-web</span> light is still smaller. Bloddie starts to move sooner and uses less CPU, GPU and memory.</p>
         <p>Don't take our word for it. <a href={`${base}/benchmark${html}#yourself`}>Run them on your own device</a>.</p>
       </div>
       <div>

@@ -15,7 +15,7 @@ const { kbit, rtt } = lab.lines['4g']
   <Nav here="benchmark" />
   <main id="main" class="race">
     <h1>benchmarks</h1>
-    <p>Bloddie shows the first frame sooner than the others. For Rive files, it also has the smallest download and needs the least CPU, GPU and memory. For Lottie files, <span class="whole">lottie-web</span> light is smaller, starts to move a little sooner, and needs as little CPU.</p>
+    <p>Bloddie shows the first frame and starts to move sooner than the others, and needs the least CPU, GPU and memory. For Rive files, it also has the smallest download. For Lottie files, <span class="whole">lottie-web</span> light is smaller.</p>
     <p class="fine">We measured this on our computer. You can <a href="#yourself">check it yourself</a>.</p>
     {outside.map(({ format, rows, best }) => (
       <div class="wide-table" tabindex="0" role="region" aria-label={`${format === 'rive' ? 'Rive' : 'Lottie'} players, measured from the outside`}>

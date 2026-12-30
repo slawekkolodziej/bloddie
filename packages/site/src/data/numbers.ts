@@ -83,11 +83,13 @@ export const measures = [['player size', 'KB'], ['first frame', 'ms'], ['animati
 const raced = (format: 'lottie' | 'rive') => lab.results[format].map(({ name, kb, lines, cpu, gpu, mb }) => ({ ...players[format].find((it) => it.name === name)!, values: [kb, lines['4g'].seen, lines['4g'].moves, cpu, gpu, mb].map(Math.round) })).sort((a, b) => a.values[1]! - b.values[1]!)
 export const results = { lottie: raced('lottie'), rive: raced('rive') }
 {
-  const [size, first, starts, cpu] = [0, 1, 2, 3], of = (name: string) => results.lottie.find((it) => it.name === name)!.values, [ours, light] = [of('built'), of('lottie-light')]
+  const [size, first, starts, cpu, gpu, mb] = [0, 1, 2, 3, 4, 5], of = (name: string) => results.lottie.find((it) => it.name === name)!.values, [ours, light] = [of('built'), of('lottie-light')]
+  const others = results.lottie.filter(({ ours }) => !ours)
   const says = Object.values(results).every((all) => all[0]!.name === 'built' && all[0]!.values[first]! < all[1]!.values[first]!)
     && results.rive.slice(1).every(({ values }) => values.every((it, i) => it > results.rive[0]!.values[i]!))
-    && light[size]! < ours[size]! && light[starts]! < ours[starts]! && Math.abs(light[cpu]! / ours[cpu]! - 1) < 0.05
-  if (!says) throw new Error('src/pages/index.astro and benchmark.astro say that Bloddie shows the first frame soonest, wins everywhere with Rive files, and that lottie-web light is smaller, starts sooner and needs as little CPU')
+    && light[size]! < ours[size]!
+    && others.every(({ values }) => ours[starts]! < values[starts]! && ours[cpu]! < values[cpu]! && ours[gpu]! < values[gpu]! && ours[mb]! < values[mb]!)
+  if (!says) throw new Error('src/pages/index.astro and benchmark.astro say that Bloddie shows the first frame and starts to move soonest, uses the least CPU, GPU and memory, wins everywhere with Rive files, and that lottie-web light is smaller')
 }
 
 /** The effects that the engine knows by name, but for older versions of the same one and what is only a part of another. */

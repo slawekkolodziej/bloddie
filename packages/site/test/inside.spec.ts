@@ -59,7 +59,7 @@ test('holding the drop leads inside, where everybody can be poked and heard, and
   const loaded: string[] = []
   page.on('request', (request) => loaded.push(request.url()))
   const at = await drop(page)
-  expect(loaded.filter((url) => /inside|egg|engine|\.lottie/.test(url))).toEqual([])
+  expect(loaded.filter((url) => /inside|egg|original|\.lottie/.test(url))).toEqual([])
   await page.mouse.move(...at)
   await page.mouse.down()
   // That is the moment in which it bursts.
@@ -173,7 +173,7 @@ test('a push makes it jump, and the higher the longer it was held', async ({ pag
     await expect.poll(() => seen(all[i]!), { timeout: 10_000 }).toBeGreaterThan(5)
     await expect.poll(() => seen([HIT + 10, IDLE[1]]), { timeout: 10_000 }).toBeGreaterThan(20)
     for (const other of all) if (other !== all[i]) expect(await seen(other)).toBe(0)
-    if (!long) expect(loaded.filter((url) => /inside|egg|engine|\.lottie/.test(url))).toEqual([])
+    if (!long) expect(loaded.filter((url) => /inside|egg|original|\.lottie/.test(url))).toEqual([])
   }
   await expect(page.locator('iframe')).toHaveCount(0)
   await expect(page.locator('html')).not.toHaveClass(/holding/)
@@ -279,7 +279,7 @@ test('held on a phone before any tap, it gets away and opens nothing, and after 
     await touch('pointercancel')
   }
   expect(await contexts(page)).toEqual([])
-  expect(loaded.filter((url) => /inside|egg|engine|\.lottie/.test(url))).toEqual([])
+  expect(loaded.filter((url) => /inside|egg|original|\.lottie/.test(url))).toEqual([])
   await touch('pointerdown')
   await page.waitForTimeout(60)
   await touch('pointerup')

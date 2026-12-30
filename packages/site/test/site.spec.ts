@@ -126,19 +126,19 @@ test('nothing below is downloaded before it is near', async ({ page }) => {
   await page.goto('/')
   expect(await moves(page, page.locator('.mark'))).toBe(true)
   expect(loaded.filter((it) => /hop\.[\w-]+\.bin/.test(it))).toEqual([])
-  // The page has Lottie files and the sea, a .riv file: so the player for the first is the base and a patch. The sea's patch waits until it is near.
+  // The page has Lottie files and the sea, a .riv file: so the player starts with engine + lines. The sea's modules wait until it is near.
   const wasm = () => loaded.filter((it) => /\.wasm/.test(it)).map((it) => it.split('/').at(-1)!.replace(/\.[\w-]+\.wasm$/, '')).sort()
-  expect(wasm()).toEqual(['base', 'lines.patch'])
-  // Nor the engine at all, or what belongs to the other group and to the drop.
-  expect(loaded.filter((it) => /engine|lottie|placebo|inside|egg/.test(it))).toEqual([])
+  expect(wasm()).toEqual(['engine', 'lines'])
+  // Nor the original reader at all, or what belongs to the other group and to the drop.
+  expect(loaded.filter((it) => /original|lottie|placebo|inside|egg/.test(it))).toEqual([])
   await scrollTo(page.locator('#sea'))
-  await expect.poll(wasm).toEqual(['acts-lines.patch', 'base', 'lines.patch'])
+  await expect.poll(wasm).toEqual(['acts', 'engine', 'lines', 'reel'])
   // The picture goes when the player draws.
   await expect(page.locator('#sea img')).toHaveCSS('visibility', 'hidden', { timeout: 20_000 })
   // The mark at the top went on meanwhile, and no finished build was needed.
   await scrollTo(page.locator('.mark'))
   expect(await moves(page, page.locator('.mark'))).toBe(true)
-  expect(wasm()).toEqual(['acts-lines.patch', 'base', 'lines.patch'])
+  expect(wasm()).toEqual(['acts', 'engine', 'lines', 'reel'])
 })
 
 test('tabs work with the keyboard', async ({ page }) => {
@@ -391,7 +391,7 @@ test('the cell that sings loads its modules when somebody gets there, and never 
   page.on('request', (request) => loaded.push(new URL(request.url()).pathname))
   await page.goto('/')
   await page.waitForTimeout(500)
-  expect(loaded.filter((it) => /rig\.|\.score|\/(acts|sound|score|interact)\.|engine|lottie/.test(it))).toEqual([])
+  expect(loaded.filter((it) => /machine\.|\.score|\/(acts|sound|score|interact)\.|original|lottie/.test(it))).toEqual([])
   // How much of the picture is red, from the first moment until it moves.
   const place = page.locator('#singer'), shots: Buffer[] = []
   // The test jumps there, so the picture may still have to be decoded.
@@ -415,7 +415,7 @@ test('the cell that sings loads its modules when somebody gets there, and never 
   expect(Math.min(...full) / full[0]!, `${full}`).toBeGreaterThan(0.85)
   const cell = page.locator('#red'), first = await draws(cell)
   await expect.poll(() => draws(cell)).not.toBe(first)
-  expect(loaded.filter((it) => /engine|lottie/.test(it))).toEqual([])
+  expect(loaded.filter((it) => /original|lottie/.test(it))).toEqual([])
   // A key is as good as a finger.
   await cell.evaluate((it: HTMLElementTagNameMap['bloddie-player']) => { it.player!.on('stateMachineCustomEvent', ({ eventName }) => { it.dataset.said = eventName }) })
   await place.press('Enter')
@@ -655,7 +655,8 @@ test.describe('the page for own files', () => {
       await expect(page.locator('#versus .chosen th')).toHaveText(rive ? 'Rivecanvas' : 'lottie-weblight, SVG')
       await expect(page.locator('#versus .chosen td').last()).toHaveText(/^[\d.]+×$/)
       if (file === 'logo.json') {
-        const sizes = ['page.js', 'raster.js', 'lines.wasm'].map((name) => gzipSync(readFileSync(new URL(`../../player/dist/plugins/compiled/${name}`, import.meta.url)), { level: 9 }).length)
+        const gz = (...names: string[]) => names.reduce((sum, name) => sum + gzipSync(readFileSync(new URL(`../../player/dist/${name}`, import.meta.url)), { level: 9 }).length, 0)
+        const sizes = [gz('index.js', 'element.js'), gz('worker.js'), gz('engine.wasm', 'lines.wasm')]
         await expect(is).toHaveText([/KB/, kb(sizes[0]! + sizes[1]! + sizes[2]!), kb(sizes[0]!), kb(sizes[1]!), kb(sizes[2]!), /KB/])
       }
       const [whole, rest] = await page.locator('#parts .total td').evaluateAll((all) => all.map((it) => parseFloat(it.textContent!))) as [number, number]
@@ -794,7 +795,7 @@ test.describe('the page for own files', () => {
     await page.locator('#file').setInputFiles({ name: 'slide.riv', mimeType: 'application/octet-stream', buffer: slide() })
     await expect(page.locator('#info')).toHaveText('200 × 200, 1.0 s, 60 fps')
     expect(await moves(page, page.locator('#bed'))).toBe(true)
-    expect(wasm.some(url => url.includes('reel-shapes-core'))).toBe(true)
+    expect(wasm.some(url => url.includes('reel'))).toBe(true)
     await page.locator('#file').setInputFiles(new URL('../src/anim/hop.json', import.meta.url).pathname)
     await expect(page.locator('#info')).toHaveText('320 × 200, 3.0 s, 60 fps')
   })

@@ -20,6 +20,17 @@ const four = [['red', red, 'the drum'], ['white', white, 'the bouncer'], ['germ'
     <title>Inside the drop</title>
     <meta name="robots" content="noindex" />
     <meta name="color-scheme" content="dark" />
+    <script is:inline>
+      if (parent !== window && parent.around) {
+        const { voice } = parent.around, late = parent.performance.timeOrigin - performance.timeOrigin
+        window.AudioContext = function () {
+          const it = voice.audio()
+          it.getOutputTimestamp = () => { const { contextTime, performanceTime = 0 } = Object.getPrototypeOf(it).getOutputTimestamp.call(it); return { contextTime, performanceTime: performanceTime + late } }
+          queueMicrotask(() => it.dispatchEvent(new Event('statechange')))
+          return it
+        }
+      }
+    </script>
   </head>
   <body>
     <div id="stage">

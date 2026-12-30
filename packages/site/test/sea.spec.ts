@@ -384,7 +384,7 @@ test('a finger that scrolls over the water or the text never calls the shark', a
 test('nothing of the sea is loaded before one is near, and nothing moves when it comes', async ({ page }) => {
   const loaded: string[] = []
   page.on('request', (request) => loaded.push(request.url()))
-  const late = () => loaded.filter((it) => /\/(sea|acts)\b[^/]*\.(js|wasm|rivb)/.test(it))
+  const late = () => loaded.filter((it) => /\/(sea|reel|acts)\b[^/]*\.(js|wasm|rivb)/.test(it))
   await page.addInitScript(() => {
     const shifts: number[] = ((window as any).shifts = [])
     if (PerformanceObserver.supportedEntryTypes.includes('layout-shift')) new PerformanceObserver((list) => shifts.push(...list.getEntries().map((it) => (it as any).value))).observe({ type: 'layout-shift', buffered: true })
@@ -399,7 +399,7 @@ test('nothing of the sea is loaded before one is near, and nothing moves when it
   // It is there until there is something to take its place.
   await expect.poll(() => picture.evaluate((it: HTMLImageElement) => it.complete && it.naturalWidth > 0), { intervals: [20] }).toBe(true)
   await expect(picture).toHaveCSS('visibility', 'hidden', { timeout: 20_000 })
-  expect(late().length).toBeGreaterThan(3)
+  expect(late().length).toBeGreaterThan(2)
   expect(await box()).toEqual(before)
   expect(await page.evaluate(() => (window as any).shifts)).toEqual([])
 })
@@ -416,9 +416,9 @@ test('who wants less motion sees the picture, and nobody is asked to touch it', 
   await page.locator('.more p').tap()
   await page.waitForTimeout(1500)
   expect(await words(page)).toEqual(before)
-  expect(loaded.filter((it) => /\/(sea|acts)\b[^/]*\.(js|wasm|rivb)/.test(it))).toEqual([])
-  // Both players call theirs the same.
-  expect(loaded.filter((it) => /\/page[^/]*\.js/.test(it))).toHaveLength(1)
+  expect(loaded.filter((it) => /\/(sea|reel|acts)\b[^/]*\.(js|wasm|rivb)/.test(it))).toEqual([])
+  // One shared player, no second Rive page script.
+  expect(loaded.filter((it) => /\/riv[^/]*\.js/.test(it))).toEqual([])
   await page.context().close()
 })
 
