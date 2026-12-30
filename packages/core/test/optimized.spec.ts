@@ -424,7 +424,8 @@ for (const [name, other] of [['bloddie/element', '<script type="module" src="/di
       for (const [id, what] of [['a', 'red'], ['b', 'blue'], ['c', 'blue']] as const) await moves(page, id).then(() => shows(page, id, what))
       if (rivs) await expect.poll(() => page.locator('#door').evaluate((it: any) => !!it.player.info)).toBe(true)
       expect(wrong).toEqual([])
-      expect(dist()).toEqual(expect.arrayContaining(SMALL))
+      expect(dist()).toEqual(expect.arrayContaining([...ENGINE, 'film.wasm', 'film.js']))
+      expect(page.workers()).toHaveLength(rivs ? 2 : 1)
       if (!rivs) return
       // Each has a canvas to itself, whatever came before.
       const { src } = await get('red.json')
