@@ -63,7 +63,7 @@ function forBuild(canvas: HTMLCanvasElement, build = 'all-slots', sound = false)
     const level = name
     const it = create(true, patches[level] && ((url, priority) => made(level, url, priority)))
     const config = files[name]!()
-    if (sound) config.workerUrl = sounding()
+    if (sound) config.workerUrl = sounding(name)
     it.configure(config)
     copies.push(it)
     players.set(key, it.Player)

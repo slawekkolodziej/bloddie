@@ -4,7 +4,7 @@
  * `--js` leaves out the wasm.
  */
 import { execFile } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -35,7 +35,7 @@ if (!live) for (const [name, [reel, acts]] of Object.entries(CORE)) {
 const common = {
   absWorkingDir: here('.'), bundle: true, format: 'esm', target: 'es2022', minify: true, outdir, logLevel: 'warning',
   define: {
-    ENGINE: 'true', MAIN: 'false', LIVE: `${live}`, PROGRAMS: 'true',
+    ENGINE: 'true', MAIN: 'false', LIVE: `${live}`, PROGRAMS: 'true', COMPILED_SOUND: `${live}`,
     // The plugin says where the files are. Bundlers must not look for others.
     ...(!live && { 'import.meta.url': '""' }),
     // Those who share a page with another player have a head start of their own.
@@ -50,6 +50,7 @@ const replace = (files: Record<string, string>): Plugin => ({
   name: 'replace',
   setup: (b) => {
     b.onResolve({ filter: /\.[jt]s$/ }, ({ importer, path }) => {
+      if (importer.endsWith('/score.ts')) return
       const file = files[basename(path)]
       if (file === undefined || !(importer.startsWith(player) || importer.endsWith('/core/src/element.ts'))) return undefined
       return file ? { path: here(file) } : { path, namespace: 'nothing' }
@@ -62,26 +63,32 @@ const named: Plugin = {
   name: 'named',
   setup: (b) => b.onLoad({ filter: /player\/src\/(page|worker\/load)\.ts$/ }, ({ path }) => ({ loader: 'ts', contents: readFileSync(path, 'utf8').replaceAll('worker.js', 'riv-worker.js').replaceAll('engine.wasm', 'riv.wasm') })),
 }
-const worker = (name: string, files: Record<string, string>, ...plugins: Plugin[]) => build({ ...common, entryPoints: { [name]: `${player}/worker/main.ts` }, plugins: [...plugins, ...(live ? [named] : []), replace({ 'load.ts': 'src/load.ts', 'animation.ts': 'src/animation.ts', ...files })] })
+const worker = (name: string, files: Record<string, string>, ...plugins: Plugin[]) => Promise.all((live ? [''] : ['', '-sound']).map(suffix => build({
+  ...common, define: { ...common.define, COMPILED_SOUND: String(live || !!suffix) },
+  entryPoints: { [name + suffix]: `${player}/worker/main.ts` },
+  plugins: [...plugins, ...(live ? [named] : []), replace({ 'load.ts': 'src/load.ts', 'animation.ts': 'src/animation.ts', ...files })],
+})))
 /** The engine of packages/tiny that takes images, in the place of the one that does not. */
 const pictured: Plugin = {
   name: 'pictured',
   setup: (b) => b.onResolve({ filter: /tiny\/src\/engine\.ts$/ }, ({ importer }) => (importer === here('src/acting.ts') ? { path: here('../tiny/src/raster-images.ts') } : undefined)),
 }
 /** What needs a page that can do more is in there: of all that, only state machines are left. */
-const page = { 'index.js': '../player/src/index.ts', 'interact.js': '../player/src/interact.ts', 'sound.js': '', 'svg.js': '' }
+const page = { 'index.js': '../player/src/index.ts', 'interact.js': '../player/src/interact.ts', 'svg.js': '' }
 
 await Promise.all(live
   ? [
       worker('riv-worker', { 'engine.ts': 'src/translate.ts', 'animation.ts': 'src/translate.ts', 'load.ts': 'src/load-translate.ts' }, pictured),
-      build({ ...common, entryPoints: { riv: 'src/page.ts' }, alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [named, replace(page)] }),
+      build({ ...common, entryPoints: { 'riv-score': 'src/score.ts' } }),
+      build({ ...common, entryPoints: { riv: 'src/page.ts' }, external: ['./sound.js'], alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [named, replace(page)] }),
     ]
   : [
       worker('acts', { 'engine.ts': 'src/acting.ts' }),
       worker('acts-images', { 'engine.ts': 'src/acting.ts', 'load.ts': 'src/load-images.ts' }, pictured),
       worker('canvas', { 'engine.ts': 'src/canvas.ts', 'animation.ts': '../tiny/src/painter.ts' }),
       build({ ...common, entryPoints: { gate: 'src/gate.ts' } }),
-      build({ ...common, entryPoints: { page: 'src/page.ts' }, plugins: [aliased(), replace({ ...page, 'download.ts': '../tiny/src/download.ts' })] }),
+      build({ ...common, entryPoints: { page: 'src/page.ts' }, plugins: [aliased(), replace({ ...page, 'sound.js': '', 'download.ts': '../tiny/src/download.ts' })] }),
+      build({ ...common, define: { ...common.define, COMPILED_SOUND: 'true' }, entryPoints: { 'page-sound': 'src/page.ts' }, plugins: [aliased(), replace({ ...page, 'sound.js': '../player/src/sound.ts', 'download.ts': '../tiny/src/download.ts' })] }),
     ])
 /** The element of the plugins, on top of the player's. */
 function aliased(): Plugin {
@@ -89,6 +96,8 @@ function aliased(): Plugin {
 }
 if (live) copyFileSync(here('src/riv.d.ts'), `${outdir}/riv.d.ts`)
 if (live) {
+  const worker = `${outdir}/riv-worker.js`
+  writeFileSync(worker, readFileSync(worker, 'utf8').replace(/\bimport\((?!\.)/g, 'import(/*webpackIgnore:true*//*@vite-ignore*/'))
   // The plugins later install the same files at these paths.
   mkdirSync(`${outdir}/plugins/riv`, { recursive: true })
   for (const kind of ['acts', 'reel']) for (const name in SHAPES) for (const suffix of CORE[name] ? ['', '-core'] : ['']) {

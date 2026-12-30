@@ -103,7 +103,8 @@ export interface Anchor {
 export type Note = [file: number, joined: boolean, from: number, to: number, at: number, rate: number, gain: number, gainTo: number]
 
 export type FromScore =
-  | { rate: number; notes: Note[] }
+  | { trigger: number | null }
+  | { rate: number; notes: Note[]; events?: true }
   | { file: number; data: ArrayBuffer }
   /** Nothing if there should be silence. */
   | { anchor: Anchor | undefined }

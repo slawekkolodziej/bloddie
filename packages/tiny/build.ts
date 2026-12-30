@@ -69,7 +69,7 @@ if (!process.argv.includes('--js')) {
 /** One copy of the page code. Each kind of worker gets its own instance, with its own canvases and queue. */
 const external = ['./svg.js', './interact.js', './sound.js']
 const factory = await build({
-  ...common, write: false, external, define: { ENGINE: 'true', MAIN: 'false' },
+  ...common, write: false, external, define: { ENGINE: 'true', MAIN: 'false', COMPILED_SOUND: 'false' },
   stdin: { contents: "import { configure, stats, Player } from './index.ts'; api = { configure, stats, Player }", resolveDir: player },
   plugins: [replace({ 'download.ts': 'optimized-download.ts' })],
   banner: { js: 'export function create(stream,level){let api;' }, footer: { js: 'return api}' },
@@ -81,6 +81,8 @@ const sheets = variants.filter((name) => !levelOf(name))
 const assets = [...Object.keys(LEVELS).map((name) => [name, workerOfLevel(name), wholeOf(name)]), ...sheets.map((name) => [name, workerFor(name), 'riv/' + name + '.wasm'])]
 const urls = assets.map(([name, worker, wasm]) =>
   `"${name}":()=>({workerUrl:new URL('./plugins/${worker}', import.meta.url),wasmUrl:new URL('./plugins/${wasm}', import.meta.url)})`)
+const sounding = assets.filter(([, worker]) => worker!.startsWith('riv/')).map(([name, worker]) =>
+  `"${name}":()=>new URL('./plugins/${worker!.replace('.js', '-sound.js')}', import.meta.url)`)
 const patches = Object.keys(LEVELS).map((name) => `"${name}":()=>new URL('./plugins/levels/${fileOf(name)}', import.meta.url)`)
 const levels = Object.fromEntries([...Object.keys(BUILDS), ...variants].flatMap((build) => (levelOf(build) ? [[build, levelOf(build)]] : [])))
 await build({
@@ -90,7 +92,7 @@ await build({
     name: 'players',
     setup({ onLoad, onResolve }) {
       onResolve({ filter: /^players$/ }, () => ({ path: 'players', namespace: 'players' }))
-      onLoad({ filter: /./, namespace: 'players' }, () => ({ contents: factory.outputFiles[0]!.text + 'export const files={' + urls.join() + '};export const patches={' + patches.join() + "};export const sounding=()=>new URL('./plugins/compiled/raster-images-slots-sound.js', import.meta.url);export const patcher=()=>new URL('./plugins/levels/patch.js', import.meta.url);export const levels=" + JSON.stringify(levels), resolveDir: player }))
+      onLoad({ filter: /./, namespace: 'players' }, () => ({ contents: factory.outputFiles[0]!.text + 'export const files={' + urls.join() + '};export const patches={' + patches.join() + '};const audio={' + sounding.join() + "};export const sounding=name=>audio[name]?.()??new URL('./plugins/compiled/raster-images-slots-sound.js', import.meta.url);export const patcher=()=>new URL('./plugins/levels/patch.js', import.meta.url);export const levels=" + JSON.stringify(levels), resolveDir: player }))
       onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: here('src/optimized.ts') }))
     },
   }],
