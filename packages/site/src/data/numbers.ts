@@ -46,11 +46,12 @@ export const large = { all: pairs.length, cpu: pairs.filter(([ours, svg]) => svg
 
 /** What a build makes of all files that we collected: packages/browser/scripts/count.ts. */
 const collect = ({ files, css, compiled, ...others }: typeof corpus.lottie) => {
-  const rest = others.engine + others.failed + others.refused, percent = (it: number) => Math.round((it / files) * 100), grouped = (it: number) => it.toLocaleString('en')
+  const rest = others.engine + others.failed + others.refused, grouped = (it: number) => it.toLocaleString('en')
   if (css + compiled + rest !== files) throw new Error('src/data/corpus.json: the numbers do not add up')
-  const share = { css: percent(css), compiled: percent(compiled), rest: percent(rest) }, light = percent(css + compiled)
-  // Rounded shares often add up to 99 or 101, and then somebody notices.
-  if (share.css + share.compiled !== light || light + share.rest !== 100) throw new Error('src/data/numbers.ts: the rounded shares do not add up to 100')
+  // Rounded one by one, shares often add up to 99 or 101. So the ones that lose most get what is missing.
+  const exact = [css, compiled, rest].map((it) => (it / files) * 100), whole = exact.map(Math.floor), lost = (i: number) => exact[i]! - whole[i]!
+  for (const i of [0, 1, 2].sort((a, b) => lost(b) - lost(a)).slice(0, 100 - whole.reduce((a, b) => a + b))) whole[i]!++
+  const share = { css: whole[0]!, compiled: whole[1]!, rest: whole[2]! }, light = 100 - share.rest
   return { files: grouped(files), css: grouped(css), compiled: grouped(compiled), rest: grouped(rest), share, light }
 }
 /** `rest` stays as it is, or doesn't work if it is a Rive file. */
