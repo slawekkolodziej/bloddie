@@ -295,7 +295,7 @@ export class Stage {
       const { dirty, next } = animation
       each(animation, () => this.#advance(animation, now))
       // First frames and new sizes are like no others, and what had none waiting draws two.
-      animation.usual = !dirty && !animation.resized && (!!next || !Animation.ahead)
+      animation.usual = !dirty && !animation.resized && (!!next || !Animation.ahead || animation.live)
     }
     if (from - began > 0.1) this.#cost = learn(this.#cost, from - began, refresh)
     for (const animation of due) {

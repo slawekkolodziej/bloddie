@@ -328,7 +328,7 @@ export class Animation implements Paced {
     const engine = this.engine!
     const bits = engine.tick(this.handle, now)
     this.intro = bits & 512
-    if (ACTS && this.intro && !this.options.sound && typeof this.handle === 'object') (this.handle as unknown as { triggers?: number[] }).triggers = undefined
+    if (ACTS && this.intro && !this.options.sound) (this.handle as unknown as { triggers?: number[] }).triggers = undefined
     this.playing = !!(bits & Tick.Playing)
     // On the way from one state to the next these are milliseconds.
     if (!ACTS || !this.blends) this.frame = engine.frame
@@ -336,9 +336,14 @@ export class Animation implements Paced {
     return bits
   }
 
+  /** Rive state machines advance live events in tick(), so they cannot draw ahead. */
+  get live() {
+    return !!(ACTS && (this.intro || (this.machine && (this.handle as { names?: unknown })?.names)))
+  }
+
   /** Draws what comes at `time`, for later. */
   prepare(time: number) {
-    if (ACTS && (this.machine || this.intro)) return
+    if (this.live) return
     const { frame, loops, playing } = this
     const bits = this.tick(time)
     this.next = { bits, frame: this.frame, loops: this.loops, playing: this.playing }
