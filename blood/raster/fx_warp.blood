@@ -63,30 +63,50 @@ priv fn apply_warp(mut l: Layer, map: Layer, mut s: FxScratch, kind: dlist.Warp,
     let (inv, back) = (mat_at(v, 0), mat_at(v, 6))
     let own = v[13..]
     let view = view_of(l.area)
+    let fx0 = from.x0.to_f32()
+    let fy0 = from.y0.to_f32()
+    let last_x = ((level.w - 1) * 256).to_f32()
+    let last_y = ((level.h - 1) * 256).to_f32()
+    let inv_tile_w = if kind is .Tile { 1.0 / own[2] } else { 0.0 }
+    let inv_tile_h = if kind is .Tile { 1.0 / own[3] } else { 0.0 }
+    let tile_mirror = kind is .Tile && own[10] != 0.0
     for y in to.y0..to.y1 {
         let at = offset_in(view, to.x0, y)
         let row = l.px.slice_mut(at, at + area_width(to) * 4)
         let x = to.x0
+        let py = y.to_f32() + 0.5
+        let p = inv.apply(geom.vec2(x.to_f32() + 0.5, py))
         let done: u64 = 0
         while done < row.len {
             let us: [u32; 8] = [0u32; 8]
             let vs: [u32; 8] = [0u32; 8]
-            for i in 0u64..8 {
-                let p = inv.apply(geom.vec2(x.to_f32() + 0.5, y.to_f32() + 0.5))
-                let q = back.apply(match kind {
-                    .Pin => pinned(own, p)
-                    .Tile => tiled(own, p)
-                    .Bulge => bulged(own, p)
-                    .Rare | .Sum => p
-                    .Map => {
-                        let t = map.touched
-                        let on = x >= t.x0 && x < t.x1 && y >= t.y0 && y < t.y1
-                        mapped(own, p, if on { std.bytes.load_u32_le(map.px, offset_in(view_of(map.area), x, y)) } else { 0 })
+            match kind {
+                .Tile => {
+                    for i in 0u64..8 {
+                        let q = back.apply(tiled_fast(own, p, inv_tile_w, inv_tile_h, tile_mirror))
+                        us[i] = texel_at_fast((q.x - fx0) * scale, last_x)
+                        vs[i] = texel_at_fast((q.y - fy0) * scale, last_y)
+                        p = geom.vec2(p.x + inv.a, p.y + inv.b)
                     }
-                })
-                us[i] = texel_at((q.x - from.x0.to_f32()) * scale, level.w)
-                vs[i] = texel_at((q.y - from.y0.to_f32()) * scale, level.h)
-                x += 1
+                }
+                _ => {
+                    for i in 0u64..8 {
+                        let q = back.apply(match kind {
+                            .Pin => pinned(own, p)
+                            .Bulge => bulged(own, p)
+                            .Map => {
+                                let t = map.touched
+                                let on = x >= t.x0 && x < t.x1 && y >= t.y0 && y < t.y1
+                                mapped(own, p, if on { std.bytes.load_u32_le(map.px, offset_in(view_of(map.area), x, y)) } else { 0 })
+                            }
+                            _ => p
+                        })
+                        us[i] = texel_at_fast((q.x - fx0) * scale, last_x)
+                        vs[i] = texel_at_fast((q.y - fy0) * scale, last_y)
+                        p = geom.vec2(p.x + inv.a, p.y + inv.b)
+                        x += 1
+                    }
+                }
             }
             put_8(mut row, done, sample_any(texels, level, std.simd.u32x8.from_array(us), std.simd.u32x8.from_array(vs)))
             done += 32
@@ -96,12 +116,15 @@ priv fn apply_warp(mut l: Layer, map: Layer, mut s: FxScratch, kind: dlist.Warp,
 }
 
 /// 24.8 fixed point, counted from the first texel's center. Anything outside, and NaN, lands on the clear rim.
-@inline
+@inline(always)
 @overflow(wrap)
-priv fn texel_at(x: f32, n: u64) -> u32 {
-    let last = ((n - 1) * 256).to_f32()
+priv fn texel_at_fast(x: f32, last: f32) -> u32 {
     if x > 128.0 && x < last + 128.0 { (x - 128.0).to_u32() } else if x >= last { last.to_u32() } else { 0 }
 }
+
+@inline
+@overflow(wrap)
+priv fn texel_at(x: f32, n: u64) -> u32 { texel_at_fast(x, ((n - 1) * 256).to_f32()) }
 
 /// Far outside of any layer.
 priv const NOTHING: geom.Vec2 = geom.Vec2 { x: -1e9, y: -1e9 }
@@ -128,14 +151,27 @@ priv fn is_odd(x: f32) -> bool { fract(x * 0.5) >= 0.5 }
 @overflow(wrap)
 priv fn inside(share: f32, size: f32) -> f32 { (share * size).min(size - 0.5).max(0.5) }
 
+@inline(always)
 @overflow(wrap)
-priv fn tiled(v: [f32], p: geom.Vec2) -> geom.Vec2 {
+priv fn tiled_fast(v: [f32], p: geom.Vec2, inv_w: f32, inv_h: f32, mirrored: bool) -> geom.Vec2 {
     if !(p.x >= v[6] && p.y >= v[7] && p.x < v[8] && p.y < v[9]) { return NOTHING }
-    let x = (p.x - v[0]) / v[2]
-    let y = (p.y - v[1]) / v[3]
-    if is_odd(x) { y -= v[11] }
-    if is_odd(y) { x -= v[12] }
-    geom.vec2(inside(folded(x, v[10] != 0.0), v[4]), inside(folded(y, v[10] != 0.0), v[5]))
+    let x = (p.x - v[0]) * inv_w
+    let y = (p.y - v[1]) * inv_h
+    let ix = x.floor()
+    let ox = (ix.to_i32() & 1) != 0
+    if ox { y -= v[11] }
+    let iy = y.floor()
+    let oy = (iy.to_i32() & 1) != 0
+    if oy && v[12] != 0.0 {
+        x -= v[12]
+        ix = x.floor()
+        ox = (ix.to_i32() & 1) != 0
+    }
+    let fx = x - ix
+    let fy = y - iy
+    let sx = if mirrored && ox { 1.0 - fx } else { fx }
+    let sy = if mirrored && oy { 1.0 - fy } else { fy }
+    geom.vec2(inside(sx, v[4]), inside(sy, v[5]))
 }
 
 /// The average of a sphere and a power curve is Skottie's fit to After Effects.
