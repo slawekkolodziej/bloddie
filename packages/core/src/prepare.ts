@@ -39,7 +39,7 @@ export interface Prepared {
   /** Why there are none. */
   elementsProblem: string | undefined
   /** For a .riv file: whether a state machine controls it, or why nothing can. */
-  riv?: { acts: boolean; problem?: string }
+  riv?: { acts: boolean; problem?: string; warning?: string }
   /** Its size, as a server sends it. */
   before: number
   report: string

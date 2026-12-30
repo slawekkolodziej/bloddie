@@ -28,6 +28,7 @@ export interface Script {
 /** A .riv file, the state machine that somebody wants of it, and what is to draw it. */
 export interface RivImport {
   path: string
+  sound?: boolean
   machine?: string | false
   render?: string
 }
@@ -99,7 +100,7 @@ export function rivImport(id: string): RivImport | undefined {
   const [path, query] = id.split('?') as [string, string?]
   if (!QUERY.test(id) || !isRivFile(path)) return
   const all = Object.fromEntries(new URLSearchParams(query))
-  return all.render === 'css' ? undefined : { path, ...machineOf(all), ...(all.render && { render: all.render }) }
+  return all.render === 'css' ? undefined : { path, ...machineOf(all), ...(wantsSound(all) && { sound: true }), ...(all.render && { render: all.render }) }
 }
 
 /** Reads some modules, and all that they import. */

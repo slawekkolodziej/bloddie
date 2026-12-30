@@ -182,7 +182,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
         // A server can receive another import later. In a build an option on a silent file costs nothing.
         const sound = !build || choices.auto.films().some(({ film }) => film.score) ||
           (await Promise.all(requested.map(({ path, colors, free }) => free ? choices.open(path, colors) : choices.compile(path, colors)))).some(({ film }) => film?.score)
-        const files: { page: string; worker: string; wasm: string } = riv ? rivRuntime(RIV_FULL) : runtime(FULL[backend], sound)
+        const files: { page: string; worker: string; wasm: string } = riv ? rivRuntime(RIV_FULL, !build || choices.rivSound()) : runtime(FULL[backend], sound)
         if (films) files.page = runtime('', sound).films
         const urls = build ? `start(${JSON.stringify(riv ? LATE_RIV : LATE)}${films ? `, ${JSON.stringify(LATE_FILMS)}` : ''})` : `import workerUrl from ${JSON.stringify(files.worker + '?url')}\nimport wasmUrl from ${JSON.stringify(files.wasm + '?url')}\nstart({ workerUrl, wasmUrl })`
         return `import { start } from ${JSON.stringify(files.page)}\n${urls}`
@@ -241,7 +241,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       if (ids.includes(`\0${CSS_APP}`)) late.set(this.environment ?? config, { [LATE_SHEETS]: JSON.stringify(await styledFor(choices, put)) })
       const rivBuild = ids.includes(`\0${RIV_APP}`) ? await choices.settleRiv() : undefined
       if (rivBuild) {
-        const { worker, wasm } = rivRuntime(rivBuild)
+        const { worker, wasm } = rivRuntime(rivBuild, choices.rivSound())
         late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_RIV.workerUrl]: put(basename(worker), readFileSync(worker)), [LATE_RIV.wasmUrl]: put(basename(wasm), readFileSync(wasm)) })
       }
       if (!choices.shared.size) return

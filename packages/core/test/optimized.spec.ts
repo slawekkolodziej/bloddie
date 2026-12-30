@@ -5,12 +5,12 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname } from 'node:path'
 import { gunzipSync, inflateRawSync } from 'node:zlib'
-import { door, glow, GREEN, RED, slide } from '../../rive/test/make.ts'
+import { bell, chime, door, glow, GREEN, RED, slide } from '../../rive/test/make.ts'
 import { FORMAT } from '../../tiny/format.ts'
 import { markup } from '../src/markup.ts'
 import { optimize, type OptimizeOptions } from '../src/optimize.ts'
 import { photo } from './adapters.ts'
-import { chirp, listen, sounding, zip } from '../../player/test/chirp.ts'
+import { chirp, listen, sounding, tape, zip } from '../../player/test/chirp.ts'
 
 const k = (value: unknown) => ({ a: 0, k: value })
 const rect = (color: number[], line: object[] = []) => ({ ty: 4, ip: 0, op: 120, st: 0, ks: {}, shapes: [{ ty: 'rc', p: k([50, 50]), s: { a: 1, k: [{ t: 0, s: [40, 40], i: { x: 1, y: 1 }, o: { x: 0, y: 0 } }, { t: 120, s: [90, 90] }] }, r: k(0) }, ...line, { ty: 'fl', c: k(color), o: k(100) }] })
@@ -200,6 +200,40 @@ test('a paused compiled image gets sharper on growth and releases the larger siz
     await page.locator('#resize').evaluate((it, size) => { it.style.width = it.style.height = `${size}px` }, side)
     await expect(page).toHaveTitle(`${pixels}`, { timeout: 15_000 })
   }
+  expect(wrong).toEqual([])
+})
+
+for (const kind of ['program', 'compiled'] as const) test(`Rive ${kind}: sound waits for opt-in and follows the volume`, async ({ page }) => {
+  const source = kind === 'program' ? bell(chirp(1)) : chime(chirp(1))
+  const result = await optimize(source, {
+    attributes: { ...how, sound: true },
+    put(name, data) { files[name] = data; return `/${name}` },
+  })
+  expect(result).toMatchObject({ player: kind, sound: true })
+  await page.addInitScript(listen)
+  const { asked, wrong } = await open(page, markup(result, { id: 'bell', ...how }))
+  const node = page.locator('#bell')
+  await expect.poll(() => node.evaluate((it: any) => !!it.player?.info)).toBe(true)
+  expect(asked.some(url => url.endsWith('.score'))).toBe(false)
+  await node.evaluate((it: any) => it.player.set({ sound: true, volume: 0.5 }))
+  await node.click()
+  await expect.poll(() => page.evaluate(() => window.heard().level)).toBeGreaterThan(0.05)
+  await node.evaluate((it: any) => it.player.set({ volume: 0 }))
+  await expect.poll(() => page.evaluate(() => window.heard().level)).toBe(0)
+  expect(wrong).toEqual([])
+})
+
+test('a Rive timeline stays silent in CSS and repeats its sound when compiled', async ({ page }) => {
+  const source = chime(chirp(0.1))
+  const silent = await optimize(source, { attributes: { ...how, render: 'css' } })
+  expect(silent.player).toBe('css')
+  expect(silent.sound).toBeFalsy()
+  const result = await optimize(source, { attributes: { ...how, sound: true } })
+  expect(result.player).toBe('compiled')
+  await page.addInitScript(tape)
+  const { wrong } = await open(page, markup(result, { id: 'bell', ...how, sound: true }))
+  await page.locator('#bell').click()
+  await expect.poll(() => page.evaluate(() => window.given.all)).toBeGreaterThan(1)
   expect(wrong).toEqual([])
 })
 

@@ -248,6 +248,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   /** The same for .riv files, whose programs have a player of their own: what scripts import, and tags on pages with those. */
   const rivs = new Map<string, RivImport>()
+  const rivSound = () => [...rivs.values()].some(it => it.sound)
   let rivApp: string | undefined
   const shareRiv = (it: RivImport) => void rivs.set(JSON.stringify(it), it)
   /** Which player that is, once all are known. `full` as for `settle`. */
@@ -266,5 +267,5 @@ export function choices(options: BloddieOptions, host: () => Host) {
   /** What plays imports that do not say it. */
   const auto = autos({ render: options.render ?? 'raster', name, get, open, unfit: (attributes, it, used) => objection(attributes, it, css.page - used, true), letter: (path, fonts) => void letters.push(...fonts.map((use) => ({ ...use, name: name(path), file: path }))) })
 
-  return { auto, aside, limits, lacking, rivs, shareRiv, settleRiv, rivApp: () => rivApp, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, live, compile: compiled, objection, moved, tell, warn, report }
+  return { auto, aside, limits, lacking, rivs, rivSound, shareRiv, settleRiv, rivApp: () => rivApp, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, live, compile: compiled, objection, moved, tell, warn, report }
 }

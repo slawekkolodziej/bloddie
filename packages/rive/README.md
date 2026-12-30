@@ -41,6 +41,22 @@ For production, use a build plugin, or [optimize each file once on your server](
 
 With a bundler, write `import 'bloddie/riv'` instead. If you also have Lottie files on the page, add `bloddie/element` as well.
 
+## Play sound
+
+Files play silently by default. To hear embedded recordings, add `sound`:
+
+```html
+<bloddie-player src="./toggle.riv" sound volume="0.5"></bloddie-player>
+```
+
+For an import, use `./toggle.riv?bloddie&sound`. Pass `sound` to the component
+or call `player.set({ sound: true, volume: 0.5 })` in a click handler.
+With `optimize()`, use `attributes: { sound: true }`.
+
+The browser may wait for a click. Sounds can overlap. The build keeps the recordings in
+a separate `.score` file. It skips missing and hosted recordings and tells you about them.
+For playback controls, see [Play sound](../player/README.md#play-sound).
+
 ## State machines
 
 If the file has a state machine, it starts by itself. It also reacts to clicks and the pointer by itself. Your script can set its inputs and listen to its events, [as with Lottie files](../player#use-a-state-machine):
@@ -102,7 +118,6 @@ For a model inside of another one, write both names: `card/price`.
 - Lists that grow or shrink.
 - Layouts that glide from one size to the next, grids, scrolling, and layouts from right to left.
 - Values that slowly follow another one.
-- Sounds.
 - Artboards other than the first one, unless you choose another with [`optimize()`](../../docs/optimize.md#choose-what-plays-in-a-riv-file).
 
 ## What won't play
