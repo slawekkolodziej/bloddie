@@ -21,7 +21,11 @@ const { kbit, rtt } = lab.lines['4g']
   <main id="main" class="race">
     <h1>benchmarks</h1>
     <p>Bloddie shows the first frame and starts to move sooner than the others, and needs the least CPU, GPU and memory in every group. For Rive files, it also has the smallest download. For simple Lottie files, <span class="whole">lottie-web</span> light is smaller by 4 KB.</p>
-    <p>Bloddie ships one shared player and loads extra modules only for features an animation uses — strokes, gradients, effects, images, state machines or Rive. Whenever an animation can become pure CSS, the build simplifies it automatically, so it loads no player at all.</p>
+    <p>Bloddie appears twice in the Lottie tables so you can compare both ways to use it:</p>
+    <ul>
+      <li><strong>Bloddie (with build plugin)</strong> optimizes files during your build. Whenever an animation can become pure CSS, it does that automatically with no player at all. The rest are compiled into small binary files with the first frame inlined in HTML, using one shared player that loads extra modules only for features a file uses (strokes, gradients, effects, images, state machines or Rive).</li>
+      <li><strong>Bloddie (runtime only, raw <code>.json</code>)</strong> uses no build step. It plays the exact same untouched <code>.json</code> file as every other player by adding the JSON reader module on top of the same base player.</li>
+    </ul>
     <p class="fine">We measured this on our computer. You can <a href="#yourself">check it yourself</a>.</p>
     {outside.map(({ title, note, rows, best }) => (
       <>

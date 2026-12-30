@@ -4,8 +4,8 @@ import type { Format, Name } from './contestants.ts'
 /** `load` is all that the player downloads for the first animation, with gzip and without the animation. Measured with scripts/bench-loads.ts. */
 export interface Player { name: Name; title: string; note: string; load: number; ours?: true }
 const lottie: Player[] = [
-  { name: 'built', title: 'Bloddie', note: 'with its build plugin', load: 55000, ours: true },
-  { name: 'bloddie', title: 'Bloddie', note: 'the same file as the others', load: 100000, ours: true },
+  { name: 'built', title: 'Bloddie', note: 'with build plugin (optimized)', load: 48000, ours: true },
+  { name: 'bloddie', title: 'Bloddie', note: 'runtime only, raw .json', load: 91000, ours: true },
   { name: 'lottie-svg', title: 'lottie-web', note: 'SVG', load: 76318 },
   { name: 'lottie-light', title: 'lottie-web', note: 'light, SVG', load: 46584 },
   { name: 'lottie-canvas', title: 'lottie-web', note: 'canvas', load: 76318 },
@@ -19,7 +19,7 @@ export const players: Record<Format, Player[]> = {
   lottie,
   'lottie-full': lottie.filter((it) => it.name !== 'lottie-light'),
   rive: [
-    { name: 'built', title: 'Bloddie', note: 'with its build plugin', load: 121695, ours: true },
+    { name: 'built', title: 'Bloddie', note: 'with build plugin (optimized)', load: 121695, ours: true },
     { name: 'rive-canvas', title: 'Rive', note: 'canvas', load: 1188526 },
     { name: 'rive-webgl2', title: 'Rive', note: 'WebGL2', load: 1367556 },
   ],
