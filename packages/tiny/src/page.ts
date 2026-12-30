@@ -1,6 +1,6 @@
 /** The page's side of a compiled animation: `<bloddie-player>` with everything it needs in one file. */
 import { configure } from '../../player/src/index.ts'
-import { BloddiePlayer, TWO } from '../../core/src/element.ts'
+import { BloddiePlayer } from '../../core/src/element.ts'
 
 export { configure, Player, stats } from '../../player/src/index.ts'
 
@@ -14,8 +14,7 @@ interface Files {
 export function start({ workerUrl, wasmUrl }: Files) {
   const registry = globalThis.window?.customElements
   const known = registry?.get('bloddie-player') as typeof BloddiePlayer | undefined
-  if (known?.compiled === false) console.error(TWO)
-  else if (registry && !known?.compiled) {
+  if (registry && known?.compiled === undefined) {
     // For files with a state machine, the script of that is behind the `#`. The worker cannot know what a URL of the page is relative to.
     configure({ workerUrl, wasmUrl: ACTS ? wasmUrl.split('#').map((url) => new URL(url, document.baseURI).href).join('#') : wasmUrl })
     ;(known ?? BloddiePlayer).compiled = true

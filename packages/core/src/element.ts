@@ -8,9 +8,6 @@ import { BloddiePlayer as Player } from 'bloddie/element'
 /** A hundredth of the usual speed is enough to be told about frames, and nobody can see it. */
 const ALMOST_STILL = 0.01
 
-/** Only a browser can know this of pages that a server puts together. */
-export const TWO = 'bloddie: A page can only have one player, but this one has compiled animations and others that need the engine. Import all of them with "render=raster", or none.'
-
 export class BloddiePlayer extends Player {
   /** Whether it plays compiled files, or those as well as all others. Not known as long as it is that of `bloddie/riv`, and nothing for Lottie files has come. */
   static compiled: boolean | 'all' | undefined = false
