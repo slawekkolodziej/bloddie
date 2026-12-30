@@ -1,10 +1,11 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { hear, mounted } from '../src/component.ts'
 import { kinds, middle, watch } from '../../core/test/page.ts'
 import { optimize } from '../../core/src/optimize.ts'
 import { door, GREEN } from '../../rive/test/make.ts'
+import { sounding } from '../../player/test/chirp.ts'
 import { build } from 'vite'
 import { serve } from '../../core/test/serve.ts'
 import { cases, frameworks, needy } from './apps.ts'
@@ -224,6 +225,50 @@ for (const name of Object.keys(frameworks)) {
 }
 
 for (const [name, { file, app, client }] of Object.entries(frameworks)) {
+  test(`${name}: a compiled machine receives an input through the component player`, async ({ page, browserName }) => {
+    const root = fileURLToPath(new URL(`.site/${name}-machine-${browserName}/`, import.meta.url))
+    const sources = `import first from './red.lottie?bloddie&state-machine=red&sound'\nexport const sources = { first }, size = {}`
+    write(root, { 'index.html': pageOf(''), [file]: app, 'client.js': client, 'sources.js': sources })
+    copyFileSync(new URL('../../site/src/anim/red.lottie', import.meta.url), root + 'red.lottie')
+    await build(await configOf(name, 'free', root))
+    const host = await serve(`${root}dist/`)
+    try {
+      await page.goto(host.url)
+      await expect.poll(() => kinds(page)).toEqual([['hero', 'compiled']])
+      const hero = page.locator('#hero')
+      await hero.evaluate((it: any) => {
+        it.addEventListener('stateMachineCustomEvent', (e: CustomEvent) => it.dataset.action = e.detail.eventName)
+        it.player.stateMachineSetInput('here', true)
+        it.player.stateMachineFireEvent('tap')
+      })
+      await expect(hero).toHaveAttribute('data-action', 'tapped')
+    } finally { host.close() }
+  })
+
+  test(`${name}: a sound prop enables a compiled import after its first frame`, async ({ page }) => {
+    const root = fileURLToPath(new URL(`.site/${name}-sound/`, import.meta.url))
+    const picture = JSON.parse(readFileSync(new URL('../../vite/example/check.json', import.meta.url), 'utf8'))
+    const song = sounding()
+    const sources = `import first from './song.json?bloddie&sound'\nexport const sources = { first }, size = {}`
+    write(root, { 'index.html': pageOf(''), [file]: app, 'client.js': client, 'sources.js': sources,
+      'song.json': JSON.stringify({ ...picture, assets: [...(picture.assets ?? []), ...song.assets], layers: [...picture.layers, ...song.layers] }) })
+    await build(await configOf(name, 'free', root))
+    const host = await serve(`${root}dist/`)
+    try {
+      const { wrong, asked } = listen(page)
+      const scores = () => asked.filter((url) => url.endsWith('.score'))
+      await page.goto(`${host.url}index.html`)
+      await expect.poll(() => kinds(page)).toEqual([['hero', 'compiled']])
+      expect(scores()).toHaveLength(0)
+      await set(page, { sound: true, volume: 0.4 })
+      await expect.poll(scores).toHaveLength(1)
+      await expect(page.locator('#hero')).toHaveAttribute('volume', '0.4')
+      expect(wrong).toEqual([])
+    } finally {
+      host.close()
+    }
+  })
+
   for (const [i, [what, { sources, says }]] of Object.entries(needy).entries()) {
     test(`${name}: an app with ${what} gets the engine for its imports, and hears why`, async ({ page }) => {
       const { wrong } = listen(page)

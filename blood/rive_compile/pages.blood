@@ -71,7 +71,7 @@ priv fn rest(shots: Vec<sheets.Shot>, parts: [f32]) -> f32 {
 }
 
 /// Two moments of each frame, as blood/precompile takes them.
-pub fn css_of(p: prog.Program, album: Vec<flat.Picture>, name: str, first: f32, last: f32) -> str fails { Unfit } {
+pub fn css_of(p: prog.Program, album: Vec<flat.Picture>, name: str, first: f32, last: f32) -> str needs { flat.Progress } fails { Unfit } {
     let (view, w, h) = view_of(p, still.SIDE)
     let (r, l) = (runner_of(p, album), dlist.List.new())
     refuse_soft(p)?
@@ -80,6 +80,7 @@ pub fn css_of(p: prog.Program, album: Vec<flat.Picture>, name: str, first: f32, 
     let points: u64 = 0
     // Far from the start, the next frame can be the same number.
     for k in 0..(last - first).ceil().to_u32() {
+        if k % 128 == 0 { flat.Progress.report(6, k.to_u64(), (last - first).ceil().to_u64()) }
         let frame = first + k.to_f32()
         for part in [0.0f32, 0.95] {
             let at = if part > 0.0 && frame + 1.0 >= last { last - 0.002 } else { frame + part }
@@ -94,6 +95,7 @@ pub fn css_of(p: prog.Program, album: Vec<flat.Picture>, name: str, first: f32, 
     }
     if shots.len() < 4 { fail Unfit { reason: "it does not move" } }
     let rests = "${rest(shots, [0.5, 0.25, 0.75, 0.0])} ${rest(shots, [1.0, 0.5, 0.75, 0.0])}"
+    flat.Progress.report(7, 0, 1)
     let page = try { sheets.page(move shots, last, name, texts_of(album))? } catch { sheets.Unfit { reason } => fail Unfit { reason: reason } }
     "${page.elements} ${page.area} $rests\n${page.html}\n${page.css}"
 }

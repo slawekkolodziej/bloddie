@@ -22,11 +22,16 @@ export const BUILDS: Record<string, Part[]> = {
 }
 
 /** Whether the worker for a build has to know of slots, and of images. */
-export const hasSlots = (build: string) => /-slots$/.test(build)
-export const hasImages = (build: string) => /images/.test(build) || !!BUILDS[build]?.includes('IMAGES')
+export const hasSlots = (build: string) => /-slots\b/.test(build)
+export const hasImages = (build: string) => /images/.test(build) || !!BUILDS[plain(build)]?.includes('IMAGES')
+
+/** A build with `-acts` behind its name is the same wasm with the worker and the page script for files with a state machine. */
+export const ACTING = '-acts'
+export const isActing = (build: string) => build.endsWith(ACTING)
+export const plain = (build: string) => (isActing(build) ? build.slice(0, -ACTING.length) : build)
 
 /** Both parts of the worker cost only where they are needed. The browser draws where there is just a clock. */
-export const workerOf = (build: string) => `${/^clock/.test(build) ? 'canvas' : 'raster'}${hasImages(build) ? '-images' : ''}${hasSlots(build) ? '-slots' : ''}`
+export const workerOf = (build: string) => isActing(build) ? 'raster-acts' : `${/^clock/.test(build) ? 'canvas' : 'raster'}${hasImages(build) ? '-images' : ''}${hasSlots(build) ? '-slots' : ''}`
 
 /** What it takes to draw a file. Blend modes are in the same part as effects, and those need layers. */
 export function partsOf(n: Film['facts']): Part[] {
@@ -38,7 +43,8 @@ export function partsOf(n: Film['facts']): Part[] {
 /** The smallest build for some files. */
 export function buildFor(...files: Film['facts'][]): string {
   const parts = files.flatMap(partsOf)
-  return Object.keys(BUILDS).find((name) => parts.every((part) => BUILDS[name]!.includes(part)))!
+  const build = Object.keys(BUILDS).find((name) => parts.every((part) => BUILDS[name]!.includes(part)))!
+  return build + (files.some((file) => file.acted) ? ACTING : '')
 }
 
 /** In 255ths. */

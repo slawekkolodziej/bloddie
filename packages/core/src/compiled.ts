@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
 import { BASE, fileOf, levelOf } from '../../tiny/levels.ts'
-import { buildFor, BUILDS, hasImages, hasSlots, partsOf, workerOf } from '../../tiny/parts.ts'
+import { ACTING, buildFor, BUILDS, hasImages, hasSlots, isActing, partsOf, plain, workerOf } from '../../tiny/parts.ts'
 import { canvasProblem, workerFor } from './program.ts'
 export { canvasProblem, rivPlayer, rivPlays } from './program.ts'
 import type { Colors, ConvertOptions, Film, Paint, Riv } from './convert.ts'
@@ -30,7 +30,15 @@ export type Plan = { backend: Backend; build: string; compiled: Compiled[]; note
 
 const dist = slashes(fileURLToPath(new URL('../dist/', import.meta.url)))
 /** What controls CSS, the page's side of the player and its element, also with a place for what auto.ts decides, a worker for each backend, and the wasm of each build. */
-export const runtime = (build: string) => ({ css: `${dist}compiled/css.js`, page: `${dist}compiled/page.js`, films: `${dist}compiled/films.js`, worker: `${dist}compiled/${workerOf(build)}.js`, wasm: `${dist}compiled/${build.replace(/^clock.*/, 'clock')}.wasm` })
+export const runtime = (build: string, sound = false) => {
+  const acts = isActing(build) ? ACTING : ''
+  const suffix = sound ? '-sound' : ''
+  return {
+    css: `${dist}compiled/css.js`, page: `${dist}compiled/page${acts}${suffix}.js`, films: `${dist}compiled/films${acts}${suffix}.js`, worker: `${dist}compiled/${workerOf(build)}${suffix}.js`, wasm: `${dist}compiled/${plain(build).replace(/^clock.*/, 'clock')}.wasm`,
+    /** For files with a state machine: what the worker loads when the first of them starts. Their URLs go behind that of the wasm, with a `#` before each. */
+    acts: acts ? [`${dist}compiled/acts.js`, `${dist}compiled/rig.wasm`] : [],
+  }
+}
 
 /** The same for programs of .riv files: `acts-` or `reel-`, for files with state machines or without, and what draws them. */
 export const rivRuntime = (build: string) => ({ page: `${dist}riv/page.js`, gate: `${dist}riv/gate.js`, worker: dist + workerFor(build), wasm: `${dist}riv/${build}.wasm` })
@@ -58,17 +66,17 @@ let rivVersion: string | undefined
 const hashOf = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex').slice(0, 16)
 
 /** Compiles a file, or takes what an earlier build has left in `cache`. It can take seconds. */
-export async function compile(source: Uint8Array, cache: string, { load, paint }: { load: NonNullable<ConvertOptions['load']>; paint?: Paint }, files: FontFile[] = [], colors: Colors = {}): Promise<Compiled> {
+export async function compile(source: Uint8Array, cache: string, { load, paint, progress }: { load: NonNullable<ConvertOptions['load']>; paint?: Paint; progress?: ConvertOptions['progress'] }, files: FontFile[] = [], colors: Colors = {}): Promise<Compiled> {
   version ??= hashOf(readFileSync(`${dist}precompile.wasm`), readFileSync(fileURLToPath(import.meta.url)))
   const riv = isRiv(source)
   if (riv) rivVersion ??= hashOf(version, rivBytes())
   const listed = hashOf(JSON.stringify(files))
-  const kept = join(cache, `${hashOf(source, riv ? rivVersion! : version, ...(riv ? [JSON.stringify([colors.machine])] : colors.slots || colors.theme ? [JSON.stringify([colors.slots, colors.theme])] : []))}.json`)
+  const kept = join(cache, `${hashOf(source, riv ? rivVersion! : version, ...(riv ? [JSON.stringify([colors.machine])] : [JSON.stringify([colors.slots, colors.theme, colors.sound, colors.machine])]))}.json`)
   try {
-    const { images, data, facts, stiff, problem, fonts, among, riv } = JSON.parse(readFileSync(kept, 'utf8'))
+    const { images, data, score, audio, facts, stiff, unacted, problem, fonts, among, riv } = JSON.parse(readFileSync(kept, 'utf8'))
     // Images in files of their own can change without the animation, and so can fonts.
     if ((among ?? listed) === listed && (await Promise.all(Object.entries(images).map(async ([path, hash]) => hashOf((await load(path)) ?? '') === hash))).every(Boolean)) {
-      return { ...(problem ? { problem } : { film: { data: Buffer.from(data, 'base64'), facts, ...(stiff && { stiff }) } }), ...(fonts && { fonts }), ...(riv && { riv: { ...riv, ...(riv.program && { program: { ...riv.program, data: Buffer.from(riv.program.data, 'base64') } }) } }) }
+      return { ...(problem ? { problem } : { film: { data: Buffer.from(data, 'base64'), facts, ...(score && { score: Buffer.from(score, 'base64'), audio }), ...(unacted && { unacted }), ...(stiff && { stiff }) } }), ...(fonts && { fonts }), ...(riv && { riv: { ...riv, ...(riv.program && { program: { ...riv.program, data: Buffer.from(riv.program.data, 'base64') } }) } }) }
     }
   } catch {
     // The first time.
@@ -80,6 +88,7 @@ export async function compile(source: Uint8Array, cache: string, { load, paint }
   try {
     const { film, filmProblem, fonts, riv } = await convert(source, {
       film: true,
+      progress,
       fonts: files,
       ...colors,
       ...(paint && { paint }),
@@ -95,18 +104,31 @@ export async function compile(source: Uint8Array, cache: string, { load, paint }
   } catch (error) {
     done = { problem: (error as Error).message, ...(riv && { riv: { acts: false, problem: (error as Error).message } }) }
   }
-  keep(kept, JSON.stringify({ images, among, fonts: done.fonts, ...(done.riv && { riv: { ...done.riv, ...(done.riv.program && { program: { ...done.riv.program, data: Buffer.from(done.riv.program.data).toString('base64') } }) } }), ...(done.film ? { data: Buffer.from(done.film.data).toString('base64'), facts: done.film.facts, stiff: done.film.stiff } : { problem: done.problem }) }))
+  const score = done.film?.score && Buffer.from(done.film.score).toString('base64')
+  keep(kept, JSON.stringify({ images, among, score, audio: done.film?.audio, fonts: done.fonts, ...(done.riv && { riv: { ...done.riv, ...(done.riv.program && { program: { ...done.riv.program, data: Buffer.from(done.riv.program.data).toString('base64') } }) } }), ...(done.film ? { data: Buffer.from(done.film.data).toString('base64'), facts: done.film.facts, stiff: done.film.stiff, unacted: done.film.unacted } : { problem: done.problem }) }))
   return done
 }
 
 /** What only the live player has. Any of it in scripts that may be about an animation counts. */
 const LIVE = [
   [/\bwarnings\b/g, 'info.warnings'],
-  [/\bstateMachine|\bstate-machine\b/g, 'a state machine'],
+  [/\bstateMachine\w*|\bstate-machine\b/g, 'a state machine'],
   [/\.src\s*=(?!=)|\.setAttribute\(\s*["'`]src\b/g, 'a new src'],
 ] as const
 
-const find = (code: string) => LIVE.find(([rule]) => code.search(rule) >= 0)?.[1]
+/**
+ * Whether a word about state machines in a script asks for nothing that a compiled file lacks. Names of events never do. The methods for a machine
+ * that runs don't if the tag says which one that is: the build has put it into the file. A script that chooses one itself gets the engine.
+ */
+function harmless(code: string, text: string, index: number, attributes?: Attributes) {
+  if (text === 'state-machine' && /[?&]$/.test(code.slice(0, index))) return true
+  const called = /^\s*\(/.test(code.slice(index + text.length))
+  // An import can select its machine in another module or in the manifest.
+  if (/^stateMachine(Stop|SetInput|FireEvent)$/.test(text) && called) return !attributes || isActed(attributes)
+  return /^stateMachine[A-Z]/.test(text) && !(text === 'stateMachineStart' && called)
+}
+
+const find = (code: string, attributes?: Attributes) => LIVE.find(([rule, what]) => [...code.matchAll(rule)].some(({ 0: text, index }) => what !== 'a state machine' || !harmless(code, text, index, attributes)))?.[1]
 
 const handlersOf = (attributes: Attributes) => Object.keys(attributes).filter((name) => /^on/.test(name)).map((name) => attributes[name]).join('\n')
 
@@ -131,8 +153,7 @@ const COLORS = 'compiled files can only change solid colors that are not animate
 /** What an app wants of its compiled imports that only the engine can do: `problem` if it is sure, and what may not work as a warning. */
 export function asksTooMuch(films: Film[], code: string) {
   const names = slotsSet(code)
-  return films.map(({ stiff, facts }) => {
-    if (facts.acts) return { warning: 'starts with a state machine, but compiled files can\'t use one' }
+  return films.map(({ stiff }) => {
     if (!stiff) return {}
     // Another animation may have one for colors with that name.
     const slot = stiff.slots.find((slot) => names.includes(slot) && !films.some((it) => it.stiff?.colors.includes(slot)))
@@ -254,6 +275,7 @@ function liveNeed(it: About, attributes?: Attributes, plain = attributes?.src?.e
     if (plain && what === 'a state machine') continue
     for (const { 0: text, index } of it.code.matchAll(rule)) {
       if (what === 'a new src' && isAnother(it.code, index, attributes)) continue
+      if (what === 'a state machine' && harmless(it.code, text, index, attributes)) continue
       const whose = /[\w$]*$/.exec(it.code.slice(Math.max(0, index - 100), index))![0]
       return needs(it, `for ${what}`, index - whose.length, whose + text)
     }
@@ -286,8 +308,7 @@ export function appNeeds(said: Said) {
 /** The same for an element, without a look at the file. */
 export function attributesNeed(attributes: Attributes) {
   if (attributes.render === 'engine') return 'you asked for engine'
-  if (isActed(attributes)) return 'a state machine controls it'
-  const live = find(handlersOf(attributes))
+  const live = find(handlersOf(attributes), attributes)
   return live && `its event handlers need the engine for ${live}`
 }
 
@@ -321,7 +342,8 @@ export async function plan(all: { name: string; attributes: Attributes; compile(
 
 /** One player for some files: where one needs the rasterizer, all get it. */
 export function together(films: Film[], wanted: Backend[]) {
-  const notes = films.map(({ facts }, i) => (wanted[i] === 'canvas' ? canvasProblem(facts) : undefined))
+  const acts = films.some(({ facts }) => facts.acted)
+  const notes = films.map(({ facts }, i) => (wanted[i] !== 'canvas' ? undefined : acts ? (facts.acted ? 'its state machine needs "raster"' : 'an animation with a state machine on the page needs "raster"') : canvasProblem(facts)))
   if (wanted.every((backend) => backend === 'canvas') && !notes.some(Boolean)) return { backend: 'canvas' as Backend, build: `clock${films.some(({ facts }) => facts.image) ? '-images' : ''}${films.some(({ facts }) => facts.slots) ? '-slots' : ''}`, notes }
   return { backend: 'raster' as Backend, build: buildFor(...films.map(({ facts }) => facts)), notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' ? 'another animation on the page needs "raster"' : undefined)) }
 }
@@ -329,4 +351,4 @@ export function together(films: Film[], wanted: Backend[]) {
 /** The builds with everything, for development. */
 export const FULL = { raster: 'all-slots', canvas: 'clock-images-slots' }
 /** Whether a build can play a file. */
-export const plays = (build: string, { facts }: Film) => /^clock/.test(build) ? !canvasProblem(facts) && (!facts.slots || hasSlots(build)) && (!facts.image || hasImages(build)) : partsOf(facts).every((part) => BUILDS[build]!.includes(part))
+export const plays = (build: string, { facts }: Film) => /^clock/.test(build) ? !canvasProblem(facts) && (!facts.slots || hasSlots(build)) && (!facts.image || hasImages(build)) : (!facts.acted || isActing(build)) && partsOf(facts).every((part) => BUILDS[plain(build)]!.includes(part))

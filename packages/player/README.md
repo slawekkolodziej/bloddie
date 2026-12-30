@@ -217,7 +217,8 @@ button.onclick = () => player.set({ sound: true })
 - In an `<iframe>`, the visitor has to click inside the frame. If both pages have the same origin, you can pass a click on: `frame.contentWindow.dispatchEvent(new Event('pointerup'))`. For other origins, `allow="autoplay"` helps in some browsers.
 - Wireless headphones play sound late. Bloddie corrects this, except for a sound that starts with a click.
 
-With a plugin, see [Sound with a plugin](../vite#sound).
+With a plugin, use `?bloddie&sound` for an import. A compiled player loads sound separately when you turn it on.
+See [Sound with a plugin](../vite#sound).
 
 ## Use a state machine
 
@@ -236,6 +237,7 @@ player.stateMachineFireEvent('reset')
 
 - `state-machine` without a name uses the one the file starts with, or else the first one.
 - Some files start a state machine by themselves. Turn it off with `state-machine="false"` or `stateMachine: null`.
+- The build compiles a tag with a state machine like any other. Its compiled file has that one state machine. To start another one from a script, add `render="engine"`.
 - While a state machine runs, it controls `speed`, `direction`, `loop`, `bounce` and `segment`. `autoplay` has no effect. `play()`, `pause()` and `seek()` work until the next state.
 - `stateMachineStart(name)` and `stateMachineStop()` start and stop it. After a stop, the animation stays where it is, and your options count again.
 - Links are blocked. Allow hosts with `open-urls="example.com"` or `openUrls: ['example.com']`. `true` allows all. A link only opens right after a click or a key press.

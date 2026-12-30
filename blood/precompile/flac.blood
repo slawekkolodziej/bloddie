@@ -1,0 +1,205 @@
+/// Build only. RFC 9639: independent channels, fixed predictors and one Rice partition.
+namespace precompile
+
+@derive(Copy)
+priv struct Pcm { start: u64, frames: u64, channels: u32, rate: u32, width: u32, big: bool, float: bool }
+
+@overflow(wrap)
+priv fn pcm_word(b: [u8], at: u64, width: u32, big: bool) -> u32 {
+    let v = 0u32
+    for i in 0..width {
+        let shift = if big { width - i - 1 } else { i }
+        v |= b[at + i.to_u64()].to_u32() << (shift * 8)
+    }
+    v
+}
+
+/// Only ordinary interleaved mono or stereo. Leave other layouts and ambiguous headers alone.
+priv fn pcm(b: [u8]) -> Option<Pcm> {
+    if b.len() < 44 || b.len() > 16_000_000 { return .None }
+    let big = b[0..4] == b"FORM" && b[8..12] == b"AIFF"
+    if !big && !(b[0..4] == b"RIFF" && b[8..12] == b"WAVE") { return .None }
+    if pcm_word(b, 4, 4, big).to_u64() + 8 != b.len() { return .None }
+    let p = Pcm { start: 0, frames: 0, channels: 0, rate: 0, width: 0, big, float: false }
+    let at = 12u64
+    let size = 0u64
+    while at + 8 <= b.len() {
+        let tag = b[at..at + 4]
+        let n = pcm_word(b, at + 4, 4, big).to_u64()
+        at += 8
+        if at + n > b.len() { return .None }
+        if (big && tag == b"COMM") || (!big && tag == b"fmt ") {
+            if p.channels != 0 || n < 16 { return .None }
+            if big {
+                if n != 18 { return .None }
+                p.channels = pcm_word(b, at, 2, true)
+                p.frames = pcm_word(b, at + 2, 4, true).to_u64()
+                p.width = pcm_word(b, at + 6, 2, true)
+                // Integer sample rate in an 80-bit extended float.
+                let exp = pcm_word(b, at + 8, 2, true)
+                let high = pcm_word(b, at + 10, 4, true)
+                if exp < 16395 || exp > 16400 || high >> 31 != 1 || pcm_word(b, at + 14, 4, true) != 0 { return .None }
+                let shift = 16414 - exp
+                p.rate = high >> shift
+                if p.rate << shift != high { return .None }
+            } else {
+                let kind = pcm_word(b, at, 2, false)
+                p.channels = pcm_word(b, at + 2, 2, false)
+                p.rate = pcm_word(b, at + 4, 4, false)
+                p.width = pcm_word(b, at + 14, 2, false)
+                if kind == 65534 {
+                    if n != 40 || pcm_word(b, at + 16, 2, false) != 22 { return .None }
+                    let valid = pcm_word(b, at + 18, 2, false)
+                    let mask = pcm_word(b, at + 20, 4, false)
+                    if valid != p.width && !(valid == 24 && p.width == 32) { return .None }
+                    if mask != 0 && mask != (if p.channels == 1 { 4 } else { 3 }) { return .None }
+                    kind = pcm_word(b, at + 24, 4, false)
+                    if b[at + 28..at + 40] != b"\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71" { return .None }
+                } else if n != 16 && !(n == 18 && pcm_word(b, at + 16, 2, false) == 0) { return .None }
+                p.float = kind == 3 && p.width == 32
+                if !p.float && kind != 1 { return .None }
+                let align = pcm_word(b, at + 12, 2, false)
+                if align * 8 != p.width * p.channels || align.to_u64() * p.rate.to_u64() != pcm_word(b, at + 8, 4, false).to_u64() { return .None }
+            }
+            if p.channels < 1 || p.channels > 2 || p.rate < 8000 || p.rate > 192000 { return .None }
+            if p.width != 8 && p.width != 16 && p.width != 24 && p.width != 32 { return .None }
+            p.width /= 8
+        } else if (big && tag == b"SSND") || (!big && tag == b"data") {
+            if p.start != 0 { return .None }
+            p.start = at
+            size = n
+            if big {
+                if n < 8 || pcm_word(b, at, 4, true) != 0 || pcm_word(b, at + 4, 4, true) != 0 { return .None }
+                p.start += 8
+                size -= 8
+            }
+        } else if tag != b"LIST" && tag != b"fact" && tag != b"JUNK" { return .None }
+        at += n + (n & 1)
+    }
+    if at != b.len() || p.width == 0 { return .None }
+    let stride = (p.channels * p.width).to_u64()
+    if size % stride != 0 || (big && p.frames != size / stride) { return .None }
+    p.frames = size / stride
+    if p.frames < 16 { return .None }
+    .Some(p)
+}
+
+priv struct Flac { bytes: Vec<u8>, pending: u32, bits: u32 }
+
+/// Most significant bit first. At most 24 bits arrive and at most seven remain.
+@overflow(wrap)
+priv fn Flac.write(mut f: Flac, value: u32, count: u32) {
+    f.pending = (f.pending << count) | (value & ((1u32 << count) - 1))
+    f.bits += count
+    while f.bits >= 8 {
+        f.bits -= 8
+        f.bytes.push(((f.pending >> f.bits) & 255).to_u8())
+    }
+}
+
+@overflow(wrap)
+priv fn Flac.crc(mut f: Flac, start: u64, width: u32, poly: u32) {
+    let crc = 0u32
+    for i in start..f.bytes.len() {
+        crc ^= f.bytes[i].to_u32() << (width - 8)
+        for _ in 0..8 { crc = (crc << 1) ^ (if crc & (1u32 << (width - 1)) != 0 { poly } else { 0 }) }
+    }
+    f.write(crc, width)
+}
+
+@overflow(wrap)
+priv fn folded(x: i32) -> u32 { ((x << 1) ^ (x >> 31)).to_u32() }
+
+/// Choose the order with the smallest absolute differences. Save the original first samples for the decoder.
+@overflow(wrap)
+priv fn Flac.channel(mut f: Flac, mut samples: [i32], n: u64, depth: u32, mut best: [i32]) {
+    let least = 0xFFFF_FFFF_FFFF_FFFFu64
+    let order = 0u64
+    let warm = [0i32, 0, 0, 0]
+    for i in 0..4 { warm[i] = samples[i] }
+    for k in 0..5 {
+        if k >= n { break }
+        let sum = 0u64
+        for i in k..n {
+            if k != 0 {
+                let j = n - 1 - (i - k)
+                samples[j] -= samples[j - 1]
+            }
+            sum += folded(samples[n - 1 - (i - k)]).to_u64()
+        }
+        if sum >= least { continue }
+        least = sum
+        order = k
+        for i in k..n { best[i] = samples[i] }
+    }
+    let rice = 63u32 - (least / (n - order) + 1).leading_zeros().to_u32()
+    f.write(16 + order.to_u32() * 2, 8)
+    for i in 0..order { f.write(warm[i].to_u32(), depth) }
+    if rice > 14 { f.write(512 | rice, 11) } else { f.write(rice, 10) }
+    for i in order..n {
+        let x = folded(best[i])
+        let zeros = x >> rice
+        while zeros >= 24 { f.write(0, 24); zeros -= 24 }
+        f.write(1, zeros + 1)
+        f.write(x, rice)
+    }
+}
+
+/// Zero means keep the input. The output must save at least a tenth.
+@export("bc_flac")
+@overflow(wrap)
+pub fn bc_flac(data: [u8], mut out: [u8]) -> u32 {
+    let .Some(p) = pcm(data) else { return 0 }
+    let limit = std.num.min(out.len(), data.len() * 9 / 10)
+    let depth = std.num.min(p.width * 8, 24u32)
+    let f = Flac { bytes: std.slice.to_vec(b"fLaC"), pending: 0, bits: 0 }
+    f.write(128, 8)
+    f.write(34, 24)
+    f.write(2048, 16)
+    f.write(2048, 16)
+    f.write(0, 24)
+    f.write(0, 24)
+    f.write(p.rate, 20)
+    f.write(p.channels - 1, 3)
+    f.write(depth - 1, 5)
+    f.write(0, 12)
+    f.write(p.frames.to_u32(), 24)
+    for _ in 0..16 { f.write(0, 8) } // No optional MD5.
+    let samples = Vec.filled<i32>(2048, 0)
+    let best = Vec.filled<i32>(2048, 0)
+    for block in 0..((p.frames + 2047) / 2048) {
+        let start = f.bytes.len()
+        let n = std.num.min(2048u64, p.frames - block * 2048)
+        if start > limit { return 0 }
+        f.write(0xFFF8, 16)
+        f.write(0x70, 8)
+        f.write((p.channels - 1) << 4, 8)
+        let id = block.to_u32()
+        if id < 128 { f.write(id, 8) }
+        else {
+            if id < 2048 { f.write(192 | (id >> 6), 8) }
+            else { f.write(224 | (id >> 12), 8); f.write(128 | ((id >> 6) & 63), 8) }
+            f.write(128 | (id & 63), 8)
+        }
+        f.write(n.to_u32() - 1, 16)
+        f.crc(start, 8, 7)
+        for c in 0..p.channels {
+            for i in 0..n {
+                let at = p.start + ((block * 2048 + i) * p.channels.to_u64() + c.to_u64()) * p.width.to_u64()
+                let v = pcm_word(data, at, p.width, p.big)
+                if p.float {
+                    let x = f32.from_bits(v)
+                    if !(x >= -1.0 && x <= 1.0) { return 0 }
+                    samples[i] = std.num.min(8388607i32, (x * 8388608.0).round().to_i32())
+                } else if p.width == 1 && !p.big { samples[i] = v.to_i32() - 128 }
+                else { samples[i] = (v << (32 - p.width * 8)).to_i32() >> (32 - depth).to_i32() }
+            }
+            f.channel(mut samples, n, depth, mut best)
+        }
+        f.write(0, (8 - f.bits) & 7)
+        f.crc(start, 16, 0x8005)
+    }
+    if f.bytes.len() > limit { return 0 }
+    for i in 0..f.bytes.len() { out[i] = f.bytes[i] }
+    f.bytes.len().to_u32()
+}

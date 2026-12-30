@@ -1,0 +1,52 @@
+namespace machine
+
+priv fn sample() -> Plan {
+    let p = Plan.new()
+    for name in ["", "on", "idle", "go", "loop", "a\"b"] { p.names.push(name) }
+    p.initial = 0
+    p.inputs.push(Input { name: 1, type: .Flag, number: 1.0, text: 0 })
+    p.inputs.push(Input { name: 3, type: .Event, number: 0.0, text: 0 })
+    p.guards.push(Guard { type: .Flag, left: .Input { index: 0 }, how: .Equal, right: .Number { x: 1.0 } })
+    p.guards.push(Guard { type: .Number, left: .Elapsed, how: .Greater, right: .Number { x: 2.5 } })
+    p.transitions.push(Transition { to: 1, guards: model.Span { at: 0, len: 2 }, by_event: false, ms: 0.0, ease: [0.25, 0.1, 0.25, 1.0] })
+    p.actions.push(Action { kind: .Toggle, input: 0, a: .Missing, b: .Unknown, whole: false })
+    p.actions.push(Action { kind: .Tell, input: NONE, a: .Text { text: 5 }, b: .Missing, whole: true })
+    let quiet = model.Span { at: 0, len: 0 }
+    p.states.push(State { name: 2, everywhere: false, animation: 0, loops: 0, autoplay: true, last: false, reverse: false, bounce: true, speed: 1.5, segment: 4, background: 0xFF0000FF, enter: model.Span { at: 0, len: 2 }, leave: quiet, transitions: model.Span { at: 0, len: 1 } })
+    p.states.push(State { name: 3, everywhere: false, animation: 0, loops: 1, autoplay: false, last: true, reverse: true, bounce: false, speed: 1.0, segment: 0, background: 0, enter: quiet, leave: quiet, transitions: quiet })
+    p.interactions.push(Interaction { cue: .Click, on: 2, actions: model.Span { at: 0, len: 1 } })
+    p.layers = 1
+    p
+}
+
+test "a plan that was written is read as the same plan, and knows where it ends" {
+    let bytes = sample().write()
+    let length = bytes.len()
+    bytes.push(7)
+    let .Some((p, end)) = Plan.read(bytes) else { assert false; return }
+    assert end == length
+    assert p.write() == sample().write()
+    assert p.states[0].bounce && p.states[0].speed == 1.5 && p.states[1].last && p.states[1].reverse
+    assert p.names.is(5, "a\"b")
+    assert p.initial == 0 && p.global == NONE
+}
+
+test "bytes that are cut off or name something that is not there are no plan" {
+    let bytes = sample().write()
+    for n in 0..bytes.len() { assert Plan.read(bytes[0..n]) is .None }
+    // Whatever one changed byte makes of it, a runner gets through it.
+    for i in 0..bytes.len() {
+        for x in [0u8, 1, 6, 127, 255] {
+            let other = bytes.clone()
+            other[i] = x
+            if Plan.read(other) is .Some((p, _)) {
+                let r = Runner.new(p)
+                r.start(p, 1)
+                for input in 0..p.inputs.len().to_u32() { r.fire(p, input); r.set_number(p, input, 3.0) }
+                r.point(p, .Click, r.asks(p, .Click))
+                r.ended(p, true, true)
+                r.pass(p, 5.0)
+            }
+        }
+    }
+}

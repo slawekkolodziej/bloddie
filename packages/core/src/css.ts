@@ -18,8 +18,7 @@ export interface CssLimits {
  */
 export const CSS: CssLimits = { most: 10_240, page: 30_720, elements: 25, area: 8 }
 
-/** Why it takes the engine to hear a file. */
-export const SOUND = 'sound needs the engine'
+export const SOUND = 'CSS cannot play sound'
 
 export const forced = ({ render }: Attributes) => render === 'css'
 

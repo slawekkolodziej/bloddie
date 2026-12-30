@@ -108,6 +108,11 @@ import 'bloddie/optimized'
 | `put` | A function that saves a file and returns its URL, see [below](#save-large-files) |
 | `load` | A function that returns the bytes of a file next to the JSON, such as `images/a.png`. With a URL, `optimize()` downloads these files by itself |
 | `seconds` | The time limit. The default is 30. After that, the page can get the original Lottie file. A `.riv` file gives an error |
+| `progress(share)` | Show estimated progress, for example `progress: share => bar.value = share`. It starts at 0 and reaches 1 when the result is ready. |
+
+You can use `progress` in the browser, on Node.js and in Cloudflare Workers.
+The estimate can pause while the compiler checks pictures, tries again or saves files.
+If the compiler falls back to the engine, 1 means that the fallback is ready.
 
 You can pass a URL or the bytes of a file.
 
@@ -144,6 +149,10 @@ You don't have to look at `player`. The components and `bloddie/optimized` load 
 when it comes near the viewport. The animations that already play go on.
 
 ### Save large files
+
+For sound, pass `attributes: { sound: true }` to `optimize()` and add `sound` to the player when you want to hear it.
+With `put`, a compiled animation keeps its sound in a separate `.score` file. Keep the whole `src`, including the `#sound=` fragment.
+The worker loads the file when you enable sound. Without `put`, the picture and sound together must fit the inline limit.
 
 Without `put`, everything goes into the HTML. This works for most animations: half of them have less than 3 KB. An animation with more than 40 KB doesn't go into the page:
 
@@ -203,6 +212,7 @@ In Astro, if such a page also has imported animations, add `<script>import 'blod
 ```sh
 npx bloddie optimize hero.json
 npx bloddie optimize toggle.riv --artboard Controls --state-machine Switch
+npx bloddie optimize red.lottie --format compiled --state-machine red --sound
 npx bloddie optimize animations -o public --format compiled
 ```
 
@@ -222,7 +232,8 @@ You can pass files, folders and URLs.
 | `--format compiled` | The default for `.riv` files. A small binary file for the Bloddie player |
 | `--format svg` | The first frame as an image, for example for emails and link previews |
 | `--artboard` | The name of the artboard in a `.riv` file |
-| `--state-machine` | The name of a `.riv` state machine, or `false` for the first animation |
+| `--state-machine` | The name of a `.lottie` or `.riv` state machine, or `false` to disable it |
+| `--sound` | With `--format compiled`, write a separate `.score` file. Keep the `#sound=` part of the printed URL |
 
 - **The large gain is in `compiled`**, which needs our player. In our test, half of the files got at least 57% smaller than the original after gzip.
 - With `--format lottie`, a file without images stays as it is.

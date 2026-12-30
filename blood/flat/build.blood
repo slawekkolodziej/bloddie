@@ -1,20 +1,29 @@
 /// Finds what is the same in all moments, and how the rest changes.
 namespace flat
 
+/// Build-only checkpoints. See docs/abi.md for the step numbers.
+pub service Progress { fn report(step: u32, done: u64, total: u64) }
+pub layer Quiet: Progress { fn report(step: u32, done: u64, total: u64) {} }
+
 /// More than this is not small any more.
 pub const MOST_PARTS: u64 = 6000
 
 /// What is made on the way.
-priv struct Out { links: Vec<Link>, made: Map<u64, u32>, paths: Vec<Shape>, known: Map<u64, Vec<u32>>, nodes: u64 }
+priv struct Out {
+    links: Vec<Link>, made: Map<u64, u32>, paths: Vec<Shape>, known: Map<u64, Vec<u32>>, nodes: u64
+    fitted: u64, total: u64
+}
 
 /// Where a run is: from there to the picture, at each moment.
 priv struct Here { maps: Vec<geom.Mat>, outer: u64, chain: u64, spread: bool }
 
-pub fn compile(comp: model.Comp, move s: Stage, last: f32) -> Scene fails { Unfit } {
+pub fn compile(comp: model.Comp, move s: Stage, last: f32) -> Scene needs { Progress } fails { Unfit } {
     if s.reel.at.is_empty() { fail Unfit { reason: "it does not move" } }
     let first = s.reel.at[0]
     s.settle(comp)
-    let out = Out { links: [], made: Map.new(), paths: [], known: Map.new(), nodes: 0 }
+    let total = s.spans()
+    Progress.report(3, 0, total)
+    let out = Out { links: [], made: Map.new(), paths: [], known: Map.new(), nodes: 0, fitted: 0, total }
     let nodes = build(s, mut out, s.reel.roots, Here { maps: Vec.filled<geom.Mat>(s.reel.at.len(), geom.IDENTITY), outer: 0, chain: 1, spread: false }, 0)?
     let Out { links, paths, .. } = move out
     Scene { width: comp.width, height: comp.height, fps: comp.fps, first, last, links: move links, paths: move paths, nodes: move nodes }
@@ -53,7 +62,7 @@ priv fn first_of(part: [u32]) -> u64 {
 }
 
 /// Nodes for what is in some things.
-priv fn build(s: Stage, mut out: Out, things: [u32], here: Here, depth: u32) -> Vec<Node> fails { Unfit } {
+priv fn build(s: Stage, mut out: Out, things: [u32], here: Here, depth: u32) -> Vec<Node> needs { Progress } fails { Unfit } {
     if depth > 200 { fail Unfit { reason: "it is nested too deeply" } }
     let nodes: Vec<Node> = []
     for part in split(s, things)? {

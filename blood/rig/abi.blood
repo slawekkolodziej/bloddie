@@ -1,0 +1,53 @@
+/// What JavaScript calls: docs/abi.md. A handle is one file with its machine; 0 means that it could not be read.
+namespace rig
+
+priv const RIG: std.hot.BoxKey<Box<Rig>> = std.hot.box_key<Box<Rig>>()
+
+@inline(never)
+priv fn with_rig(h: u64, f: (mut Rig) -> i32) -> i32 {
+    let .Claimed(ticket) = std.hot.try_box_ticket<Box<Rig>>(h, RIG) else { return BAD_ID }
+    let (lease, kept) = std.hot.box_open<Box<Rig>>(move ticket)
+    let rig = kept.view_of_mut()
+    let answer = f(mut rig[0])
+    std.hot.box_restore<Box<Rig>>(move lease, move kept)
+    answer
+}
+
+/// `data` is the part of a compiled file that its build has made for this.
+@export("rg_open")
+pub fn rg_open(data: [u8]) -> u64 {
+    let .Some(rig) = Rig.new(data) else { return 0 }
+    match move std.hot.try_box_new_shared_with_key<Box<Rig>>(Box.new(move rig), RIG) { .Ok(h) => h, .Err(_) => 0 }
+}
+
+@export("rg_close")
+pub fn rg_close(h: u64) {
+    let .Claimed(ticket) = std.hot.try_box_ticket<Box<Rig>>(h, RIG) else { return }
+    let (lease, _) = std.hot.box_open<Box<Rig>>(move ticket)
+    std.hot.box_retire<Box<Rig>>(move lease)
+}
+
+/// The cues that it waits for, as the engine's `bl_machine` answers them when it opens one.
+@export("rg_cues")
+pub fn rg_cues(h: u64) -> i32 { with_rig(h) { mut r => r.cues().to_i32() } }
+
+/// The other operations of `bl_machine`, with the same numbers and answers.
+@export("rg_call")
+pub fn rg_call(h: u64, op: u32, a: f32, b: f32, name: [u8], value: [u8], mut out: [u8]) -> i32 { with_rig(h) { mut r => r.call(op, a, b, name, value, mut out) } }
+
+/// A command for the clock, as `bl_command` takes them.
+@export("rg_command")
+pub fn rg_command(h: u64, cmd: u32, a: f32, b: f32) -> i32 { with_rig(h) { mut r => if r.clock.command(cmd, a, b) { 0 } else { BAD_ARGUMENT } } }
+
+/// Moves the clock. `out` gets the frame and the loops that are done. Answers the bits of `playback`.
+@export("rg_tick")
+pub fn rg_tick(h: u64, now_ms: f64, mut out: [f32]) -> i32 {
+    with_rig(h) { mut r =>
+        let events = r.clock.tick(now_ms)
+        if out.len() >= 2 {
+            out[0] = r.clock.frame()
+            out[1] = r.clock.loops_done().to_f32()
+        }
+        events.to_i32()
+    }
+}

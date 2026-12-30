@@ -1,0 +1,217 @@
+/// One compiled file with its state machine. What blood/engine/machine.blood does for the engine, without what a compiled file
+/// cannot do: blends and other animations of the archive. The build leaves such files to the engine.
+///
+/// The clock is here, not in the player for the pictures. That one is told which frame to draw, and stays as it is.
+namespace rig
+
+/// Operations of `rg_call`, with the numbers of the engine's `bl_machine` in docs/abi.md.
+priv const START: u32 = 2
+priv const STOP: u32 = 3
+priv const SET_NUMBER: u32 = 4
+priv const SET_FLAG: u32 = 5
+priv const SET_TEXT: u32 = 6
+priv const FIRE: u32 = 7
+priv const ENDED: u32 = 8
+priv const PASS: u32 = 9
+priv const OBEY: u32 = 10
+priv const READ: u32 = 11
+priv const FINISH: u32 = 12
+priv const TAKE_OVER: u32 = 13
+priv const WAIT: u32 = 14
+priv const THEME: u32 = 15
+/// And the cue on top.
+priv const POINT: u32 = 16
+
+/// In the answer of [[Rig.cues]] next to the cues: time makes a difference, and some layers were left out.
+priv const TIMED: u32 = 1 << 8
+priv const CUT: u32 = 1 << 9
+/// In all other answers: there is something to do, and something to read.
+priv const DUE: i32 = 1
+priv const SAID: i32 = 2
+pub const BAD_ID: i32 = -1
+pub const BAD_ARGUMENT: i32 = -5
+
+// Messages, after those of `machine.Runner`, as the engine has them.
+priv const BACKGROUND: u32 = 13
+priv const MOVES: u32 = 14
+
+// Commands of the clock.
+priv const PLAY: u32 = 1
+priv const STAND: u32 = 2
+priv const SEEK: u32 = 3
+
+pub struct Rig {
+    priv plan: machine.Plan
+    priv runner: machine.Runner
+    pub clock: playback.Player
+    priv first: f32
+    priv last: f32
+    /// The frames of each state: twice the same number for all of them.
+    priv segments: Vec<(f32, f32)>
+    priv spots: Spots
+    /// The first order that was not carried out yet.
+    priv next: u64
+    /// What is to be done follows from the end of a loop, so it begins right there.
+    priv ended: bool
+    /// When what is to be done was asked for, on the clock of the ticks.
+    priv at: Option<f64>
+    priv background: u32
+    priv theme: Vec<u8>
+    /// The user wants less motion: what would play for ever stands still.
+    priv calm: bool
+}
+
+/// Reads what the build has put into the file, or nothing if that is not what it writes.
+pub fn Rig.new(data: [u8]) -> Option<Rig> {
+    let .Some((plan, at)) = machine.Plan.read(data) else { return .None }
+    let r = machine.Reader { at, bad: false }
+    let (first, last, fps) = (r.float(data), r.float(data), r.float(data))
+    let segments: Vec<(f32, f32)> = []
+    for _ in plan.states { segments.push((r.float(data), r.float(data))) }
+    let spots = Spots.read(mut r, data, plan.names.len())
+    if r.bad { return .None }
+    let runner = machine.Runner.new(plan)
+    .Some(Rig {
+        plan: move plan, runner: move runner, clock: playback.Player.new(first, last, fps), first, last, segments: move segments, spots: move spots
+        next: 0, ended: false, at: .None, background: 0, theme: [], calm: false
+    })
+}
+
+/// The cues to look out for, and the two bits above them.
+pub fn Rig.cues(r: Rig) -> u32 {
+    let cues = r.plan.cues()
+    for g in r.plan.guards { if g.left == .Elapsed || g.right == .Elapsed { cues |= TIMED } }
+    if r.plan.cut { cues |= CUT }
+    cues
+}
+
+priv fn cue_of(op: u32) -> Option<machine.Cue> {
+    for c in [machine.Cue.Down, .Up, .Move, .Enter, .Exit, .Click] { if op == POINT + c.tag().to_u32() { return .Some(c) } }
+    .None
+}
+
+/// Something happened, or is asked for. `a` and `b` are what the operation takes: for the pointer a point of the picture.
+pub fn Rig.call(mut r: Rig, op: u32, a: f32, b: f32, name: [u8], value: [u8], mut out: [u8]) -> i32 {
+    if op != OBEY {
+        r.ended = false
+        r.at = .None
+    }
+    match op {
+        READ => {
+            let n = r.runner.said.len()
+            if out.len() >= n {
+                for i in 0..n { out[i] = r.runner.said[i] }
+                r.runner.said.clear()
+            }
+            return n.to_i32()
+        },
+        WAIT => return (r.runner.wait(r.plan).min(1.0e6) * 1000.0).ceil().to_i32(),
+        THEME => {
+            let n = r.theme.len()
+            if out.len() >= n {
+                for i in 0..n { out[i] = r.theme[i] }
+                r.theme.clear()
+            }
+            return n.to_i32()
+        },
+        SET_NUMBER | SET_FLAG | SET_TEXT | FIRE => {
+            let i = r.plan.input(name)
+            let kind: machine.Type = if op == SET_NUMBER { .Number } else if op == SET_FLAG { .Flag } else if op == SET_TEXT { .Text } else { .Event }
+            if i == machine.NONE || r.plan.inputs[i].type != kind { return BAD_ARGUMENT }
+            if op == FIRE {
+                // One `f32` is too coarse for it.
+                if a + b > 0.0 { r.at = .Some(a.to_f64() * 1024.0 + b.to_f64()) }
+                r.runner.fire(r.plan, i)
+            }
+            else if op == SET_TEXT { r.runner.set_text(r.plan, i, value) }
+            else { r.runner.set_number(r.plan, i, a) }
+        },
+        PASS => r.runner.pass(r.plan, a),
+        STOP => r.runner.stop(),
+        START => {
+            r.calm = b != 0.0
+            r.runner.start(r.plan, a.to_bits())
+            // Nothing of what the page had asked for holds any more.
+            how(mut r.clock, 1.0, false, 1, 0.0, 0.0)
+            let _ = r.clock.command(STAND, 0.0, 0.0)
+        },
+        ENDED => {
+            let bits = a.to_u32()
+            r.ended = true
+            r.runner.ended(r.plan, bits & playback.LOOPED != 0, bits & playback.COMPLETED != 0)
+        },
+        // Nothing blends here, and there is no other animation.
+        FINISH | TAKE_OVER => {},
+        OBEY => r.obey(),
+        _ => {
+            let .Some(cue) = cue_of(op) else { return BAD_ARGUMENT }
+            let asked = r.runner.asks(r.plan, cue)
+            r.runner.point(r.plan, cue, r.spots.under(r.clock.frame() - r.first, asked, a, b))
+        },
+    }
+    (if r.next < r.runner.orders.len() { DUE } else { 0 }) | (if r.runner.said.len() > 0 { SAID } else { 0 })
+}
+
+priv fn how(mut p: playback.Player, speed: f32, bounce: bool, loops: u32, from: f32, to: f32) {
+    let _ = p.command(playback.PAUSE, 0.0, 0.0)
+    let _ = p.command(4, speed, 0.0)
+    let _ = p.command(7, if bounce { 1.0 } else { 0.0 }, 0.0)
+    let _ = p.command(5, loops.to_f32(), 0.0)
+    let _ = p.command(6, from, to)
+}
+
+/// Carries out what the machine has ordered.
+priv fn Rig.obey(mut r: Rig) {
+    let trace = r.clock.trace(r.ended)
+    r.ended = false
+    while r.next < r.runner.orders.len() {
+        match r.runner.orders[r.next] {
+            .Enter { state } => {
+                r.enter(state)
+                r.clock.follow(trace, r.at)
+            }
+            // The build has seen to it that there is none. A file that asks for it anyway is there at once.
+            .Blend { .. } => {
+                r.next += 1
+                r.runner.arrive(r.plan)
+                continue
+            }
+            .Frame { x } => r.seek(x, trace)
+            .Progress { x } => r.seek(r.first + (r.last - r.first) * x * 0.01, trace)
+            .Theme { word } => {
+                r.theme.clear()
+                for byte in r.runner.words.at(word) { r.theme.push(byte) }
+            }
+        }
+        r.next += 1
+    }
+    if r.runner.words.len() > 0 { r.runner.words = model.Strings.new() }
+    r.runner.orders.clear()
+    r.next = 0
+}
+
+priv fn Rig.seek(mut r: Rig, frame: f32, trace: playback.Trace) {
+    let _ = r.clock.command(SEEK, frame, 0.0)
+    r.clock.follow(trace, r.at)
+}
+
+/// Plays a state.
+priv fn Rig.enter(mut r: Rig, state: u32) {
+    let s = r.plan.states[state]
+    let (from, to) = r.segments[state]
+    let still = r.calm && s.loops == 0
+    let plays = s.autoplay && !still
+    let speed = if s.reverse { -s.speed } else { s.speed }
+    // Goes to its start unless it is in there.
+    how(mut r.clock, speed, s.bounce, s.loops, from, to)
+    let _ = r.clock.command(if still { STAND } else if plays { PLAY } else { playback.PAUSE }, 0.0, 0.0)
+    if s.background != r.background {
+        r.background = s.background
+        r.runner.say(BACKGROUND)
+        r.runner.number(s.background)
+        r.runner.end()
+    }
+    r.runner.say(MOVES)
+    for x in [if plays { 1u32 } else { 0 }, s.loops, if s.bounce { 1 } else { 0 }, speed.to_bits(), from.to_bits(), to.to_bits()] { r.runner.number(x) }
+    r.runner.end()
+}

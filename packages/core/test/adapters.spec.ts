@@ -10,6 +10,7 @@ import { ALBUM, broken, canvas, cases, free, halfBroken, hot, NO_CSS, painted, s
 import { follow, kinds, look, middle, watch } from './page.ts'
 import { drip, serve } from './serve.ts'
 import type { Made } from './setup.ts'
+import { listen } from '../../player/test/chirp.ts'
 
 const names = ['vite', 'rspack', 'webpack', 'webpack-html', 'rsbuild', 'esbuild', 'bun', 'astro'].filter((name) => !process.env.ONLY || process.env.ONLY.split(',').includes(name))
 /** Those whose development server knows all scripts of a page, and so chooses as the build does. */
@@ -36,6 +37,7 @@ for (const name of names) {
         if (!items.length || /innerHTML/.test(script ?? '')) continue
         test(`${which}: each animation is what it can be, and plays`, async ({ page }) => {
           const { wrong, wasm } = watch(page)
+          if (which === 'singing') await page.addInitScript(listen)
           await open(page, which)
           if (which === 'far') await page.locator('#door').scrollIntoViewIfNeeded()
           const expected = items.filter(({ becomes }) => !['astro', 'esbuild'].includes(name) || becomes !== 'nothing').map(({ file, becomes, attributes }) => {
@@ -45,6 +47,11 @@ for (const name of names) {
             return [attributes.id, chooses || becomes === attributes.render || becomes === 'nothing' ? becomes : riv ? 'riv' : 'engine']
           })
           await expect.poll(() => kinds(page)).toEqual(expected)
+          if (which === 'singing') {
+            if (mode === 'build') expect(made(name).said).toMatch(/beside\.json: compiled .*sounds 31\.3 KB -> \d+\.\d KB/)
+            await page.locator('#singing').click()
+            await expect.poll(() => page.evaluate(() => window.heard().level)).toBeGreaterThan(0.01)
+          }
           if (expected.every(([, kind]) => kind === 'css')) {
             await page.waitForTimeout(300)
             expect(wasm()).toEqual([])
@@ -67,7 +74,7 @@ for (const name of names) {
         expect(wrong).toEqual([])
         if (mode === 'dev') return
         const found = await page.evaluate(() => Promise.all([...document.querySelectorAll('bloddie-player')].map(async (it) => (await (await fetch(it.getAttribute('src')!)).json()).assets.map(({ p }: { p: string }) => p.slice(0, 14)))))
-        expect(found).toEqual([['data:image/avi', 'data:audio/wav'], ['data:image/avi', 'chirp.wav'], ['data:image/avi', 'data:audio/wav']])
+        expect(found).toEqual([['data:image/avi', 'data:audio/fla'], ['data:image/avi', 'chirp.wav'], ['data:image/avi', 'data:audio/fla']])
         if (name !== 'astro') expect(made(name).said).toContain('without the sound files next to it (add "&sound" to the import)')
         expect(made(name).said).toMatch(/beside\.json: engine, .*, files next to it 5\d\.\d KB/)
       })
@@ -257,10 +264,10 @@ for (const name of names) {
       // The door is an import of the site, and has the finished build for it.
       const programs = ['riv/acts-full.wasm', 'riv/acts-shapes-core.wasm', 'riv/acts-sheet.wasm', 'riv/reel-sheet.wasm']
       expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
-        'compiled/all-slots.wasm', 'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', ...(name === 'astro' ? [] : ['compiled/drawings.wasm']), 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/shapes.wasm']),
+        'compiled/all-slots.wasm', 'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', ...(name === 'astro' ? [] : ['compiled/drawings.wasm']), 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/pictures.wasm']), 'compiled/rig.wasm', ...(name === 'esbuild' ? [] : ['compiled/shapes.wasm']),
         'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', ...levels, 'machine.wasm', 'rare.wasm', ...programs, 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
       ])
-      for (const file of all.filter((file) => /\.(wasm|js|json|bin)$/.test(file) && !(name === 'esbuild' && file.replace('.js', '') in cases))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
+      for (const file of all.filter((file) => /\.(wasm|js|json|bin|score)$/.test(file) && !(name === 'esbuild' && file.replace('.js', '') in cases))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
       const scripts = all.filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(made(name).folder, file), 'utf8'))
       expect(scripts.filter((script) => script.includes('AGFzbQ') || script.includes('data:text/javascript'))).toEqual([])
       // Without our plugin, Vite would inline them if they were smaller.
@@ -294,6 +301,7 @@ for (const name of names) {
       for (const it of says) expect(said).toMatch(it)
       const host = await serve(folder)
       const { wrong, wasm } = watch(page)
+      if (what === 'a sound button') await page.addInitScript(listen)
       await page.goto(host.url + path(name, 'page'))
       // Next to a player for everything only the files that it asks for tell more.
       const both = ids.includes('optimized')
@@ -311,6 +319,10 @@ for (const name of names) {
         expect(ids.includes('door') ? [2, 3] : mixed && name !== 'astro' ? [2] : [1]).toContain(new Set(wasm()).size)
       }
       await expect(page.locator(`div:has(>#${ids.includes('line') ? 'line' : 'orbit'})`)).toHaveAttribute('title', 'true')
+      if (what === 'a sound button') {
+        await page.locator('#orbit').click()
+        await expect.poll(() => page.evaluate(() => window.heard().level)).toBeGreaterThan(0.01)
+      }
       if (ids.includes('door')) {
         // As a server writes it: the element is there before its player.
         const src = await page.locator('#line').getAttribute('src')
@@ -473,7 +485,7 @@ for (const name of names) {
         `${other.replace('orbit.json: engine, 0.7 KB, still 0.6 KB', 'line.json: engine, 0.4 KB, still 0.2 KB')}a line changes`,
         'line.json: engine, 0.4 KB, still 0.2 KB; not compiled: swap.js needs the engine for a new src (change.js:5); not CSS: a line changes',
         'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',
-        'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, a script of 4.2 KB for all of them',
+        'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, a script of 4.1 KB for all of them',
         'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, no player',
         'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, still 0.6 KB; not CSS: you asked for raster',
         'orbit.json: engine, 0.7 KB, still 0.6 KB; not CSS: you asked for engine',

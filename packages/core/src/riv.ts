@@ -38,8 +38,8 @@ function filmIn(all: Uint8Array, more: object, source?: Uint8Array): Film {
   return { data, facts: Object.fromEntries(facts.filter(([name]) => name[0] !== '@').map(([name, it]) => [name, Number(it)])) }
 }
 
-export function convertRiv(source: Uint8Array, { still: moment, elements: segment, film: wanted, machine, artboard = '', most, format }: ConvertOptions, module: WebAssembly.Module): Converted {
-  const x = instance(module, most) as unknown as Exports
+export function convertRiv(source: Uint8Array, { still: moment, elements: segment, film: wanted, machine, artboard = '', most, format, progress }: ConvertOptions, module: WebAssembly.Module): Converted {
+  const x = instance(module, most, progress) as unknown as Exports
   const put = (data: Uint8Array): [ptr: number, len: number] => {
     const ptr = x.blood_alloc(data.length || 1, 16) >>> 0
     if (!ptr) throw new Error('out of memory')

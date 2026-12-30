@@ -69,7 +69,7 @@ const PROBLEMS: Record<string, string> = { '-4': 'it is too large', '-7': 'it us
 export function refusal(bytes: Buffer): string | undefined {
   compiler ??= new WebAssembly.Module(readFileSync(join(PLAYER, 'plugins/rive-compile.wasm')))
   const memory = new WebAssembly.Memory({ initial: 32, maximum: 32768 })
-  const x = new WebAssembly.Instance(compiler, { env: { memory } }).exports as unknown as Compiler
+  const x = new WebAssembly.Instance(compiler, { env: { memory, progress() {} } }).exports as unknown as Compiler
   const data = x.blood_alloc(bytes.length, 16) >>> 0
   new Uint8Array(memory.buffer).set(bytes, data)
   const h = x.rc_open(data, bytes.length, 0, 0)

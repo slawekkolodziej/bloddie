@@ -97,19 +97,21 @@ priv fn sounds_in(mut l: Loader, mut s: Search, layers: u32, depth: u32) -> bool
     let at = next_timed(l, mut s, layers, items(l, layers))
     while at.0 != 0 {
         let (i, is_sound) = at
-        if asset_of(mut l, s, i) is .Some(id) {
-            if is_sound { return true }
-            if s.sounding[id] == .Unknown && depth < MAX_NESTING {
-                // Until it is known, for one that contains itself.
-                s.sounding[id] = .No
-                let inside = get(l, s.assets[id], K_LAYERS)
-                if sounds_in(mut l, mut s, inside, depth + 1) { s.sounding[id] = .Yes }
-            }
-            if s.sounding[id] == .Yes { return true }
-        }
+        if asset_of(mut l, s, i) is .Some(id) && (is_sound || sounds_inside(mut l, mut s, id, depth)) { return true }
         at = next_timed(l, mut s, layers, after(l, layers, i))
     }
     false
+}
+
+/// Whether there is a sound in a precomp. `sounds_in` stops at the first one it finds, so nobody may have looked yet.
+priv fn sounds_inside(mut l: Loader, mut s: Search, id: u64, depth: u32) -> bool {
+    if s.sounding[id] == .Unknown && depth < MAX_NESTING {
+        // Until it is known, for one that contains itself.
+        s.sounding[id] = .No
+        let inside = get(l, s.assets[id], K_LAYERS)
+        if sounds_in(mut l, mut s, inside, depth + 1) { s.sounding[id] = .Yes }
+    }
+    s.sounding[id] == .Yes
 }
 
 /// Goes through all uses of precomps that have sound in them.
@@ -117,7 +119,7 @@ priv fn find_voices(mut l: Loader, mut s: Search, layers: u32, mut r: Sounds) {
     let at = next_timed(l, mut s, layers, items(l, layers))
     while at.0 != 0 && r.voices.len() < MAX_VOICES {
         let (i, is_sound) = at
-        if asset_of(mut l, s, i) is .Some(id) && (is_sound || s.sounding[id] == .Yes) && s.trail.len() < MAX_NESTING.to_u64() {
+        if asset_of(mut l, s, i) is .Some(id) && s.trail.len() < MAX_NESTING.to_u64() && (is_sound || sounds_inside(mut l, mut s, id, s.trail.len().to_u32())) {
             let step = step_of(mut l, i)
             s.trail.push(step)
             if is_sound { add_voice(mut l, mut s, i, s.assets[id], mut r) } else {

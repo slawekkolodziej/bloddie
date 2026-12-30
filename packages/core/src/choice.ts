@@ -9,6 +9,7 @@ import { hasSlots } from '../../tiny/parts.ts'
 import type { Colors, Moment } from './convert.ts'
 import { fontFiles, missingFonts, systemFonts, textIn, type FontFile, type Fonts, type FontUse, type Letters, type Saving } from './fonts.ts'
 import { whole } from './beside.ts'
+import { compiler } from './compiler.ts'
 import { convert, loader, shrinker } from './disk.ts'
 import { segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
@@ -104,20 +105,20 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   const converted = kept(async (file, original, moment: Moment | undefined, segment: readonly number[] | undefined, theme: string | undefined, machine: string | false | undefined) => {
     const { source, sizes } = await slimmed(file)
-    const made = prepare(file, source, moment, { convert, limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), ...(machine !== undefined && { machine }), original, sizes, rough: images().rough })
-    return during(segment ? `checking if CSS can play ${name(file)}` : `drawing the still of ${name(file)}`, made)
+    return during(segment ? `checking if CSS can play ${name(file)}` : `drawing the still of ${name(file)}`, progress =>
+      prepare(file, source, moment, { convert: (data, options) => convert(data, { ...options, progress }), limits, segment, load: load(file), fonts: fonts(), ...(theme && { theme }), ...(machine !== undefined && { machine }), original, sizes, rough: images().rough }))
   })
   /** A .riv file says itself whether a state machine controls it, and the build knows. */
   const plain = (file: string, { 'state-machine': name, ...attributes }: Attributes): Attributes => (isRivFile(file) || name === undefined ? attributes : { 'state-machine': name, ...attributes })
   const get = (file: string, given: Attributes, attributes = plain(file, given)) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes, true) && refusal(attributes) ? undefined : segmentOf(attributes), attributes.theme, isRivFile(file) ? machineOf(given).machine : undefined)
 
-  const joined = kept(async (file, _, sounds: boolean) => {
+  const joined = kept(async (file, _, sounds: boolean, machine?: string | false) => {
     const { source } = await slimmed(file)
-    return file.endsWith('.json') ? whole(source, load(file), sounds) : { data: source, note: '', silent: false, problems: [] }
+    return file.endsWith('.json') || ((sounds || machine !== undefined) && source[0] === 80) ? whole(source, load(file), sounds, sounds ? compiler() : undefined, machine) : { data: source, note: '', silent: false, problems: [] }
   })
   /** What the engine gets: the file with those next to it, and their sounds if somebody wants to hear them. */
-  async function live(file: string, sounds: boolean) {
-    const it = await joined(file, sounds)
+  async function live(file: string, sounds: boolean, machine?: string | false) {
+    const it = await joined(file, sounds, machine)
     for (const problem of it.problems) warn(file, problem)
     return it
   }
@@ -196,9 +197,9 @@ export function choices(options: BloddieOptions, host: () => Host) {
 
   const every = kept(async (file, _, colors: Colors) => {
     const { source } = await slimmed(file)
-    return during(`compiling ${name(file)}`, compile(source, host().cache, { load: load(file), paint: images().paint }, fonts(), colors))
+    return during(`compiling ${name(file)}`, progress => compile(source, host().cache, { load: load(file), paint: images().paint, progress }, fonts(), colors))
   })
-  const compiled = (file: string, { slots, theme, machine }: Colors = {}) => every(file, { ...(slots && { slots }), ...(theme && { theme }), ...(machine !== undefined && { machine }) })
+  const compiled = (file: string, { slots, theme, machine, sound }: Colors = {}) => every(file, { ...(slots && { slots }), ...(theme && { theme }), ...(machine !== undefined && { machine }), ...(sound && { sound }) })
 
   /**
    * An import, with places for its colors. Its file does not wait for what scripts do, which is known much later or, in
@@ -214,7 +215,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
   const share = (path: string, backend: Backend, colors: Colors = {}, free = false) => void shared.set(JSON.stringify([backend, path, colors, free]), { path, backend, colors, free })
   /** Code that is not among the modules of the browser: scripts in pages, and what makes pages on a server. */
   const loose = new Set<string>()
-  let app: { backend: Backend; build: string } | undefined
+  let app: { backend: Backend; build: string; sound: boolean } | undefined
   /** Decides which player that is, once all are known, with the code of the app. `full`: one that can play whatever comes next. */
   async function settle(code: string, full = false) {
     code = [code, ...loose].join('\n')
@@ -228,10 +229,10 @@ export function choices(options: BloddieOptions, host: () => Host) {
       if (warning) warn(path, warning)
     }
     // Without a word about colors, a player that cannot change them plays the same file.
-    const plain = ({ film, free, colors }: (typeof both)[number]) => (free && !opens(code, colors) ? { ...film, facts: { ...film.facts, slots: 0 } } : film)
+    const plain = ({ film, free, colors }: (typeof both)[number]) => (free && !film.facts.acted && !opens(code, colors) ? { ...film, facts: { ...film.facts, slots: 0 } } : film)
     const { backend, build, notes } = together(both.map(plain), both.map(({ backend }) => backend))
     notes.forEach((note, i) => note && warn(both[i]!.path, `can't use "canvas" and uses "raster" instead: ${note}`))
-    return (app = { backend, build: full ? FULL[backend] : build })
+    return (app = { backend, build: full ? FULL[backend] + (build.endsWith('-acts') ? '-acts' : '') : build, sound: both.some(({ film }) => !!film.score) })
   }
 
   /** For a page with a player of its own: forgets what the others share, until somebody calls the answer. */

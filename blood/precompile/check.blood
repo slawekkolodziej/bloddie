@@ -103,11 +103,12 @@ pub fn Pair.arrivals(mut p: Pair, move times: Vec<f32>, shown: Vec<bool>, mut la
 
 /// How far off each moment is, as a multiple of what the harness allows. Every round looks at others, so that a file
 /// can't pass by being right only where it was looked at.
-priv fn differences(mut p: Pair, moments: u64, round: u64) -> Vec<(f32, f32)> {
+priv fn differences(mut p: Pair, moments: u64, round: u64) -> Vec<(f32, f32)> needs { flat.Progress } {
     let all: Vec<(f32, f32)> = []
     // Where nothing moves for a while, it is as far off as before.
     let (a, b, off): (Vec<u8>, Vec<u8>, f32) = ([], [], 0.0)
     for i in 0..moments {
+        if i % 5 == 0 { flat.Progress.report(5, i, moments) }
         let (from, to) = (p.comp.in_point, p.comp.out_point - 0.002)
         // Never after the end, where the engine shows nothing and a player never is.
         let t = if i == 0 { from } else if i == 1 { to } else { from + (to - from) * ((i - 2).to_f32() + (0.37 + round.to_f32() * 0.236).fract()) / (moments - 2).to_f32() }

@@ -4,6 +4,7 @@ Package {
     entry: "rive_cli.main"
     deps: [
         Dep { name: "geom", caps: [] }
+        Dep { name: "flat", caps: [], allow_ffi: true }
         Dep { name: "dlist", caps: [] }
         Dep { name: "raster", caps: [] }
         Dep { name: "prog", caps: [] }, Dep { name: "states", caps: [] }

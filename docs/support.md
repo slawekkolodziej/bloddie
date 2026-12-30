@@ -102,6 +102,10 @@ The names of all effects that Bloddie knows are at the top of [`effects.blood`](
 | SVG images | yes | yes | no |
 | Sound | yes, [if you turn it on](../packages/player/README.md#play-sound) | partly: you have to add Howler.js or your own audio code | yes |
 
+The build and `optimize()` can shorten the download for both compiled files and the engine.
+They [compress PCM to FLAC](decisions/0014-compiled-sound.md#compress-pcm-at-build-time) for ordinary mono and stereo WAV or AIFF files.
+They keep compressed clips and external URLs as supplied. The browser has to support the resulting audio format.
+
 ### Files, themes and scripts
 
 | Feature | Bloddie | lottie-web | dotlottie-web |
@@ -188,8 +192,8 @@ The build chooses between CSS, a compiled file and the full engine. [What these 
 | Text in a font that the build has | The build turns it into shapes. No engine needed |
 | Text in a font that the build doesn't have | The engine |
 | Arabic, Hebrew, Hindi or emoji | The engine |
-| Sound that you turn on | The engine |
-| A state machine that plays | The engine |
+| Sound that you turn on | Compiled files and the engine |
+| A state machine on an HTML tag or in a script import | A compiled file. Blends, switches to another animation and themes beyond solid colors need the engine. |
 | Slots for solid colors that a script changes | CSS or a compiled file |
 | Other slots that a script changes | The engine |
 

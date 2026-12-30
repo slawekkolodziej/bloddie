@@ -121,7 +121,7 @@ priv fn dyed(mut j: Job, text: str, again: (mut Job) -> Option<str>) -> str {
 priv fn hex_of(c: [i32; 3]) -> str { still.hex(dlist.Color { r: c[0].to_f32() / 255.0, g: c[1].to_f32() / 255.0, b: c[2].to_f32() / 255.0, a: 1.0 }) }
 
 /// The file of `scene`, with places for the colors in slots.
-priv fn opened(mut j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known: Vec<f32>, care: Care, mut tints: Tints) -> Vec<u8> {
+priv fn opened(mut j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known: Vec<f32>, care: Care, mut tints: Tints) -> Vec<u8> needs { flat.Progress } {
     let (file, places) = flat.write_open(scene, pictures)
     let (names, others) = sorted(j)
     let s = ""
@@ -135,7 +135,7 @@ priv fn opened(mut j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known
 }
 
 /// Looks for the places of each slot, and answers whether nothing else depends on them.
-priv fn found(j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known: Vec<f32>, care: Care, names: Vec<Vec<u8>>, file: Vec<u8>, places: Vec<u64>, mut at: Vec<Vec<u64>>, mut tints: Tints) -> bool fails { flat.Unfit } {
+priv fn found(j: Job, scene: flat.Scene, pictures: Vec<flat.Picture>, known: Vec<f32>, care: Care, names: Vec<Vec<u8>>, file: Vec<u8>, places: Vec<u64>, mut at: Vec<Vec<u64>>, mut tints: Tints) -> bool needs { flat.Progress } fails { flat.Unfit } {
     if names.is_empty() { return true }
     let comp = j.anim.comp.clone()
     let pairs: Vec<([i32; 3], [i32; 3], u64)> = []

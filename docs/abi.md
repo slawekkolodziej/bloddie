@@ -5,6 +5,13 @@ This page is about `engine.wasm`. The other modules have exports of their own:
 - `tn_*` play compiled files and `.riv` files. See `blood/tiny/abi.blood` and `blood/reel/abi.blood`.
 - `bc_*` and `rc_*` compile files in the build. See `blood/precompile` and `blood/rive_compile`.
 
+Both build compilers import `env.memory` and `env.progress(step: u32, done: u32, total: u32) -> void`.
+Supply an empty function if you do not need progress. The compiler calls it synchronously.
+Steps count completed rounds (0), initial samples (1), detailed samples (2), and transform spans fitted (3).
+Step 4 starts writing. Step 5 counts picture checks. Steps 6 and 7 count CSS frames and start writing CSS.
+Step 8 gives the number of transform spans seen in the first `total` samples.
+Counts restart on another pass. The host estimates the share and reports completion after saving the result.
+
 `engine.wasm` has no imports. JavaScript copies bytes into it with `blood_alloc(len, align)` and `blood_free(ptr, len)`.
 
 - A Blood slice parameter is two arguments, `(ptr, count)`.
@@ -142,6 +149,11 @@ The engine only knows which sound plays when. The host loads, decodes and plays 
 animation costs nothing more until somebody wants to hear it. It needs the module `sound` for JSON, and `zip` for an archive or gzip. Without the module it
 returns `-5`. `bl_needs` never asks for `sound`.
 
+The build calls `bc_sound(data: [u8], name: [u8], mut out: [u32]) -> i32` in `precompile.wasm`.
+It uses the same functions and output as `bl_sound`, without a player handle or module downloads.
+Only the compiler exports `bc_flac(data: [u8], mut out: [u8]) -> u32`. It returns the number of FLAC bytes written.
+Zero means keep the input. Pass an output buffer as large as the input, up to 16 MB.
+
 - **JSON** gives a score:
   - the number of files, the number of notes, and the frame rate,
   - for each file four numbers: at which byte its folder `u` starts and how long that is, and the same for its name `p`. JSON escapes are still in them.
@@ -154,7 +166,7 @@ returns `-5`. `bl_needs` never asks for `sound`.
 The rules for the content are those of lottie-web:
 
 - A layer of type 6 plays from `ip` to `op`, and only while the precomps around it play. `st`, `sr` and `tm` say where in the sound it is.
-- `au.lv` is the volume in percent. The left channel counts. If a level is ever below 0, it is in decibels, as in After Effects. Its plugin can write such values.
+- `au.lv` is the volume in percent. The left channel counts. If a level is ever below 0, or never above 0, it is in decibels, as in After Effects: 0 is as loud as it was. The plugin for After Effects writes such values.
 - Hidden layers are silent. There is also silence where time stands still or is faster than 8 times.
 - A file has up to 64 layers with sound, counted once for each use of their precomp, and 4096 notes.
 
@@ -212,6 +224,25 @@ The messages are JSON arrays, each with a comma before it. The first item is a n
 | 12 other animation | A state shows the animation with this id. Nothing continues until operation 13. |
 | 13 background | `0xRRGGBBAA`, or 0 |
 | 14 moves | 0 stands still, 1 plays, 2 is in transition from one state to the next. 0 and 1 are followed by: loops (0 for forever), bounce (0 or 1), the bits of the speed, the bits of the first frame, and the bits of the frame after the last one. If the last two are the same number, the whole animation plays. During 2, the frames from `bl_tick` have no meaning. |
+
+## State machines of compiled files
+
+`rig.wasm` (`blood/rig`) runs the state machine of a compiled file. It has its own memory, with `blood_alloc` and `blood_free`.
+
+| Export | What it does |
+|---|---|
+| `rg_open(data) -> u64` | Reads the bytes that the build has put into the file. Returns a handle, or 0 if they can't be read. |
+| `rg_close(h)` | Frees it. |
+| `rg_cues(h) -> i32` | What to listen to, as `bl_machine` returns it for op 0. |
+| `rg_call(h, op, a, b, name, value, out) -> i32` | The operations 2 to 14 and 16 to 21 of `bl_machine`, with the same numbers and results. For the pointer, `a` and `b` are a point of the picture, not of the canvas. |
+| `rg_command(h, cmd, a, b) -> i32` | A [command](#commands) for the clock of the state machine. |
+| `rg_tick(h, now_ms, out) -> i32` | Moves the clock. Writes the frame and the finished loops into `out`. Returns the bits of `bl_tick` for looped, completed and playing. |
+
+The host shows the frame with `tn_command`. After op 10, op 15 gives the last requested theme name as UTF-8.
+It returns the byte count and clears the name when `out` has room. The host applies the compiled color slots.
+Blends and switches to other animations stay with the engine.
+
+`bc_acts(h, src, name)` of the compiler makes those bytes from the archive `src`. It returns their length, 0 if the archive has no such state machine, or a negative number with the reason as text.
 
 ## Traps
 

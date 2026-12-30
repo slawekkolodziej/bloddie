@@ -17,11 +17,11 @@ export interface BrowserOptions extends OptimizeOptions {
   report?: (details: Report) => void
 }
 export type Request = { id: number; path: string } | { id: number; file: Parameters<NonNullable<OptimizeOptions['put']>> }
-export type Reply = Request | { error: string } | { result: Optimized; report: Report }
-export type Job = { source: string | Uint8Array | ArrayBuffer; options: OptimizeOptions; put: boolean; load: boolean }
+export type Reply = Request | { share: number } | { error: string } | { result: Optimized; report: Report }
+export type Job = { source: string | Uint8Array | ArrayBuffer; options: OptimizeOptions; put: boolean; load: boolean; reports: boolean }
 
 export async function optimize(source: Parameters<Optimize>[0], options: BrowserOptions = {}): Promise<Optimized> {
-  const { signal, put, load, report, ...rest } = options
+  const { signal, put, load, report, progress, ...rest } = options
   signal?.throwIfAborted()
   const worker = new Worker(new URL('./optimize-worker.js', import.meta.url), { type: 'module' })
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -34,6 +34,7 @@ export async function optimize(source: Parameters<Optimize>[0], options: Browser
       worker.onerror = event => reject(new Error(event.message || 'The compiler worker could not start.'))
       worker.onmessage = async ({ data }: MessageEvent<Reply>) => {
         try {
+          if ('share' in data) return progress?.(data.share)
           if ('error' in data) return reject(new Error(data.error))
           if ('result' in data) {
             report?.(data.report)
@@ -46,7 +47,7 @@ export async function optimize(source: Parameters<Optimize>[0], options: Browser
           else reject(error)
         }
       }
-      worker.postMessage({ source: source instanceof URL ? source.href : source, options: rest, put: !!put, load: !!load } satisfies Job)
+      worker.postMessage({ source: source instanceof URL ? source.href : source, options: rest, put: !!put, load: !!load, reports: !!progress } satisfies Job)
     })
   } finally {
     clearTimeout(timer)

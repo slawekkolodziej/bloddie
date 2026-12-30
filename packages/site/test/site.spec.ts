@@ -564,6 +564,20 @@ test.describe('the page for own files', () => {
     await expect(page.locator('#left span')).toHaveText(/^\d+ of \d+ fps$/, { timeout: 15000 })
   })
 
+  test('Try compiles a selected machine and keeps its sound in a separate download', async ({ page }) => {
+    test.setTimeout(90_000)
+    await page.goto('/try.html')
+    await expect(page.locator('#info')).toHaveText(/700/)
+    await page.locator('#listen').check()
+    await page.locator('#file').setInputFiles(new URL('../src/anim/red.lottie', import.meta.url).pathname)
+    await page.locator('#machine').selectOption('red')
+    await expect(page.locator('#built')).toBeChecked({ timeout: 60_000 })
+    await expect(page.locator('#score')).toHaveAttribute('download', /\.score$/)
+    await expect(page.locator('#result')).toHaveAttribute('src', /-acts\.bin#sound=blob:/, { timeout: 30_000 })
+    await expect(page.locator('#recipe')).toContainText('loop sound')
+    await expect.poll(() => page.locator('#result').evaluate((it: any) => it.player?.info?.settings?.stateMachine)).toBe('red')
+  })
+
   for (const width of [1280, 390]) test(`plays and saves results at ${width}px`, async ({ page, browserName }) => {
     // Three files, and another player for each.
     test.setTimeout(90_000)
@@ -700,8 +714,11 @@ test.describe('the page for own files', () => {
     await started
     await page.locator('#toggle').click({ timeout: 2000 })
     await expect(page.locator('#toggle')).toHaveText('play')
-    await expect(page.locator('#note')).toContainText('Large files take a while', { timeout: 7000 })
+    const bar = page.getByRole('progressbar', { name: 'Optimizing animation' })
+    await expect(bar).toBeVisible({ timeout: 7000 })
+    await expect(bar).toHaveAttribute('aria-valuenow', '0')
     await pick('hop.json')
+    await expect(bar).toBeHidden()
     await expect(page.locator('body')).toHaveAttribute('data-stopped', 'yes', { timeout: 2000 })
     await expect(page.locator('#built')).toBeChecked({ timeout: 15000 })
     await expect(page.locator('#note')).toContainText('HTML and CSS', { timeout: 15000 })
