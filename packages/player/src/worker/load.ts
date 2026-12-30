@@ -27,14 +27,20 @@ const urls = /* @__PURE__ */ Object.assign({}, moduleUrls, {
 })
 export type Part = keyof typeof urls
 export const parts = /* @__PURE__ */ Object.keys(urls) as Part[]
+const BIT_LINES = 1 << 21
+const BIT_DRAWINGS = (1 << 19) | (1 << 20) | (1 << 23)
+const BIT_IMAGES = 64 | (1 << 25)
+const BIT_REEL = 1 << 28
+const BIT_ACTS = BIT_REEL | (1 << 29)
+const BIT_ORIGINAL = 1 << 30
 // Bits 10 through 18 are reserved for the compiler (see dlist.blood). Renderer and reader modules live on bits 19..30.
 export const bit = (part: Part): number =>
-  part === 'lines' ? 1 << 21
-  : part === 'drawings' ? (1 << 19) | (1 << 20) | (1 << 23)
-  : part === 'images' ? 64 | (1 << 25)
-  : part === 'reel' ? 1 << 28
-  : part === 'acts' ? (1 << 28) | (1 << 29)
-  : part === 'original' ? 1 << 30
+  part === 'lines' ? BIT_LINES
+  : part === 'drawings' ? BIT_DRAWINGS
+  : part === 'images' ? BIT_IMAGES
+  : part === 'reel' ? BIT_REEL
+  : part === 'acts' ? BIT_ACTS
+  : part === 'original' ? BIT_ORIGINAL
   : 1 << parts.indexOf(part)
 export const loadFilm = (): Promise<typeof import('./film.ts')> => script(new URL('./film.js', import.meta.url))
 export const loadReel = (): Promise<typeof import('./reel.ts')> => script(new URL('./reel.js', import.meta.url))
@@ -60,6 +66,16 @@ const allHints: Record<string, RegExp | undefined> = {
   drawings: /"ty":\s*"(gf|gs)"|"tt":\s*[1-4]|"bm":\s*[1-9]|"masksProperties":\s*\[|"refId":\s*"/,
 }
 
+/** Adds required base modules (+lines for shapes/text/reel, +drawings for fx/warp/images, +reel for acts, +zip for machine, +warp for rare). */
+export function expand(m: number): number {
+  if (m & 512) m |= 16
+  if (m & 256) m |= 8
+  if (m & (1 << 29)) m |= BIT_REEL
+  if (m & (1 | 4 | 16 | BIT_REEL)) m |= BIT_LINES
+  if (m & (2 | 16 | BIT_IMAGES)) m |= BIT_DRAWINGS
+  return m
+}
+
 /**
  * Starts the downloads that a file, or its URL, seems to need. The engine knows better, but only once it is
  * there itself. On a first visit this saves a round trip; later the modules are there already.
@@ -67,8 +83,7 @@ const allHints: Record<string, RegExp | undefined> = {
 export function foresee(content: string, wasmUrl: string | undefined) {
   let m = 0
   for (const part of parts) if (allHints[part]?.test(content)) m |= bit(part)
-  if (m & 21) m |= bit('lines')
-  if (m & 18) m |= bit('drawings')
+  m = expand(m)
   if (m) for (const part of parts) if (m & bit(part)) load(urlOf(part, wasmUrl), 3 * MODULE_TIMEOUT_MS)
   if (m & 4) loadFonts().catch(() => {})
   if (m & 64) loadImages().catch(() => {})

@@ -12,13 +12,19 @@ awk '
     close("scripts/linked.txt")
     next
   }
+  /^shapes[[:space:]]/ { sub(/^shapes[[:space:]]+[^[:space:]]+/, "& +lines") }
+  /^text[[:space:]]/ { sub(/^text[[:space:]]+[^[:space:]]+/, "& +lines") }
   /^fx[[:space:]]/ { sub(/^fx[[:space:]]+[^[:space:]]+/, "& +drawings") }
   /^warp[[:space:]]/ { sub(/^warp[[:space:]]+[^[:space:]]+/, "& +drawings") }
-  /^images[[:space:]]/ { $0 = $0 " raster.fill_mesh raster.mark_mesh raster.mix_mesh tiny.image" }
+  /^images[[:space:]]/ { sub(/^images[[:space:]]+[^[:space:]]+/, "& +drawings"); $0 = $0 " raster.fill_mesh raster.mark_mesh raster.mix_mesh tiny.image tn_image" }
   /^machine[[:space:]]/ { sub(/\+zip bl_machine/, "+zip engine.machine_call rg_open rg_close rg_cues rg_call rg_command rg_tick") }
   { print }
   END {
-    while ((getline line < "scripts/linked.txt") > 0) if (line ~ /^(original|reel|acts)[[:space:]]/) print line
+    keep = 0
+    while ((getline line < "scripts/linked.txt") > 0) {
+      if (line ~ /^[a-z]/) keep = (line ~ /^(original|reel|acts)[[:space:]]/)
+      if (keep && line ~ /^([a-z]|>)/) print line
+    }
     close("scripts/linked.txt")
   }
 ' scripts/modules.txt > "$rules"

@@ -144,8 +144,8 @@ export function prepare(url: string | undefined, priority?: 'high' | 'low') {
       const want = new Set<string>()
       for (const key of Object.keys(early)) if (key.endsWith('.wasm') && key !== core) want.add(key)
       if (mask !== undefined) {
-        if (mask & (1 << 21)) want.add(at('lines'))
-        if (mask & ((1 << 19) | (1 << 20) | (1 << 23) | 2 | (1 << 26))) want.add(at('drawings'))
+        if (mask & ((1 << 21) | (1 << 28) | (1 << 29))) want.add(at('lines'))
+        if (mask & ((1 << 19) | (1 << 20) | (1 << 23) | 2 | 64 | (1 << 25) | (1 << 26))) want.add(at('drawings'))
         if (mask & (64 | (1 << 25))) want.add(at('images'))
         if (mask & (2 | (1 << 26))) want.add(at('fx'))
         if (mask & ((1 << 28) | (1 << 29))) want.add(at('reel'))

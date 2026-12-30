@@ -300,23 +300,22 @@ priv fn close_layer(mut s: Scratch, move l: Layer) {
 
 /// Resolves the paint of a shape inside `bounds`, building its color ramp.
 priv fn load_paint(mut ramp: [u32; 1024], list: dlist.List, images: Images, modules: u32, paint: dlist.Paint, bounds: geom.Rect) -> Shade {
-    let small = (bounds.x1 - bounds.x0).max(bounds.y1 - bounds.y0) <= RAMP_SMALL.to_f32()
-    let size = if small { RAMP_SMALL } else { RAMP_LARGE }
-    let last = (size - 1).to_f32()
     match paint {
         .Solid(color) => .Solid(pack_color(color, 1.0))
-        .Linear { inv, stops, alpha } if dlist.has(modules, dlist.RAMPS) => {
-            build_ramp(mut ramp, size, run_of(list.stops, stops), finite_unit(alpha))
-            .Gradient { inv, radial: false, focal: 0.0, last }
-        }
-        .Radial { inv, stops, alpha, focal } if dlist.has(modules, dlist.RAMPS) => {
-            build_ramp(mut ramp, size, run_of(list.stops, stops), finite_unit(alpha))
-            .Gradient { inv, radial: true, focal, last }
-        }
+        .Linear { inv, stops, alpha } if dlist.has(modules, dlist.RAMPS) => load_gradient(mut ramp, list, inv, stops, alpha, false, 0.0, bounds)
+        .Radial { inv, stops, alpha, focal } if dlist.has(modules, dlist.RAMPS) => load_gradient(mut ramp, list, inv, stops, alpha, true, focal, bounds)
         // One that has not arrived draws nothing.
         .Stencil { image, inv, color } if dlist.has(modules, dlist.TEXT) && image.to_u64() < images.stencils.len() => .Stencil { inv, image: image.to_u64(), color: pack_color(color, 1.0) }
         _ => .Solid(0)
     }
+}
+
+@inline(never)
+priv fn load_gradient(mut ramp: [u32; 1024], list: dlist.List, inv: geom.Mat, stops: dlist.Span, alpha: f32, radial: bool, focal: f32, bounds: geom.Rect) -> Shade {
+    let small = (bounds.x1 - bounds.x0).max(bounds.y1 - bounds.y0) <= RAMP_SMALL.to_f32()
+    let size = if small { RAMP_SMALL } else { RAMP_LARGE }
+    build_ramp(mut ramp, size, run_of(list.stops, stops), finite_unit(alpha))
+    .Gradient { inv, radial, focal, last: (size - 1).to_f32() }
 }
 
 /// Fills a path inside `part`. `clip` is how far a shape that erases reaches.
@@ -367,7 +366,7 @@ priv fn fill_rows(
         if n == 0 { continue }
         let solid: Option<u32> = match shade {
             .Solid(color) => .Some(color)
-            .Gradient { inv, radial: false, last, .. } => {
+            .Gradient { inv, radial: false, last, .. } if dlist.has(s.modules, dlist.RAMPS) => {
                 let left = area.x0 + s.scan.spans[0].from.to_i32()
                 let right = area.x0 + s.scan.spans[n - 1].to.to_i32()
                 solid_of_row(inv, last, s.ramp, left, right, y)
@@ -409,7 +408,8 @@ priv fn fill_rows(
                 let from = mask_at(clip, x, y)
                 mask_row(mut row, s.masks.view_of()[from..from + end - first])
             }
-            blend_row(blend, mut dst[line + first * 4..line + end * 4], row)
+            if blend is .Normal { over_row(mut dst[line + first * 4..line + end * 4], row) }
+            else if dlist.has(s.modules, dlist.LAYERS) { blend_row(blend, mut dst[line + first * 4..line + end * 4], row) }
         }
     }
 }

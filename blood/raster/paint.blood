@@ -76,6 +76,7 @@ priv fn ramp_entries(t: simd<f32, 8>, last: f32) -> [u32; 8] {
 
 /// A linear gradient only rises or falls along a row. If both ends of `x0..x1` use the same
 /// ramp entry, that color covers the whole row.
+@inline(never)
 priv fn solid_of_row(inv: geom.Mat, last: f32, ramp: [u32; 1024], x0: i32, x1: i32, y: i32) -> Option<u32> {
     let (from, to) = (x0.to_f32() + 0.5, x1.to_f32() - 0.5)
     let base = inv.c * (y.to_f32() + 0.5) + inv.tx

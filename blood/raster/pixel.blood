@@ -122,6 +122,7 @@ priv fn over_solid(mut dst: [u8], color: u32) {
 }
 
 /// Blends premultiplied `src` onto `dst`, a row of the same length. `DstIn` is [[keep_row]].
+@inline(never)
 priv fn blend_row(mode: dlist.Blend, mut dst: [u8], src: [u8]) {
     // Porter-Duff: `src * fs + dst * fd`, where `fs` is 255, `da` or `255 - da`, and `fd` is the
     // same of `sa`. Each comes from its alpha by one AND and one XOR.
@@ -298,6 +299,7 @@ priv fn add_bytes(a: simd<u16, 16>, b: simd<u16, 16>) -> simd<u32, 8> {
 }
 
 /// Scales every byte by `k / 255`.
+@inline(never)
 @overflow(wrap)
 priv fn scale_row(mut px: [u8], k: u32) {
     if k >= 255 { return }
@@ -335,6 +337,7 @@ priv fn spread(eight: u64) -> simd<u16, 16> {
 }
 
 /// Scales pixel `i` by `cov[i] / 255`.
+@inline(never)
 @overflow(wrap)
 priv fn mask_row(mut px: [u8], cov: [u8]) {
     let n = std.num.min(px.len >> 2u32, cov.len)

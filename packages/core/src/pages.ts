@@ -306,8 +306,8 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
 /** Unified wasm-split modules needed for a compiled Lottie or Rive renderer mask. */
 export function filmModuleNames(mask: number): string[] {
   const names: string[] = []
-  if (mask & (1 << 21)) names.push('lines.wasm')
-  if (mask & ((1 << 19) | (1 << 20) | (1 << 23) | 2 | (1 << 26))) names.push('drawings.wasm')
+  if (mask & ((1 << 21) | (1 << 28) | (1 << 29))) names.push('lines.wasm')
+  if (mask & ((1 << 19) | (1 << 20) | (1 << 23) | 2 | 64 | (1 << 25) | (1 << 26))) names.push('drawings.wasm')
   if (mask & (64 | (1 << 25))) names.push('images.wasm')
   if (mask & (2 | (1 << 26))) names.push('fx.wasm')
   if (mask & ((1 << 28) | (1 << 29))) names.push('reel.wasm')

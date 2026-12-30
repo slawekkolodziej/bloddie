@@ -58,13 +58,13 @@ for (const name of readdirSync(dist).filter((name) => name.endsWith('.d.ts'))) {
   writeFileSync(file, readFileSync(file, 'utf8').replace(/(from '\.\/[\w-]+)\.ts'/g, "$1.js'"))
 }
 
-const budgets: Record<string, number> = { 'index.js': 3.9, 'element.js': 1.6, 'svg.js': 0.5, 'interact.js': 0.75, 'sound.js': 3.35, 'worker.js': 9.8, 'fonts.js': 2.25, 'images.js': 1.9, 'machine.js': 2.55, 'score.js': 2.7, 'clock.js': 1.2, 'film.js': 4, 'reel.js': 5.5, 'acts.js': 1 }
+const budgets: Record<string, number> = { 'index.js': 3.9, 'element.js': 1.6, 'svg.js': 0.5, 'interact.js': 0.75, 'sound.js': 3.35, 'worker.js': 9.9, 'fonts.js': 2.25, 'images.js': 1.9, 'machine.js': 2.55, 'score.js': 2.7, 'clock.js': 1.2, 'film.js': 4, 'reel.js': 5.5, 'acts.js': 1 }
 // The wasm files have theirs in the list of modules.
 const modules = readFileSync(new URL('../../scripts/modules.txt', import.meta.url), 'utf8')
 for (const [, name, limit] of modules.matchAll(/^(\w+) +([\d.]+) /gm)) budgets[name === 'core' ? 'engine.wasm' : `${name}.wasm`] = Number(limit)
 for (const [, name, limit] of readFileSync(new URL('../../scripts/linked.txt', import.meta.url), 'utf8').matchAll(/^(\w+) +([\d.]+) /gm)) budgets[`${name}.wasm`] = Number(limit)
 // Unified core includes tiny compiled Lottie reader (we'll optimize this budget after benchmarking the unified shape).
-budgets['engine.wasm'] = 36.5
+budgets['engine.wasm'] = 31.5
 budgets['images.wasm'] = 14.0
 let over = false
 for (const [name, limit] of Object.entries(budgets)) {

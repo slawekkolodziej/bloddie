@@ -1,7 +1,7 @@
 /** A typed face for the WebAssembly ABI (docs/abi.md). Nothing here knows about canvases or the page. */
 import { Cmd, filmMask, rivMask } from '../protocol.ts'
 import type { AnimationInfo } from '../types.ts'
-import { bit, loadActs, loadFilm, loadMachine, loadReel, once, parts, type Part } from './load.ts'
+import { bit, expand, loadActs, loadFilm, loadMachine, loadReel, once, parts, type Part } from './load.ts'
 import { ZIP } from './modules.ts'
 
 export interface Heap {
@@ -273,7 +273,7 @@ export class Engine extends Memory<Exports> {
       id = load()
     }
     if (id <= -64) {
-      const need = -id & ~64
+      const need = expand(-id & ~64)
       const failed = await this.extend(need)
       if (pre) {
         pre[0].push(...failed)
@@ -293,11 +293,7 @@ export class Engine extends Memory<Exports> {
 
   /** Adds modules, all at once. Answers what is wrong with those that could not be had; features in them stay out. */
   async extend(modules: number): Promise<string[]> {
-    // Include required base modules (+drawings for fx/warp, +reel for acts, +zip for machine, +warp for rare).
-    if (modules & (2 | 16)) modules |= bit('drawings')
-    if (modules & (1 << 29)) modules |= bit('reel')
-    if (modules & 256) modules |= 8
-    if (modules & 512) modules |= 16 | bit('drawings')
+    modules = expand(modules)
     const missing = parts.filter((part) => modules & ~this.modules & bit(part))
     const failed: string[] = []
     await Promise.all(missing.map((part) => this.#add(part).catch((error: Error) => failed.push(error.message))))

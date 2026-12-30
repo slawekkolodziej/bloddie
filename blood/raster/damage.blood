@@ -70,10 +70,15 @@ priv fn mix_paint(h: u64, l: dlist.List, paint: dlist.Paint, modules: u32) -> u6
         .Solid(color) => mix(h, pack_color(color, 1.0).to_u64())
         .Linear { inv, stops, alpha } if dlist.has(modules, dlist.RAMPS) => mix_ramp(h, l, inv, stops, alpha, 2.0)
         .Radial { inv, stops, alpha, focal } if dlist.has(modules, dlist.RAMPS) => mix_ramp(h, l, inv, stops, alpha, focal)
-        .Stencil { image, inv, color } if dlist.has(modules, dlist.TEXT) => mix(mix(mix_mat(h, inv), image.to_u64()), pack_color(color, 1.0).to_u64())
+        .Stencil { image, inv, color } if dlist.has(modules, dlist.TEXT) => mix_stencil(h, image, inv, color)
         .Mesh { image, nums, per, alpha } if dlist.has(modules, dlist.MESH) => mix_mesh(h, l, image, nums, per, alpha)
         _ => h
     }
+}
+
+@inline(never)
+priv fn mix_stencil(h: u64, image: u32, inv: geom.Mat, color: dlist.Color) -> u64 {
+    mix(mix(mix_mat(h, inv), image.to_u64()), pack_color(color, 1.0).to_u64())
 }
 
 @inline(never)
@@ -145,8 +150,10 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mu
                 if dlist.has(modules, dlist.MESH) && l.paints[paint.to_u64()] is .Mesh { image, per, .. } { mark_mesh(mut images, image, per) }
             }
             .Image { image, mat, alpha, blend, bounds } => {
-                h = mix_f(mix(mix_mat(h, mat), image.to_u64()), alpha, 0.0)
-                if dlist.has(modules, dlist.IMAGES) { own = area_intersect(area_around(bounds), mark_image(mut images, image, mat)) }
+                if dlist.has(modules, dlist.IMAGES) {
+                    h = mix_f(mix(mix_mat(h, mat), image.to_u64()), alpha, 0.0)
+                    own = area_intersect(area_around(bounds), mark_image(mut images, image, mat))
+                }
                 mode = blend
             }
             .PushClip { path, rule, bounds } => {

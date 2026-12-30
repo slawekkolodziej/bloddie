@@ -34,12 +34,22 @@ fx     23.5 eval.apply_effect eval.add_styles eval.after_effect eval.reaching ev
 ? "ty":\s*2[013-589]\b|"sy":\s*\[\s*\{|"bm":\s*([1-9]|1[0-57])\b|"ADBE (Geo|HUE|Bri|Inv|Bla|Thr|Shi|Sim)
 
 # Text layers.
-text   22.5 eval.text_layer engine.begin_text engine.read_want engine.take_glyph raster.stencil_row parse.parse_fonts parse.parse_glyphs parse.text_layer parse.document
+text   22.5 eval.text_layer engine.begin_text engine.read_want engine.take_glyph raster.stencil_row raster.mix_stencil parse.parse_fonts parse.parse_glyphs parse.text_layer parse.document
 ? "t":\s*\{\s*"[adpm]":\s*[\[{]
 
 # Archives and compressed files.
 zip    6.9  parse.load_packed engine.embedded engine.drop_embedded engine.wear engine.unpack_file
 ? ^PK|\.lottie([?#]|$)
+> 'image/webp' 'image/webp'
+> 'manifest.json' 'manifest.json'
+> 'application/octet-stream' 'application/octet-stream'
+> 'image/svg+xml' 'image/svg+xml'
+> 'image/png' 'image/jpeg'
+> 'data:' 'data:'
+> 'animations/' 'animations/'
+> '__MACOSX/' '__MACOSX/'
+> ';base64,' ';base64,'
+> 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' '6789+/'
 
 # Rare effects: wipes, strokes along masks, gradients and those that move pixels, and layers in perspective.
 warp   11.2 eval.apply_mover eval.add_gradients eval.in_perspective raster.apply_warp raster.move_pixels

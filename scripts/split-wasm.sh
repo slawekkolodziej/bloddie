@@ -26,15 +26,20 @@ wasm-split $features --multi-split "$tmp/whole.wasm" --no-placeholders --manifes
 
 # wasm-split has added a second table, for the entries of the modules.
 features="$features --enable-reference-types"
-# Texts that only a module reads go into it.
+# Texts and data segments that only a module reads go into it.
 text_of() { wasm-opt $features -S --print "$1" -o /dev/null; }
 text_of "$tmp/$core.wasm" > "$tmp/$core.wat"
-for part in $(awk '/^[a-z]/ { name = $1 } /^>/ { print name }' $rules | sort -u) core; do
+mkdir -p "$tmp/moved"
+blood run split.main -- $rules move "$tmp/whole.wat" "$tmp/manifest" "$tmp/$core.wat" "$tmp/moved"
+# More than 768 MB is never right, and an iPhone could not give it: see "Limits" in docs/architecture.md.
+sed -i 's/^ (memory \(.*\) \([0-9]*\))$/ (memory \1 \2 12288)/' "$tmp/moved/core.wat"
+wasm-opt $features "$tmp/moved/core.wat" -o "$tmp/$core.wasm"
+for seg in "$tmp/moved"/*.seg; do
+  [ -e "$seg" ] || continue
+  part=$(basename "$seg" .seg)
   file=$tmp/$part.wasm
-  [ $part != core ] || file=$tmp/$core.wasm
   text_of "$file" > "$tmp/part.wat"
-  blood run split.main -- $rules texts "$tmp/$core.wat" "$tmp/part.wat" $part > "$tmp/moved.wat"
-  # More than 768 MB is never right, and an iPhone could not give it: see "Limits" in docs/architecture.md.
-  sed -i 's/^ (memory \(.*\) \([0-9]*\))$/ (memory \1 \2 12288)/' "$tmp/moved.wat"
-  wasm-opt $features "$tmp/moved.wat" -o "$file"
+  # Insert moved data segments before the final closing parenthesis of the module.
+  awk 'FNR==NR { segs = segs $0 "\n"; next } { lines[FNR] = $0 } END { for (i = 1; i < FNR; i++) print lines[i]; sub(/\)[[:space:]]*$/, "", lines[FNR]); print lines[FNR]; printf "%s)\n", segs }' "$seg" "$tmp/part.wat" > "$tmp/with.wat"
+  wasm-opt $features "$tmp/with.wat" -o "$file"
 done

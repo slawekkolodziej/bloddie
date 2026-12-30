@@ -49,7 +49,7 @@ priv fn with_intro(looping: bool) -> Option<Stage> {
     t.add_state(states.State { play: .Clip, flags: 0, speed: 1.0, input: states.NONE, parts: prog.Span { at: 0, len: 1 }, links: no, acts: no })
     let live = states.Live.new(t, p, mut r)
     live.step(t, p, mut r, 0.0)
-    s.intro.push(Intro { program: move p, runner: move r, table: move t, live, last: .None, elapsed: 0.0, started: false, finished: false })
+    s.intro = .Some(Box.new(Intro { program: move p, runner: move r, table: move t, live, last: .None, elapsed: 0.0, started: false, finished: false }))
     .Some(move s)
 }
 
@@ -61,7 +61,7 @@ test "seeks, speed and idle time cannot skip the watermark, which owns its last 
     assert s.command(3, 7.0, 0.0)
     assert s.tick(60000.0) & PRE_ROLL != 0
     for _ in 0..50 { let _ = s.tick(60000.0) }
-    assert s.intro[0].elapsed == 0.25
+    assert s.intro is .Some(m) && m.view_of()[0].elapsed == 0.25
     assert s.command(0, 0.0, 0.0)
     assert s.tick(70000.0) & (playback.PLAYING | PRE_ROLL) == PRE_ROLL
     assert s.command(1, 0.0, 0.0)
