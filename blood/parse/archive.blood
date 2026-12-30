@@ -22,7 +22,7 @@ priv fn load_archive(src: [u8], id: [u8], have: u32) -> Loaded fails { Error } {
     r.active = active
     let listed = find_id(m, get(m, ROOT, K_ANIMATIONS), r.animations.at(active))
     r.settings = settings(m, listed)
-    find_themes(src, start, m, listed, mut r)
+    find_themes(src, start, m, listed, have, mut r)
     find_assets(src, start, mut r)
     r
 }

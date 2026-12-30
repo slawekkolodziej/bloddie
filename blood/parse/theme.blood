@@ -9,7 +9,7 @@ priv const MAX_THEME_BYTES: u64 = 32 << 20
 
 /// Reads the themes that animation `v` of manifest `m` can wear, and puts on the one it starts with.
 @cold @overflow(wrap)
-priv fn find_themes(src: [u8], start: u32, m: Loader, v: u32, mut r: Loaded) {
+priv fn find_themes(src: [u8], start: u32, m: Loader, v: u32, have: u32, mut r: Loaded) {
     if r.slots.uses.is_empty() { return }
     let allowed = get(m, v, K_THEMES)
     let room = MAX_THEME_BYTES
@@ -27,7 +27,7 @@ priv fn find_themes(src: [u8], start: u32, m: Loader, v: u32, mut r: Loaded) {
         put(mut r.slots.rules, move rules)
     }
     // Without it the file still plays in its own colors.
-    let _ = (try r.slots.wear(mut r.comp, text(m, get(m, v, K_INITIAL_THEME)))).ok()
+    let _ = (try r.slots.wear_with(mut r.comp, text(m, get(m, v, K_INITIAL_THEME)), have)).ok()
 }
 
 /// Writes the rules of the theme in `e` that go for `animation`, each as `"slot":{...},`.
