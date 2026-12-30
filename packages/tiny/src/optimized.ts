@@ -2,7 +2,7 @@
  * Each level of ../levels.ts shares one worker. A file names the smallest one that can play it, and the page loads the base and a patch for it:
  * see docs/decisions/0012-patches.md. build.ts supplies the factory and the URLs, including after bundling.
  */
-import { create, files, levels, patches, patcher, sounding, machine } from 'players'
+import { create, files, levels, masks, patches, patcher, sounding, machine } from 'players'
 import type { Player as Engine } from '../../player/src/index.ts'
 import type { PlayerOptions, Stats } from '../../player/src/types.ts'
 import type { BloddiePlayer } from '../../player/src/element.ts'
@@ -28,6 +28,11 @@ export async function stats(): Promise<Stats | undefined> {
 /** One for the engine that the page already has. */
 let engine: Kind = live.Player
 const players = new Map<string, Kind>()
+// A page with originals can use its renderer for tapes too. Leave Rive programs with their own runtime.
+let originals = !!globalThis.document && [...document.querySelectorAll('bloddie-player[src]:not([data-css])')].some(tag => {
+  const url = tag.getAttribute('src')!
+  return !isCompiled(url) && !/\.rivb?([?#]|$)/.test(url)
+})
 
 /** The bytes of the base, for all that are made of it. */
 let base: Promise<ArrayBuffer> | undefined
@@ -83,9 +88,16 @@ export const Player = function (canvas: HTMLCanvasElement, options: PlayerOption
   const { src } = options
   const compiled = typeof src === 'string' && isCompiled(src)
   // The last one counts: who keeps files under names of their own has it behind a `#`.
-  const Kind = compiled ? forBuild(canvas, /.*\.([a-z-]+)\.bin(?:[?#]|$)/.exec(src)?.[1], src.includes('#sound=')) : engine
+  const build = compiled ? /.*\.([a-z-]+)\.bin(?:[?#]|$)/.exec(src)?.[1] : undefined
+  if (!compiled) originals = true
+  const shared = compiled && originals && !/^(acts|reel)/.test(build ?? '')
+  const Kind = compiled && !shared ? forBuild(canvas, build, src.includes('#sound=')) : engine
   // A canvas cannot get out of the worker of a player.
   if (compiled && src.includes('#sound=')) options = { ...options, src: src.replace(/#sound=(.+)/, (_, path) => '#sound=' + new URL(path, document.baseURI).href) }
+  if (shared) {
+    const mask = masks[build?.replace(/-acts$/, '') ?? ''] ?? masks.all
+    options = { ...options, src: (options.src as string).replace(/#sound=|$/, end => `#film=${mask}${end}`) }
+  }
   const player = new Kind(canvasFor(Kind, canvas, undefined), options) as Engine
   // Kept results can be older than the player, or newer. The first picture stays.
   if (compiled) player.on('ready', (info) => {
@@ -111,6 +123,8 @@ export function join(known: Element | undefined) {
   }
   if (!known) return
   const { compiled, rivs } = known
+  // Automatic imports retain their source URLs even when a finished player handles them.
+  if (compiled) originals = false
   // That is of `bloddie`, and one is enough.
   if (!compiled && !rivs) engine = known.Player
   known.compiled = 'all'

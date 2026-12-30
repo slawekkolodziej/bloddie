@@ -142,7 +142,7 @@ const moves = (page: Page, id: string) => page.locator(`#${id}`).evaluate((it: a
 const SMALL = ['optimized.js', 'plugins/compiled/raster-images-slots.js', 'plugins/levels/base.wasm']
 /** What a file that needs more adds to the base. */
 const patch = (level: string) => [`plugins/levels/${level}.patch.wasm`, 'plugins/levels/patch.js']
-const ENGINE = ['engine.wasm', 'optimized.js', 'worker.js']
+const ENGINE = ['engine.wasm', 'optimized.js', 'original.wasm', 'worker.js']
 
 test('a machine action changes a solid color theme on the current frame', async ({ page }) => {
   const picture = JSON.parse(file([1, 0, 0]))
@@ -368,7 +368,7 @@ test('all kinds share a page, also with files that nothing was done to', async (
   const { wrong, dist } = await open(page, (await tag('a', 'red.json')) + (await tag('b', 'blue.json')) + (await tag('c', 'red.json', {}, { attributes: how })) + '<bloddie-player id="d" src="/blue.json" autoplay loop></bloddie-player>')
   for (const [id, what] of [['a', 'red'], ['b', 'blue'], ['c', 'red'], ['d', 'blue']] as const) await shows(page, id, what)
   for (const id of ['a', 'b', 'd']) await moves(page, id)
-  expect([wrong, dist()]).toEqual([[], [...new Set([...SMALL, ...ENGINE])].sort()])
+  expect([wrong, dist()]).toEqual([[], [...ENGINE, 'film.js', 'film.wasm'].sort()])
 })
 
 test('the first picture is there before any script, and nothing moves when the player comes', async ({ page }) => {
