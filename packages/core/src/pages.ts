@@ -1,6 +1,6 @@
 /** Puts animations into HTML and into modules. What a bundler does differently is in `Page`. */
 import { partsOf, rendererMask } from '../../tiny/parts.ts'
-import { asset } from './asset.ts'
+import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { attributesNeed, colorsOf, cssNeeds, FULL, lend, lends, plan, plays, RIV_FULL, rivPlayer, rivPlays, rivRuntime, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors, Riv } from './convert.ts'
@@ -332,7 +332,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
     if (!('width' in attributes || 'height' in attributes) && animation.width) tag = tag.replace(/\s*>$/, ` width="${animation.width}" height="${animation.height}">`)
     return tag + picture(animation, attributes)
   }
-  const ours = (path: string) => page.put?.(basename(path), asset(path)) ?? page.at!(path)
+  const ours = (path: string) => page.put?.(basename(path), readFileSync(path)) ?? page.at!(path)
   for await (const { match, attributes, path, it } of tags(html, page, choices)) {
     let tag: string
     if (it.elements && 'data-css' in attributes) {

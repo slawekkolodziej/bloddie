@@ -2,7 +2,6 @@
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { keep } from './disk.ts'
-import { asset } from './asset.ts'
 import { basename, dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin, ResolvedConfig, Rolldown, ViteDevServer } from 'vite'
@@ -245,7 +244,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const rivBuild = ids.includes(`\0${RIV_APP}`) ? await choices.settleRiv() : undefined
       if (rivBuild) {
         const { worker, wasm } = rivRuntime(rivBuild, choices.rivSound())
-        late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_RIV.workerUrl]: put(basename(worker), readFileSync(worker)), [LATE_RIV.wasmUrl]: put(basename(wasm), asset(wasm)) })
+        late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_RIV.workerUrl]: put(basename(worker), readFileSync(worker)), [LATE_RIV.wasmUrl]: put(basename(wasm), readFileSync(wasm)) })
       }
       if (!choices.shared.size) return
       const { backend, build, sound } = await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))
