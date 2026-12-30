@@ -1,4 +1,4 @@
-/** Stands in for the player's load.ts in the workers for compiled animations: there is one wasm file, and nothing else to load. */
+/** Stands in for the player's load.ts in the workers for compiled animations: the last URL after the wasm is the optional score reader. */
 import type { Given } from '../../player/src/protocol.ts'
 import { coreAt, give as keep } from '../../player/src/worker/files.ts'
 import { instead, type Exports } from './engine.ts'
@@ -16,9 +16,11 @@ export const loadImages: () => unknown = foresee
 let told = false
 /** Says it once, as pages can call for one with each move of the pointer. */
 export const loadMachine = () => (told ? new Promise<never>(() => {}) : ((told = true), Promise.reject(instead('This player has no state machines'))))
-export const loadScore = COMPILED_SOUND ? () => import('../../player/src/worker/score.ts') : foresee
+let score: string
+export const loadScore = COMPILED_SOUND ? () => import(score) : foresee
 
 export async function instantiate(wasmUrl: string): Promise<Exports> {
+  if (COMPILED_SOUND) score = wasmUrl.split('#').at(-1)!
   const module = await coreAt(wasmUrl)
   return (await WebAssembly.instantiate(module)).exports as unknown as Exports
 }

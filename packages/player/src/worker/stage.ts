@@ -95,7 +95,7 @@ export class Stage {
       case Op.Remove:
         return this.#remove(animation)
       case Op.Sound:
-        if (!ENGINE && !COMPILED_SOUND) return
+        if (FINISHED && !COMPILED_SOUND) return
         return void loadScore().then(({ follow }) => {
           this.#hear = follow(animation, message[2])
           this.#flush()
@@ -121,6 +121,8 @@ export class Stage {
   }
 
   #add([, id, key, canvas, source, options]: ToWorker & { 0: Op.Add }) {
+    // Start the reader alongside the page audio script. Only Op.Sound opens a port.
+    if (FINISHED && COMPILED_SOUND && options.sound) loadScore().catch(() => {})
     let surface = this.#surfaces.get(key)
     if (!surface) this.#surfaces.set(key, (surface = { canvas: canvas!, context: undefined }))
     let animation = new Animation(id, surface, source, options, (run, instead) => {
@@ -373,7 +375,7 @@ export class Stage {
 
   /** All events of a frame travel in one message. */
   #flush() {
-    if (ENGINE || COMPILED_SOUND) this.#hear?.(this.#hidden, this.#previous)
+    if (!FINISHED || COMPILED_SOUND) this.#hear?.(this.#hidden, this.#previous)
     if (!this.#events.length) return
     postMessage(this.#events)
     this.#events = []

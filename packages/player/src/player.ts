@@ -1,4 +1,4 @@
-import { hurry, join, leave, measure, prepare, send, start, unwatch, watch, workerFailure } from './page.ts'
+import { hurry, join, leave, loadSound, measure, prepare, send, start, unwatch, watch, workerFailure } from './page.ts'
 import { Cmd, Listen, Op, type Options, type Source, type ToWorker } from './protocol.ts'
 import type { Sound } from './sound.ts'
 import type { AnimationInfo, LiveOptions, PlayerEvents, PlayerOptions } from './types.ts'
@@ -10,6 +10,11 @@ const keys = new WeakMap<HTMLCanvasElement, number>()
 let lastKey = 0
 let forget: FinalizationRegistry<number> | undefined
 let sounds: typeof import('./sound.ts') | undefined
+// Safari needs the hardware inside the gesture, even if the script is still on its way.
+let pending: AudioContext | undefined
+function unlock() {
+  pending?.resume().catch(() => {})
+}
 
 /**
  * Fixes the layout the canvas has now. Its size attributes follow the backing store, so without this
@@ -74,7 +79,7 @@ export class Player {
 
   /** Changes any of the options that can change while playing. */
   set(options: Partial<LiveOptions>) {
-    if (ENGINE || COMPILED_SOUND) {
+    if (!FINISHED || COMPILED_SOUND) {
       const { sound = this.#options.sound, volume = this.#options.volume } = options
       this.#options = { ...this.#options, sound, volume }
       this.#hear()
@@ -135,7 +140,7 @@ export class Player {
     if (this.#destroyed) return
     this.#send([Op.Remove, this.#id])
     this.#destroyed = true
-    if (ENGINE || COMPILED_SOUND) this.#sound?.close()
+    if (!FINISHED || COMPILED_SOUND) this.#sound?.close()
     leave(this.#id, this.canvas)
   }
 
@@ -147,16 +152,30 @@ export class Player {
 
   /** Loads what plays sounds, once the page has said whether it wants any. After that it does not wait, for the sake of clicks. */
   #hear() {
-    if ((ENGINE || COMPILED_SOUND) && this.#options.sound !== undefined && !this.#waiting && !this.#destroyed) {
+    if ((!FINISHED || COMPILED_SOUND) && this.#options.sound !== undefined && !this.#waiting && !this.#destroyed) {
       if (sounds) (this.#sound ??= new sounds.Sound((port) => this.#send([Op.Sound, this.#id, port], port))).set(this.#options)
-      else
-        import('./sound.js').then(
+      else {
+        if (this.#options.sound) {
+          pending ??= new AudioContext()
+          unlock()
+          addEventListener('click', unlock, { capture: true, once: true })
+        }
+        loadSound().then(
           (it) => {
+            if (pending) {
+              it.open(pending)
+              pending = undefined
+            }
             sounds = it
             this.#hear()
           },
-          (error) => console.warn(`bloddie: sound.js could not be loaded: ${error.message}`),
+          error => {
+            void pending?.close()
+            pending = undefined
+            console.warn(error)
+          },
         )
+      }
     }
   }
 

@@ -11,7 +11,7 @@ import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { build, type BuildOptions, type Plugin } from 'esbuild'
 import { CORE, SHAPES, SHEET } from '../rive/parts.ts'
 import { workerFor } from '../core/src/program.ts'
-import { shrink } from '../player/shrink.ts'
+import { separate, shrink } from '../player/shrink.ts'
 import { BUILDS, rendererMask, workerOf } from './parts.ts'
 import { fileOf, levelOf, LEVELS, wholeOf, workerOf as workerOfLevel } from './levels.ts'
 
@@ -33,7 +33,7 @@ const common = {
   outdir,
   logLevel: 'warning',
   // The plugin says where the files are. Bundlers must not look for those of the live player.
-  define: { 'import.meta.url': '""', ENGINE: 'false', ACTS: 'false', MAIN: 'false', PROGRAMS: 'false', COMPILED_SOUND: 'false' },
+  define: { 'import.meta.url': '""', FINISHED: 'true', ENGINE: 'false', ACTS: 'false', MAIN: 'false', PROGRAMS: 'false', COMPILED_SOUND: 'false' },
 } satisfies BuildOptions
 
 /** The player's own worker, with some of its files replaced by those here. */
@@ -61,6 +61,7 @@ const pages = (define: Record<string, string>, suffix = ''): BuildOptions => ({
 
 await Promise.all([
   build(pages(common.define)),
+  build({ ...common, entryPoints: { score: `${player}/worker/score.ts`, sound: `${player}/sound.ts`, interact: `${player}/interact.ts` } }),
   build(pages({ ...common.define, COMPILED_SOUND: 'true' }, '-sound')),
   build(pages({ ...acting.define, COMPILED_SOUND: 'true' }, '-acts-sound')),
   build(pages(acting.define, '-acts')),
@@ -73,8 +74,11 @@ await Promise.all([
   // What the plugins write into pages with both kinds of files. It is text for them, not a file of the page.
   build({ ...common, format: 'iife', splitting: false, outdir: here('../core/dist/levels'), entryPoints: { lend: 'src/level.ts' } }),
 ])
+separate(resolve(outdir, 'score.js'))
 // Keep the ordinary workers below their pre-machine sizes even when bundling changes local names.
-for (const name of ['page', 'films', 'css', ...WORKERS]) await shrink(resolve(outdir, `${name}.js`))
+for (const name of ['page', 'films']) for (const suffix of ['', '-acts', '-sound', '-acts-sound']) await shrink(resolve(outdir, `${name}${suffix}.js`), !!suffix)
+for (const name of [...WORKERS, ACTS]) for (const suffix of ['', '-sound']) await shrink(resolve(outdir, `${name}${suffix}.js`))
+await shrink(resolve(outdir, 'css.js'))
 if (!process.argv.includes('--js')) {
   mkdirSync(outdir, { recursive: true })
   // The base, and a patch to it for every other level.
@@ -85,7 +89,7 @@ if (!process.argv.includes('--js')) {
 /** One copy of the page code. Each kind of worker gets its own instance, with its own canvases and queue. */
 const external = ['./svg.js', './interact.js', './sound.js']
 const factory = await build({
-  ...common, write: false, external, define: { ENGINE: 'true', ACTS: 'true', MAIN: 'false', COMPILED_SOUND: 'false' },
+  ...common, write: false, external, define: { FINISHED: 'false', ENGINE: 'true', ACTS: 'true', MAIN: 'false', COMPILED_SOUND: 'false' },
   stdin: { contents: "import { configure, stats, Player } from './index.ts'; api = { configure, stats, Player }", resolveDir: player },
   plugins: [replace({ 'download.ts': 'optimized-download.ts' })],
   banner: { js: 'export function create(stream,level){let api;' }, footer: { js: 'return api}' },
@@ -105,12 +109,12 @@ const masks = Object.fromEntries(Object.entries(BUILDS).map(([name, parts]) => [
 const machine = `export const masks=${JSON.stringify(masks)};export const machine=sound=>[sound?new URL('./plugins/compiled/raster-acts-sound.js',import.meta.url):new URL('./plugins/compiled/raster-acts.js',import.meta.url),new URL('./plugins/compiled/acts.js',import.meta.url),new URL('./plugins/compiled/rig.wasm',import.meta.url)];`
 await build({
   ...common, outdir: here('../player/dist'), entryPoints: { optimized: 'src/optimized-element.ts' }, external,
-  define: { ENGINE: 'true', ACTS: 'true', MAIN: 'false', 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },
+  define: { FINISHED: 'false', ENGINE: 'true', ACTS: 'true', MAIN: 'false', 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },
   plugins: [{
     name: 'players',
     setup({ onLoad, onResolve }) {
       onResolve({ filter: /^players$/ }, () => ({ path: 'players', namespace: 'players' }))
-      onLoad({ filter: /./, namespace: 'players' }, () => ({ contents: factory.outputFiles[0]!.text + machine + 'export const files={' + urls.join() + '};export const patches={' + patches.join() + '};const audio={' + sounding.join() + "};export const sounding=name=>audio[name]?.()??new URL('./plugins/compiled/raster-images-slots-sound.js', import.meta.url);export const patcher=()=>new URL('./plugins/levels/patch.js', import.meta.url);export const levels=" + JSON.stringify(levels), resolveDir: player }))
+      onLoad({ filter: /./, namespace: 'players' }, () => ({ contents: factory.outputFiles[0]!.text + machine + 'export const files={' + urls.join() + '};export const patches={' + patches.join() + '};const audio={' + sounding.join() + "};export const sounding=name=>audio[name]?.()??new URL('./plugins/compiled/raster-images-slots-sound.js', import.meta.url);export const score=name=>audio[name]?new URL('./plugins/riv/score.js',import.meta.url):new URL('./plugins/compiled/score.js',import.meta.url);export const patcher=()=>new URL('./plugins/levels/patch.js', import.meta.url);export const levels=" + JSON.stringify(levels), resolveDir: player }))
       onResolve({ filter: /^\.\/index\.js$/ }, () => ({ path: here('src/optimized.ts') }))
     },
   }],

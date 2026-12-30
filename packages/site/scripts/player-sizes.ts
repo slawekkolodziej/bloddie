@@ -15,10 +15,15 @@ export function playerSizes(workerOf: (build: string) => string, workerFor: (bui
   for (const build of wasmIn('plugins/compiled/')) for (const suffix of ['', '-sound']) {
     if (build === 'rig') continue
     players[build + suffix] = parts([`plugins/compiled/page${suffix}.js`], `plugins/compiled/${workerOf(build)}${suffix}.js`, `plugins/compiled/${build}.wasm`)
-    players[build + '-acts' + suffix] = [...parts([`plugins/compiled/page-acts${suffix}.js`], `plugins/compiled/raster-acts${suffix}.js`, `plugins/compiled/${build}.wasm`), ['state machine', size('plugins/compiled/acts.js', 'plugins/compiled/rig.wasm')]]
+    players[build + '-acts' + suffix] = [...parts([`plugins/compiled/page-acts${suffix}.js`], `plugins/compiled/raster-acts${suffix}.js`, `plugins/compiled/${build}.wasm`), ['state machine', size('plugins/compiled/acts.js', 'plugins/compiled/rig.wasm', 'plugins/compiled/interact.js')]]
   }
   for (const build of wasmIn('plugins/riv/')) for (const suffix of ['', '-sound']) {
     players[build + suffix] = parts([`plugins/riv/page${suffix}.js`], `plugins/${workerFor(build).replace('.js', suffix + '.js')}`, `plugins/riv/${build}.wasm`)
+  }
+  for (const [build, items] of Object.entries(players)) {
+    const riv = /^(acts|reel)-/.test(build)
+    if (build.startsWith('acts-')) items.splice(2, 0, ['interaction', size('plugins/compiled/interact.js')])
+    if (build.endsWith('-sound')) items.splice(2, 0, ['audio scripts', size('plugins/compiled/sound.js', `plugins/${riv ? 'riv' : 'compiled'}/score.js`)])
   }
   const scripts: Record<string, string[]> = { text: ['fonts.js'], images: ['images.js'], machine: ['machine.js', 'interact.js'], sound: ['sound.js', 'score.js'] }
   const names: Record<keyof typeof moduleUrls, string> = {

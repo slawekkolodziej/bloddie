@@ -276,7 +276,7 @@ for (const name of names) {
       const scripts = all.filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(made(name).folder, file), 'utf8'))
       expect(scripts.filter((script) => script.includes('AGFzbQ') || script.includes('data:text/javascript'))).toEqual([])
       // Without our plugin, Vite would inline them if they were smaller.
-      for (const part of ['fonts', 'images', 'score']) expect(readFileSync(new URL(`../../player/dist/${part}.js`, import.meta.url)).length).toBeGreaterThanOrEqual(4096)
+      for (const part of ['fonts', 'images', 'score', 'plugins/compiled/score', 'plugins/riv/score']) expect(readFileSync(new URL(`../../player/dist/${part}.js`, import.meta.url)).length).toBeGreaterThanOrEqual(4096)
     })
 
     test('imports for the canvas get it, unless another one needs the rasterizer, and those whose colors change can do that', async ({ page, browserName }) => {

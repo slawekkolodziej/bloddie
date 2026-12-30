@@ -52,15 +52,22 @@ const clients = new Map<number, Client>()
 const byCanvas = new Map<Element, Client>()
 const margins = new Map<string, IntersectionObserver>()
 
+// After the wasm URL: machine script and rig (Lottie only), interaction, then sound and score.
+let scripts: string[]
+export const loadSound = (): Promise<typeof import('./sound.ts')> => FINISHED ? import(scripts.at(-2)!) : import('./sound.js')
 /** Written out, so that bundlers find them. */
 const helpers: Record<Helper, () => Promise<{ serve(port: MessagePort, canvas?: HTMLCanvasElement): void }>> = {
   svg: ENGINE ? () => import('./svg.js') : undefined!,
-  interact: () => import('./interact.js') as Promise<any>,
+  interact: () => FINISHED ? import(scripts[ENGINE ? 1 : 3]!) : import('./interact.js') as Promise<any>,
 }
 
 /** Sets the locations of the worker and the engine. Call it before the first animation loads. */
 export function configure(options: Config) {
   if (MAIN) used()
+  if (FINISHED && (ACTS || COMPILED_SOUND)) {
+    scripts = String(options.wasmUrl).split('#').map(url => new URL(url, document.baseURI).href)
+    options = { ...options, wasmUrl: scripts.join('#') }
+  }
   config = options
 }
 
@@ -121,7 +128,7 @@ export function prepare(url: string | undefined, priority?: 'high' | 'low') {
   if (!coming.length) {
     const own = absolute(config.wasmUrl ?? (config.workerUrl && new URL('./engine.wasm', absolute(config.workerUrl))))
     const core = own ?? new URL('./engine.wasm', import.meta.url).href
-    bring('', compile(core, early[!ENGINE && ACTS ? core.split('#')[0]! : core], urgent ? 'high' : 'low'))
+    bring('', compile(core, early[FINISHED && (ACTS || COMPILED_SOUND) ? scripts[0]! : core], urgent ? 'high' : 'low'))
     if (MAIN && !film) {
       const reader = own ? new URL('./original.wasm', own).href : new URL('./original.wasm', import.meta.url).href
       bring(reader, compile(reader, early[reader], urgent ? 'high' : 'low'))
@@ -142,7 +149,7 @@ export function prepare(url: string | undefined, priority?: 'high' | 'low') {
 }
 
 function fail(cause: unknown) {
-  failure = new Error('The worker could not be loaded. Check the connection and the Content-Security-Policy, or set its URL with configure().', { cause })
+  failure = new Error(FINISHED ? 'The worker could not be loaded. Check the connection and the Content-Security-Policy, or set its URL with configure().' : 'Worker URL: configure()', { cause })
   for (const client of [...clients.values()]) client.receive('error', failure)
 }
 

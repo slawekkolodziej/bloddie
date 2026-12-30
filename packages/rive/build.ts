@@ -3,7 +3,7 @@
  * others. `--live` is `bloddie/riv`, which takes the files as they are and goes to the player's package; the others, for compiled files, go to the plugins, into core/dist/riv/.
  * `--js` leaves out the wasm.
  */
-import { shrink } from '../player/shrink.ts'
+import { emitted, separate, shrink } from '../player/shrink.ts'
 import { execFile } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
@@ -40,7 +40,7 @@ if (!live) for (const [name, [reel, acts]] of Object.entries(CORE)) {
 const common = {
   absWorkingDir: here('.'), bundle: true, format: 'esm', target: 'es2022', minify: true, outdir, logLevel: 'warning',
   define: {
-    ENGINE: 'true', ACTS: 'true', MAIN: 'false', LIVE: `${live}`, PROGRAMS: 'true', COMPILED_SOUND: `${live}`,
+    FINISHED: String(!live), ENGINE: 'true', ACTS: 'true', MAIN: 'false', LIVE: `${live}`, PROGRAMS: 'true', COMPILED_SOUND: `${live}`,
     // The plugin says where the files are. Bundlers must not look for others.
     ...(!live && { 'import.meta.url': '""' }),
     // Those who share a page with another player have a head start of their own.
@@ -88,6 +88,7 @@ await Promise.all(live
       build({ ...common, entryPoints: { riv: 'src/page.ts' }, external: ['./sound.js'], alias: { 'bloddie/element': `${player}/element.ts` }, plugins: [named, replace(page)] }),
     ]
   : [
+      build({ ...common, entryPoints: { score: `${player}/worker/score.ts` } }),
       worker('acts', { 'engine.ts': 'src/acting.ts' }),
       worker('acts-images', { 'engine.ts': 'src/acting.ts', 'load.ts': 'src/load-images.ts' }, pictured),
       worker('canvas', { 'engine.ts': 'src/canvas.ts', 'animation.ts': '../tiny/src/painter.ts' }),
@@ -96,7 +97,8 @@ await Promise.all(live
       build({ ...common, define: { ...common.define, COMPILED_SOUND: 'true' }, entryPoints: { 'page-sound': 'src/page.ts' }, plugins: [aliased(), replace({ ...page, 'sound.js': '../player/src/sound.ts', 'download.ts': '../tiny/src/download.ts' })] }),
     ])
 // Use the same second minification pass as the other compiled workers.
-if (!live) for (const name of ['acts', 'acts-images', 'canvas']) await shrink(`${outdir}/${name}.js`)
+if (!live) separate(`${outdir}/score.js`)
+if (!live) for (const name of ['acts', 'acts-images', 'canvas', 'acts-sound', 'acts-images-sound', 'canvas-sound', 'page', 'page-sound']) await shrink(`${outdir}/${name}.js`, name.startsWith('page'))
 
 /** The element of the plugins, on top of the player's. */
 function aliased(): Plugin {
@@ -105,7 +107,7 @@ function aliased(): Plugin {
 if (live) copyFileSync(here('src/riv.d.ts'), `${outdir}/riv.d.ts`)
 if (live) {
   const worker = `${outdir}/riv-worker.js`
-  writeFileSync(worker, readFileSync(worker, 'utf8').replace(/\bimport\((?!\.)/g, 'import(/*webpackIgnore:true*//*@vite-ignore*/'))
+  writeFileSync(worker, emitted(readFileSync(worker, 'utf8')))
   // The plugins later install the same files at these paths.
   mkdirSync(`${outdir}/plugins/riv`, { recursive: true })
   for (const kind of ['acts', 'reel']) for (const name in SHAPES) for (const suffix of ['', ...(CORE[name] ? ['-core'] : []), ...(kind === 'acts' ? ['-mark'] : [])]) {

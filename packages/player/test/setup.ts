@@ -7,6 +7,6 @@ export default async function setup() {
     format: 'esm',
     target: 'es2022',
     outdir: 'test/.build',
-    define: { ENGINE: 'true', ACTS: 'true', MAIN: 'true' },
+    define: { FINISHED: 'false', ENGINE: 'true', ACTS: 'true', MAIN: 'true' },
   })
 }

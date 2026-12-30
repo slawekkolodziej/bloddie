@@ -71,8 +71,12 @@ let idle: ReturnType<typeof setTimeout> | undefined
 let reader: ReturnType<typeof setTimeout> | undefined
 const sounds = new Set<Sound>()
 
-function open(): AudioContext {
-  const it = new AudioContext()
+export function open(it = new AudioContext()): AudioContext {
+  if (context) {
+    void it.close()
+    return context
+  }
+  context = it
   it.onstatechange = () => {
     readings.length = 0
     if (it.state !== 'running') return
@@ -81,6 +85,8 @@ function open(): AudioContext {
     sounds.forEach((sound) => sound.play())
   }
   for (const type of ['mousedown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(type, wake, { capture: true, passive: true })
+  if (it.state === 'running') watch()
+  wake()
   return it
 }
 

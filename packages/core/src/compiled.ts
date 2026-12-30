@@ -23,21 +23,27 @@ import { about, escaped, ownScripts, placeOf, slashes, type About, type Said } f
 export type Compiled = ({ film: Film; problem?: undefined } | { film?: undefined; problem: string }) & { fonts?: FontUse[]; riv?: Riv }
 
 const dist = slashes(fileURLToPath(new URL('../dist/', import.meta.url)))
+/** Optional URLs follow the wasm URL in the order read by page.ts and the worker loaders. */
+const helpers = (machine: boolean, sound: boolean, riv = false) => [
+  ...(machine && !riv ? [`${dist}compiled/acts.js`, `${dist}compiled/rig.wasm`] : []),
+  ...(machine ? [`${dist}compiled/interact.js`] : []),
+  ...(sound ? [`${dist}compiled/sound.js`, `${dist}${riv ? 'riv' : 'compiled'}/score.js`] : []),
+]
+
 /** What controls CSS, the page's side of the player and its element, also with a place for what auto.ts decides, a worker for each backend, and the wasm of each build. */
 export const runtime = (build: string, sound = false) => {
   const acts = isActing(build) ? ACTING : ''
   const suffix = sound ? '-sound' : ''
   return {
     css: `${dist}compiled/css.js`, page: `${dist}compiled/page${acts}${suffix}.js`, films: `${dist}compiled/films${acts}${suffix}.js`, worker: `${dist}compiled/${workerOf(build)}${suffix}.js`, wasm: `${dist}compiled/${plain(build).replace(/^clock.*/, 'clock')}.wasm`,
-    /** For files with a state machine: what the worker loads when the first of them starts. Their URLs go behind that of the wasm, with a `#` before each. */
-    acts: acts ? [`${dist}compiled/acts.js`, `${dist}compiled/rig.wasm`] : [],
+    helpers: helpers(!!acts, sound),
   }
 }
 
 /** The same for programs of .riv files: `acts-` or `reel-`, for files with state machines or without, and what draws them. */
 export const rivRuntime = (build: string, sound = false) => {
   const script = (path: string) => dist + (sound ? path.replace(/\.js$/, '-sound.js') : path)
-  return { page: script('riv/page.js'), gate: `${dist}riv/gate.js`, worker: script(workerFor(build)), wasm: `${dist}riv/${build}.wasm` }
+  return { helpers: helpers(true, sound, true), page: script('riv/page.js'), gate: `${dist}riv/gate.js`, worker: script(workerFor(build)), wasm: `${dist}riv/${build}.wasm` }
 }
 /** With everything, for development. */
 // Development servers can receive a marked import after the worker starts.

@@ -2,7 +2,7 @@
  * Each level of ../levels.ts shares one worker. A file names the smallest one that can play it, and the page loads the base and a patch for it:
  * see docs/decisions/0012-patches.md. build.ts supplies the factory and the URLs, including after bundling.
  */
-import { create, files, levels, masks, patches, patcher, sounding, machine } from 'players'
+import { create, files, levels, masks, patches, patcher, sounding, machine, score } from 'players'
 import type { Player as Engine } from '../../player/src/index.ts'
 import type { PlayerOptions, Stats } from '../../player/src/types.ts'
 import type { BloddiePlayer } from '../../player/src/element.ts'
@@ -76,6 +76,7 @@ function forBuild(canvas: HTMLCanvasElement, build = 'all-slots', sound = false)
       config.workerUrl = worker
       config.wasmUrl = [config.wasmUrl, script, rig].join('#')
     } else if (sound) config.workerUrl = sounding(name)
+    if (sound) config.wasmUrl = `${config.wasmUrl}#${score(name)}`
     it.configure(config)
     copies.push(it)
     players.set(key, it.Player)

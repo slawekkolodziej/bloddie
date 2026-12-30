@@ -185,9 +185,9 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
         const selected = [...made, ...choices.auto.films()]
         const sound = !build || selected.some(({ film }) => film?.score)
         const acting = !build || selected.some(({ film }) => film?.facts.acted)
-        const files = riv ? { ...rivRuntime(RIV_FULL, !build || choices.rivSound()), acts: [] } : runtime(acting ? FULL.raster + '-acts' : FULL[backend], sound)
+        const files = riv ? rivRuntime(RIV_FULL, !build || choices.rivSound()) : runtime(acting ? FULL.raster + '-acts' : FULL[backend], sound)
         if (films && 'films' in files) files.page = files.films
-        const assets = [files.wasm, ...files.acts]
+        const assets = [files.wasm, ...files.helpers]
         const urls = build ? `start(${JSON.stringify(riv ? LATE_RIV : LATE)}${films ? `, ${JSON.stringify(LATE_FILMS)}` : ''})` : `import workerUrl from ${JSON.stringify(files.worker + '?url')}\n${assets.map((path, i) => `import url${i} from ${JSON.stringify(path + '?url')}`).join('\n')}\nstart({ workerUrl, wasmUrl: [${assets.map((_, i) => `url${i}`)}].join('#') })`
         return `import { start } from ${JSON.stringify(files.page)}\n${urls}`
       }
@@ -242,14 +242,18 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const put = (name: string, source: Uint8Array | string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source })}__`
       if (ids.includes(`\0${CSS_APP}`)) late.set(this.environment ?? config, { [LATE_SHEETS]: JSON.stringify(await styledFor(choices, put)) })
       const rivBuild = ids.includes(`\0${RIV_APP}`) ? await choices.settleRiv() : undefined
+      let rivMain = '', rivExtra = ''
+      const extraFor = (paths: string[]) => paths.map((path) => '#' + put(basename(path), readFileSync(path))).join('')
       if (rivBuild) {
-        const { worker, wasm } = rivRuntime(rivBuild, choices.rivSound())
-        late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_RIV.workerUrl]: put(basename(worker), readFileSync(worker)), [LATE_RIV.wasmUrl]: put(basename(wasm), readFileSync(wasm)) })
+        const { worker, wasm, helpers } = rivRuntime(rivBuild, choices.rivSound())
+        rivMain = put(basename(wasm), readFileSync(wasm))
+        rivExtra = extraFor(helpers)
+        late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_RIV.workerUrl]: put(basename(worker), readFileSync(worker)), [LATE_RIV.wasmUrl]: rivMain + rivExtra })
       }
       if (!choices.shared.size) return
       const { backend, build, sound } = await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))
       if (!ids.includes(`\0${APP}`)) return
-      const { worker, wasm, acts } = runtime(build, sound || choices.auto.films().some(({ film }) => film.score))
+      const { worker, wasm, helpers } = runtime(build, sound || choices.auto.films().some(({ film }) => film.score))
       // The first of the two is there already, under the name that its import has.
       const films = await Promise.all([...choices.auto.films(), ...more].map(async ({ path, film, loud, colors }) => {
         const original = put(basename(path), (await choices.live(path, loud, colors.machine)).data)
@@ -261,7 +265,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
         return
       }
       const main = put(`${build}.wasm`, readFileSync(wasm))
-      const extra = acts.map((path) => '#' + put(basename(path), readFileSync(path))).join('')
+      const extra = extraFor(helpers)
       late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE.workerUrl]: put(`${backend}.js`, readFileSync(worker)), [LATE.wasmUrl]: main + extra, [LATE_FILMS]: films.flat().join('|') })
       if (!lends(build, rivBuild)) return
       // With both kinds of files in the build, a page that has both makes each player of the base and a patch.
@@ -269,7 +273,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const at = (path: string) => JSON.stringify(put(basename(path), readFileSync(path)))
       const builds = { compiled: build, riv: rivBuild! }
       urls[LEVELS] = lend('compiled', builds, JSON.stringify(main), at) + (extra ? '+' + JSON.stringify(extra) : '')
-      urls[LEVELS_RIV] = lend('riv', builds, JSON.stringify(urls[LATE_RIV.wasmUrl]), at)
+      urls[LEVELS_RIV] = lend('riv', builds, JSON.stringify(rivMain), at) + '+' + JSON.stringify(rivExtra)
     },
 
     renderChunk(code) {

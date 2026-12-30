@@ -351,7 +351,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
       const riv = (await choices.compile(path, { ...machineOf(attributes), sound: HEARD in attributes })).riv!
       if (!rivPlays(build, riv)) throw new Error(`${choices.name(path)} needs another .riv player than the imports in the scripts of this page. Import this file in one of these scripts too, with "?bloddie".`)
       const src = filmUrl(it.name, riv.program!, page.put, page.score, true)
-      const urls = `data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"`
+      const urls = `data-worker-url="${ours(files.worker)}" data-wasm-url="${[files.wasm, ...files.helpers].map(ours).join('#')}"`
       if (known !== 'app' || !page.rivApp) own.riv = [build, ours(files.wasm)]
       startRiv = near ? `<script type="module" src="${ours(files.gate)}" data-bloddie-gate data-page="${ours(files.page)}" ${urls}></script>` : known === 'app' && page.rivApp ? `<script type="module" src="${page.rivApp}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie-riv ${urls}></script>`
       const animation: BuiltAnimation = { src, width: it.width, height: it.height, ...stillFor(it, attributes) }
@@ -378,7 +378,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
       if (files) {
         // It finds the other two by its own tag; see packages/tiny/src/page.ts.
         if (backend !== 'auto' && !(app && page.app)) own.compiled = [app?.build ?? build!, ours(files.wasm)]
-        start = backend === 'auto' ? '' : app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${[files.wasm, ...files.acts].map(ours).join('#')}"></script>`
+        start = backend === 'auto' ? '' : app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${[files.wasm, ...files.helpers].map(ours).join('#')}"></script>`
       }
       const still = backend ? it.still : live(it)
       Object.assign(animation, stillFor({ ...it, still }, attributes))
