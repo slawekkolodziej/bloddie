@@ -1,6 +1,7 @@
 /** Downloads: the engine, the animations and the code only some of them need. */
-import { compile, get, insist } from '../download.ts'
-import type { Given } from '../protocol.ts'
+import { compile } from '../download.ts'
+import { compiled, coreAt, once, take } from './files.ts'
+export { acquire, expect, give, once, release } from './files.ts'
 import type { Core, Exports } from './engine.ts'
 import { hints, moduleUrls } from './modules.ts'
 
@@ -36,34 +37,8 @@ export const loadActs = (): Promise<typeof import('../../../tiny/src/acts.ts')> 
  */
 const MODULE_TIMEOUT_MS = 3000
 
-export const compiled = new Map<string, Promise<WebAssembly.Module>>()
-/** What the page downloads for the worker. */
-const coming = new Map<string, Promise<Given | undefined>>()
-const arrivals = new Map<string, (what: Given | undefined) => void>()
-export const expect = (url: string) => coming.set(url, new Promise((done) => arrivals.set(url, done)))
-export const give = (url: string, what: Given | undefined) => arrivals.get(url)!(what)
-
-/** What the page has for a URL, once, or nothing. */
-export function take(url: string) {
-  const what = coming.get(url)
-  coming.delete(url)
-  return what
-}
-
 /** Resolves to the same time, so that another pause can follow with `then(pause)`. */
 const pause = (ms: number) => new Promise<number>((done) => setTimeout(done, ms, ms))
-
-/**
- * The promise kept under `key`, or a new one. A failed one is forgotten, so that the next caller tries again. `keep` is
- * for who asks before anybody needs it: for so many milliseconds the answer of a server is remembered, so that an engine
- * that takes longer to arrive hears it instead of asking again.
- */
-export function once<K, V>(kept: Map<K, Promise<V>>, key: K, make: () => Promise<V>, keep?: number): Promise<V> {
-  let promise = kept.get(key)
-  if (!promise) kept.set(key, (promise = insist(make)))
-  promise.catch((error) => setTimeout(() => kept.get(key) === promise && kept.delete(key), error.constructor === Error ? keep : 0))
-  return promise
-}
 
 const load = (url: string, keep?: number) => once(compiled, url, async () => ((await take(url)) as WebAssembly.Module | undefined) ?? compile(url), keep)
 
@@ -84,7 +59,7 @@ export function foresee(content: string, wasmUrl: string | undefined) {
 /** A new engine instance. */
 export async function instantiate(wasmUrl: string | undefined): Promise<Core> {
   const url = wasmUrl ?? coreUrl.href
-  const core = await once(compiled, url, async () => ((await take('')) as WebAssembly.Module | undefined) ?? compile(url))
+  const core = await coreAt(url)
   const { exports } = await WebAssembly.instantiate(core)
   // Modules import from a namespace named after their build. The names in it are short and mean something
   // else in every build, so a module from another one, out of some cache, must not fit.
@@ -97,18 +72,4 @@ export async function instantiate(wasmUrl: string | undefined): Promise<Core> {
       return WebAssembly.instantiate(module, { [build]: exports })
     },
   }
-}
-
-const files = new Map<string, Promise<Uint8Array>>()
-const users = new Map<string, number>()
-
-/** The bytes at a URL, downloaded once for all animations that hold them. Pair with `release`. */
-export function acquire(url: string): Promise<Uint8Array> {
-  users.set(url, (users.get(url) ?? 0) + 1)
-  return once(files, url, async () => new Uint8Array(((await take(url)) as ArrayBuffer | undefined) ?? (await (await get(url)).arrayBuffer())))
-}
-
-export function release(url: string) {
-  users.set(url, users.get(url)! - 1)
-  if (!users.get(url)) files.delete(url)
 }

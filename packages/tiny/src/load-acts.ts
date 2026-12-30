@@ -6,7 +6,7 @@ import { compile } from '../../player/src/download.ts'
 import type { Animation } from '../../player/src/worker/animation.ts'
 import { instantiate as start } from './load.ts'
 
-export { bit, loadFilm, loadActs, acquire, expect, foresee, give, loadFonts, loadImages, loadScore, once, parts, release } from './load-images.ts'
+export { acquire, expect, foresee, give, loadFonts, loadImages, loadScore, once, parts, release } from './load-images.ts'
 
 let urls: string[] = []
 let rig: Promise<WebAssembly.Instance> | undefined

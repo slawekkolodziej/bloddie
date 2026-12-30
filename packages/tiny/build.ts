@@ -42,7 +42,7 @@ const replace = (files: Record<string, string>): Plugin => ({
   setup: (build) =>
     build.onResolve({ filter: /\.ts$/ }, ({ importer, path }) => {
       const name = files[basename(path)]
-      return name && !importer.endsWith('/score.ts') && (importer.startsWith(player) || importer === here('test/draw.ts')) ? { path: here(`src/${name}`) } : undefined
+      return name && !importer.endsWith('/score.ts') && !importer.endsWith('/engine.ts') && (importer.startsWith(player) || importer === here('test/draw.ts')) ? { path: here(`src/${name}`) } : undefined
     }),
 })
 /** For the pages, and with `test/draw.ts` for whoever wants to see single frames. */

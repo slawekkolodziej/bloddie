@@ -50,7 +50,7 @@ const replace = (files: Record<string, string>): Plugin => ({
   name: 'replace',
   setup: (b) => {
     b.onResolve({ filter: /\.[jt]s$/ }, ({ importer, path }) => {
-      if (importer.endsWith('/score.ts')) return
+      if (importer.endsWith('/score.ts') || importer.endsWith('/engine.ts')) return
       const file = files[basename(path)]
       if (file === undefined || !(importer.startsWith(player) || importer.endsWith('/core/src/element.ts'))) return undefined
       return file ? { path: here(file) } : { path, namespace: 'nothing' }

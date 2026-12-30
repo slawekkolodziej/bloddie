@@ -1,5 +1,5 @@
 import { compile } from '../../player/src/download.ts'
-import { compiled, once, take } from '../../player/src/worker/load.ts'
+import { compiled, once, coreAt } from '../../player/src/worker/files.ts'
 import { address } from './load-live.ts'
 export * from './load-live.ts'
 
@@ -37,6 +37,6 @@ export async function instantiate(url?: string) {
     const path = url ? new URL(`plugins/riv/${name}.wasm`, base).href : files[name]!.href
     return once(compiled, path, () => compile(path))
   }
-  const module = await once(compiled, base, async () => (await take('') as unknown as WebAssembly.Module | undefined) ?? compile(base))
+  const module = await coreAt(base)
   return { module, reader }
 }

@@ -104,7 +104,7 @@ function look(it: Followed, hidden: boolean, time: number) {
 const skipped = (error: Error) => console.warn(`bloddie: Sound was skipped: ${error.message}`)
 
 async function readCompiled({ url: source, handle }: Animation, port: MessagePort, send: (file: number, data: ArrayBuffer) => void) {
-  if (ENGINE) {
+  if (ENGINE && !MAIN) {
     type Recordings = { plan: ArrayBuffer; files: Uint8Array[] }
     const film = handle as unknown as { recordings?: Recordings | (() => Promise<Recordings | undefined>) }
     if (film.recordings) {
@@ -169,7 +169,7 @@ async function read(it: Followed, engine: Engine) {
     }
   } else {
     await readCompiled(animation, port, send)
-    if (ENGINE && it.animation === animation) {
+    if (ENGINE && !MAIN && it.animation === animation) {
       it.ready = true
       if (animation.machine) look(it, !it.active, performance.now())
     }

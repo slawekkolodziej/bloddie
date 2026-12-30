@@ -1,10 +1,9 @@
 /** Stands in for the player's load.ts in the workers for compiled animations: there is one wasm file, and nothing else to load. */
-import { compile } from '../../player/src/download.ts'
 import type { Given } from '../../player/src/protocol.ts'
-import { compiled, give as keep, once, take } from '../../player/src/worker/load.ts'
+import { coreAt, give as keep } from '../../player/src/worker/files.ts'
 import { instead, type Exports } from './engine.ts'
 
-export { acquire, expect, once, release, bit, loadFilm, loadActs } from '../../player/src/worker/load.ts'
+export { acquire, expect, once, release } from '../../player/src/worker/files.ts'
 
 /** The page hands over animations while they still arrive, see download.ts. This player takes them as a whole. */
 export const give = (url: string, what: Given | undefined) => keep(url, (url && what ? new Response(what as BodyInit).arrayBuffer() : what) as Given)
@@ -20,6 +19,6 @@ export const loadMachine = () => (told ? new Promise<never>(() => {}) : ((told =
 export const loadScore = COMPILED_SOUND ? () => import('../../player/src/worker/score.ts') : foresee
 
 export async function instantiate(wasmUrl: string): Promise<Exports> {
-  const module = await once(compiled, wasmUrl, async () => ((await take('')) as Given as WebAssembly.Module | undefined) ?? compile(wasmUrl))
+  const module = await coreAt(wasmUrl)
   return (await WebAssembly.instantiate(module)).exports as unknown as Exports
 }
