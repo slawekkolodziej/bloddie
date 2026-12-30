@@ -39,7 +39,7 @@ node scripts/relative.ts FOLDER   # builds it for any folder, with relative URLs
   The modules for sound and state machines load when a visitor gets near it.
 - `src/data/samples.ts` lists the animations that visitors can try without a file of their own. Try opens them by address: `/try#sea`.
 - `src/scripts/carry.ts` takes a file that a visitor drops on the front page to Try. It is in the browser's own database for that moment, and nowhere else.
-- `src/pages/inside.astro` is what visitors see if they hold the drop in the name. The page loads it into a frame only then, because a page can only have one kind of player for Lottie files.
+- `src/pages/inside.astro` is what visitors see if they hold the drop in the name. The page waits until then to load the frame and its animations.
 
 ## What the page says
 
