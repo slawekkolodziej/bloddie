@@ -275,10 +275,10 @@ moment, whatever they cost. A frame may take nearly a whole refresh, or longer n
 The [linked build](abi.md#link-both-readers) gives both readers one renderer, one allocator and one memory.
 The original reader parses and evaluates Lottie. The compiled reader walks the tape. Each hands the renderer
 a `dlist.List` in that memory. No frame crosses a JavaScript boundary as a display list.
-The build keeps functions that both readers call in `core.wasm`. It moves strokes and gradients into separate
+The build keeps functions that both readers call in `engine.wasm`. It moves strokes and gradients into separate
 modules that either reader can use. See [the split rules](../scripts/linked.txt).
 Pages that only play compiled files keep the finished builds and [base with patches](decisions/0012-patches.md).
-The linked build is separate until the worker and plugins can select it.
+The worker loads `film.js` and `film.wasm` for compiled files on mixed pages. A new `src` selects its own reader.
 
 One Blood build is cut into a core, `engine.wasm`, and modules that only some files need. After loading a file, the engine says which
 modules the file needs ([abi.md](abi.md#modules)). The worker downloads them in parallel and shows the first frame when they have arrived.

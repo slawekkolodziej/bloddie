@@ -7,10 +7,6 @@ cd "$(dirname "$0")/.."
 rules=scripts/modules.txt
 out=packages/player/dist
 core=engine
-if [ "${1:-}" = --linked ]; then
-  core=core
-  out=packages/player/dist/linked
-fi
 scripts/modules.sh
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/bloddie.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
@@ -22,7 +18,7 @@ cp -r blood "$tmp/blood"
 sed -i.old 's/^pub const BUILT: u32 = .*/pub const BUILT: u32 = 0xFFFF_FFFF ^ MESH ^ SOFT/' "$tmp/blood/dlist/dlist.blood"
 grep -qxF 'pub const BUILT: u32 = 0xFFFF_FFFF ^ MESH ^ SOFT' "$tmp/blood/dlist/dlist.blood"
 here=$PWD
-if [ "$core" = core ]; then . scripts/linked.sh; fi
+. scripts/linked.sh
 (cd "$tmp" && BLOOD_CC="$here/scripts/cc-wasm.sh" blood build engine --release --opt z --symbols \
   --target wasm32-unknown-unknown --emit cdylib -o "$tmp/raw.wasm") > "$tmp/log" || { cat "$tmp/log"; exit 1; }
 

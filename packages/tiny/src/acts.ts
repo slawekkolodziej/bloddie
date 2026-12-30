@@ -48,7 +48,7 @@ export async function run(animation: Animation, rig: Promise<WebAssembly.Instanc
     x.blood_free(ptr, size)
     return answer
   }
-  const call = (op: number, a = 0, b = 0, name = '', value = none, out = 0, room = 0) => {
+  const call = (op: number, a = 0, b = 0, name = '', value: Uint8Array = none, out = 0, room = 0) => {
     const text = new TextEncoder().encode(name)
     return lend(text, (n) => lend(value, (v) => x.rg_call(h, op, a, b, n, text.length, v, value.length, out, room)))
   }

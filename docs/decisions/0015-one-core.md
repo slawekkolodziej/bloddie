@@ -2,11 +2,11 @@
 
 **Decided: link both readers to one renderer and one memory.** Keep the finished players and patches for compiled-only pages.
 Load the original reader when a page opens an original. Load the film reader when it opens a compiled file.
-Both can keep playing as other modules arrive. The worker integration is pending.
+Both can keep playing as other modules arrive. The worker selects a reader on each load.
 
 ## Measure the linked build
 
-Run `RUNS=5 bash scripts/one-core/run.sh`. Add `PROTOTYPES=1` to include the earlier variants.
+The benchmark is in commit `0abb342`. In that checkout run `RUNS=5 bash scripts/one-core/run.sh`. Add `PROTOTYPES=1` to include the earlier variants.
 The test worker fetches the core and readers in parallel. Each row gives the median of five cold Chromium runs.
 Slow and fast show milliseconds to first draw / all animations reaching frame two, on the networks below.
 
@@ -56,7 +56,7 @@ Mixed pages: Note plus N solid-fill animations. Today uses originals. Side runs 
 
 Milliseconds to first draw / all animations reaching frame two. Chromium medians, three cold gzip runs. Slow: 1.6 Mbit/s, 150 ms RTT. Fast: 9 Mbit/s, 170 ms. Fast first draw varied: 423–999 ms for Side +20.
 
-`bash scripts/one-core/run.sh` builds HTML, one test worker, wasm and files. Node CPU per warm 320 px page frame excludes presentation. Wasm memory includes Copy’s unused engine pixel buffer.
+The prototype in `0abb342` builds HTML, one test worker, wasm and files. Node CPU per warm 320 px page frame excludes presentation. Wasm memory includes Copy’s unused engine pixel buffer.
 
 - Side changes routing and downloads both cores.
 - [0012](0012-patches.md): joint compilation saved 19.0 KB gzip before splitting but grew the base to 30.0 KB. Exact byte reuse kept 26.6 KB. Patching after `wasm-split` cut 76.2 to 68.4 KB. All ten modules linked unchanged. Matching inlining reached 67.4 KB with separate modules.

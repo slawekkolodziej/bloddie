@@ -209,7 +209,7 @@ export class Player {
       if (!/^\s*\{/.test(src)) {
         source = url = new URL(src, document.baseURI).href
         // A relative score URL belongs to the page, even when the worker lives under assets/.
-        if (!ENGINE && COMPILED_SOUND) source = url = url.replace(/#sound=(.+)/, (_, path) => '#sound=' + new URL(path, document.baseURI).href)
+        if (MAIN || (!ENGINE && COMPILED_SOUND)) source = url = url.replace(/#sound=(.+)/, (_, path) => '#sound=' + new URL(path, document.baseURI).href)
       }
     } else if (!(src instanceof ArrayBuffer || ArrayBuffer.isView(src))) source = JSON.stringify(src)
 

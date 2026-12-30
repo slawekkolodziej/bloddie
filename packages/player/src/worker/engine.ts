@@ -1,7 +1,7 @@
 /** A typed face for the WebAssembly ABI (docs/abi.md). Nothing here knows about canvases or the page. */
 import { Cmd } from '../protocol.ts'
 import type { AnimationInfo } from '../types.ts'
-import { once, parts, type Part } from './load.ts'
+import { bit, loadActs, loadFilm, once, parts, type Part } from './load.ts'
 import { ZIP } from './modules.ts'
 
 export interface Exports {
@@ -93,13 +93,15 @@ export class Engine {
   #x: Exports
   #extend: Core['extend']
   #coming = new Map<Part, Promise<void>>()
-  #h: bigint
+  #h = 0n
+  #films = new Map<number, Promise<Engine>>()
+  acts = loadActs
   #scratch: number
 
   constructor({ exports, extend }: Core) {
     this.#x = exports
     this.#extend = extend
-    this.#h = exports.bl_engine_new()
+
     this.#scratch = this.alloc(SCRATCH)
   }
 
@@ -118,7 +120,26 @@ export class Engine {
     this.#x.blood_free(ptr, size)
   }
 
+  /** Each reader owns its handles. Both borrow this instance and its installed modules. */
+  async reader(url: string | undefined): Promise<Engine> {
+    const mask = url?.match(/#film=(\d+)/)?.[1]
+    if (!mask && !/\.bin(?:[?#]|$)/.test(url ?? '')) return this
+    const parts = Number(mask ?? -1) & ((3 << 20) | 66)
+    return once(this.#films, parts, async () => {
+      const [film, missing] = await Promise.all([loadFilm(), this.extend(parts | bit('film'))])
+      if (missing.length) throw new Error(missing.join(', '))
+      return film.reader(this, this.#x, parts)
+    })
+  }
+
   async load(data: Uint8Array): Promise<number> {
+    if (!this.#h) {
+      if ('tn_load' in this.#x) await this.#add('original')
+      if (!this.#h) {
+        this.#h = this.#x.bl_engine_new()
+        check(this.#x.bl_have(this.#h, this.modules))
+      }
+    }
     const load = () => this.lend(data, (ptr) => this.#x.bl_load(this.#h, ptr, data.length))
     let id = load()
     if (id === NEEDS_ZIP) {
@@ -136,7 +157,7 @@ export class Engine {
 
   /** Adds modules, all at once. Answers what is wrong with those that could not be had; features in them stay out. */
   async extend(modules: number): Promise<string[]> {
-    const missing = parts.filter((_, i) => modules & ~this.modules & (1 << i))
+    const missing = parts.filter((part) => modules & ~this.modules & bit(part))
     const failed: string[] = []
     await Promise.all(missing.map((part) => this.#add(part).catch((error: Error) => failed.push(error.message))))
     return failed
@@ -146,9 +167,8 @@ export class Engine {
     return once(this.#coming, part, async () => {
       try {
         await this.#extend(part)
-        const bit = 1 << parts.indexOf(part)
-        check(this.#x.bl_have(this.#h, bit))
-        this.modules |= bit
+        this.modules |= bit(part)
+        if (this.#h) check(this.#x.bl_have(this.#h, bit(part)))
       } catch (error) {
         const message = `${part}.wasm could not be loaded: ${(error as Error).message}`
         console.warn(`bloddie: ${message}`)

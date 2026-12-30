@@ -3,7 +3,7 @@ import { get } from '../../player/src/download.ts'
 import { once, take } from '../../player/src/worker/load.ts'
 import * as images from './images.ts'
 
-export { expect, give, once } from '../../player/src/worker/load.ts'
+export { expect, give, once, bit, loadFilm, loadActs } from '../../player/src/worker/load.ts'
 export { foresee, instantiate, loadFonts, loadMachine, loadScore, parts } from './load.ts'
 export const loadImages = async () => images
 

@@ -51,17 +51,17 @@ are still in it. If the image is embedded in a packed file, it has a normal sour
 
 ## Link both readers
 
-Run `scripts/build-wasm.sh --linked`. The files go to `packages/player/dist/linked/`.
-Instantiate `core.wasm` once. Read its `build` section and use `{ [build]: core.exports }` as the imports for each extension.
+Run `scripts/build-wasm.sh`. The files go to `packages/player/dist/`.
+Instantiate `engine.wasm` once. Read its `build` section and use `{ [build]: core.exports }` as the imports for each extension.
 Always call exports on the core. Loading a module fills the corresponding entries in its function table.
 
 - Load `original.wasm` before calling `bl_engine_new`. Use `bl_needs` after load, slot changes and theme changes.
   In addition to the bits below, `1 << 20` requests `gradients.wasm` and `1 << 21` requests `outlines.wasm`.
-  Pass the bits of installed modules to `bl_have`. Only call `bl_machine` after loading `machine` and `zip`.
+  Pass the bits of installed modules to `bl_have`. Only call `bl_machine` after loading `machine` and `zip`. The same module exports `rg_*` for compiled machines.
 - Load `film.wasm` for compiled files. Its `tn_load(ptr, len, parts)` takes the parts installed for that file.
   Use the bits above and the bits for images and effects. The other `tn_*` calls are unchanged.
 - Load either reader first. Keep using the same memory and handles when another file needs more parts.
-  `core.whole.wasm` contains every part for tests. Pass `-1` for the installed parts in that build.
+  `engine.whole.wasm` contains every part for tests. Pass `-1` for the installed parts in that build.
 
 ## Commands
 

@@ -4,7 +4,7 @@ import type { Given } from '../../player/src/protocol.ts'
 import { compiled, give as keep, once, take } from '../../player/src/worker/load.ts'
 import { instead, type Exports } from './engine.ts'
 
-export { acquire, expect, once, release } from '../../player/src/worker/load.ts'
+export { acquire, expect, once, release, bit, loadFilm, loadActs } from '../../player/src/worker/load.ts'
 
 /** The page hands over animations while they still arrive, see download.ts. This player takes them as a whole. */
 export const give = (url: string, what: Given | undefined) => keep(url, (url && what ? new Response(what as BodyInit).arrayBuffer() : what) as Given)

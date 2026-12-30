@@ -17,8 +17,18 @@ export const loadImages = (): Promise<typeof import('./images.ts')> => script(ne
 export const loadMachine = (): Promise<typeof import('./machine.ts')> => script(new URL('./machine.js', import.meta.url))
 export const loadScore = (): Promise<typeof import('./score.ts')> => script(new URL('./score.js', import.meta.url))
 
-export type Part = keyof typeof moduleUrls
-export const parts = /* @__PURE__ */ Object.keys(moduleUrls) as Part[]
+const urls = /* @__PURE__ */ Object.assign({}, moduleUrls, {
+  gradients: /* @__PURE__ */ new URL('./gradients.wasm', import.meta.url),
+  outlines: /* @__PURE__ */ new URL('./outlines.wasm', import.meta.url),
+  original: /* @__PURE__ */ new URL('./original.wasm', import.meta.url),
+  film: /* @__PURE__ */ new URL('./film.wasm', import.meta.url),
+})
+export type Part = keyof typeof urls
+export const parts = /* @__PURE__ */ Object.keys(urls) as Part[]
+// Bits 10 through 19 are reserved for the compiler. See dlist.blood.
+export const bit = (part: Part) => 1 << (parts.indexOf(part) + (part in moduleUrls ? 0 : 10))
+export const loadFilm = (): Promise<typeof import('./film.ts')> => script(new URL('./film.js', import.meta.url))
+export const loadActs = (): Promise<typeof import('../../../tiny/src/acts.ts')> => script(new URL('./acts.js', import.meta.url))
 
 /**
  * A file without a module it needs is better than one that keeps waiting for it. This is a third of the wait: when the
@@ -55,17 +65,17 @@ export function once<K, V>(kept: Map<K, Promise<V>>, key: K, make: () => Promise
   return promise
 }
 
-const load = (url: string, keep?: number) => once(compiled, url, () => compile(url), keep)
+const load = (url: string, keep?: number) => once(compiled, url, async () => ((await take(url)) as WebAssembly.Module | undefined) ?? compile(url), keep)
 
 /** Modules of a `wasmUrl` of its own are next to that. */
-const urlOf = (part: Part, wasmUrl: string | undefined) => (wasmUrl ? new URL(`./${part}.wasm`, wasmUrl) : moduleUrls[part]).href
+const urlOf = (part: Part, wasmUrl: string | undefined) => (wasmUrl ? new URL(`./${part}.wasm`, wasmUrl) : urls[part]).href
 
 /**
  * Starts the downloads that a file, or its URL, seems to need. The engine knows better, but only once it is
  * there itself. On a first visit this saves a round trip; later the modules are there already.
  */
 export function foresee(content: string, wasmUrl: string | undefined) {
-  for (const part of parts) if (hints[part]?.test(content)) load(urlOf(part, wasmUrl), 3 * MODULE_TIMEOUT_MS)
+  for (const part of parts) if (part in hints && hints[part as keyof typeof hints]?.test(content)) load(urlOf(part, wasmUrl), 3 * MODULE_TIMEOUT_MS)
   // Most text needs both.
   if (hints.text!.test(content)) loadFonts().catch(() => {})
   if (hints.images!.test(content)) loadImages().catch(() => {})

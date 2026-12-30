@@ -1,10 +1,10 @@
-// Run after scripts/build-wasm.sh --linked. Pass the previous whole build as the first argument.
+// Run after scripts/build-wasm.sh. Pass the previous whole build as the first argument.
 // Each file starts cold: a previous file must not hide a missing dependency.
 import {existsSync, readFileSync as read} from 'node:fs'
 import assert from 'node:assert/strict'
-const dir = 'packages/player/dist/linked/'
+const dir = 'packages/player/dist/'
 const code = name => new WebAssembly.Module(read(dir + name + '.wasm'))
-const core = code('core')
+const core = code('engine')
 const build = new TextDecoder().decode(WebAssembly.Module.customSections(core,'build')[0])
 const old = new WebAssembly.Module(read(process.argv[2]))
 const names = read('scripts/modules.txt','utf8').match(/^(?!core )[a-z]+(?= )/gm)

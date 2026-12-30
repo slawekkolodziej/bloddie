@@ -122,7 +122,7 @@ async function read(it: Followed, engine: Engine) {
     if (it.animation === animation) say(port, { file, data }, [data])
   }
   // Keep the archive reader and the engine ABI out of compiled workers.
-  if (ENGINE) {
+  if (ENGINE && typeof animation.handle === 'number') {
     const file = await animation.bytes()
     const packed = file[0] === 80 || file[0] === 31
     // What is missing then has been said there.
@@ -162,7 +162,7 @@ function notes(port: MessagePort, buffer: ArrayBuffer) {
     const at = 12 + files * 16 + i * 32
     const [file, joined] = new Uint32Array(buffer, at, 2) as unknown as [number, number]
     const values = new Float32Array(buffer, at + 8, 6)
-    if (!ENGINE && (file >= files || (joined && !i) || !values.every(Number.isFinite) || !(rate > 0) || !Number.isFinite(rate))) throw new Error('invalid note')
+    if (file >= files || (joined && !i) || !values.every(Number.isFinite) || !(rate > 0) || !Number.isFinite(rate)) throw new Error('invalid note')
     return [file, !!joined, ...(values as unknown as [number, number, number, number, number, number])]
   })
   say(port, { rate, notes })
