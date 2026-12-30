@@ -17,6 +17,7 @@ const SHAPES: Record<string, number> = {
   drawings: LINES | DRAWINGS,
   images: IMAGES,
   pictures: LINES | DRAWINGS | IMAGES,
+  effects: LINES | DRAWINGS | FX,
   all: LINES | DRAWINGS | FX,
   full: ALL_RENDER,
 }

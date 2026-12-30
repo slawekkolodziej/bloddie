@@ -18,7 +18,8 @@ const hurry = (urgent: string[], worker: string, name: string) =>
 
 const here = join(import.meta.dirname, '..'), to = join(here, 'public/bench'), require = createRequire(import.meta.url)
 const files = {
-  lottie: ['day-to-night', 'karting', 'radar', 'loading', 'progress'],
+  lottie: ['gears', 'cube-loader', 'progress', 'day-to-night', 'karting'],
+  'lottie-full': ['radar', 'bell', 'fish', 'penguin', 'frontier'],
   rive: ['truck', 'birb', 'jigsaw', 'apple'],
 }
 
@@ -35,23 +36,21 @@ const packages: Record<string, string[]> = {
 }
 for (const [name, some] of Object.entries(packages)) for (const file of some) cpSync(join(here, 'node_modules', name, file), join(to, 'npm', name, basename(file)))
 
-const shown: Shown = { lottie: [], rive: [] }
+const shown: Shown = { lottie: [], 'lottie-full': [], rive: [] }
 for (const [format, names] of Object.entries(files) as [keyof typeof files, string[]][]) for (const name of names) {
   const file = `${name}.${format === 'rive' ? 'riv' : 'json'}`, bytes = readFileSync(join(here, 'benchmark/files', file))
   writeFileSync(join(to, 'files', file), bytes)
-  const attributes = { autoplay: true, loop: format === 'lottie', 'adaptive-resolution': 'false', 'reduced-motion': 'ignore' }
+  const attributes = { autoplay: true, loop: format !== 'rive', 'adaptive-resolution': 'false', 'reduced-motion': 'ignore' }
   const it = await optimize(bytes, {
     attributes, seconds: 80,
     put: (name, data) => (writeFileSync(join(to, 'files', basename(name)), data), `/bench/files/${basename(name)}`),
   })
   if (it.problem) console.warn(file, it.problem)
-  // It needs no player then, and nobody can count its frames.
-  if (it.player === 'css') throw new Error(`${file} becomes CSS`)
   const tag = markup(it, attributes)
-  // Single-animation pages (`first/`) use the ONE unified player (`engine.wasm` + only the wasm-split modules this animation needs) with `priority` early fetches.
-  const build = /\.([a-z-]+)\.bin(?:[?#]|$)/.exec(it.src)?.[1]
+  // Single-animation pages (`first/`) use pure CSS with zero scripts where CSS fits, or the ONE unified player (`engine.wasm` + only needed modules) with `priority` early fetches.
+  const build = /\.([a-z-]+)\.bin(?:[?#]|$)/.exec(it.src ?? '')?.[1]
   let head = ''
-  const firstTag = tag.replace('<bloddie-player ', '<bloddie-player priority ').replaceAll('"/bench/files/', '"../files/')
+  const firstTag = it.player === 'css' ? tag : tag.replace('<bloddie-player ', '<bloddie-player priority ').replaceAll('"/bench/files/', '"../files/')
   if (build && (it.player === 'compiled' || it.player === 'program')) {
     const mask = maskOfBuild(build)
     const mods = filmModuleNames(mask).map((mod) => `../bloddie/${mod}`)
@@ -62,7 +61,7 @@ for (const [format, names] of Object.entries(files) as [keyof typeof files, stri
     head = `<script>${early}</script><link rel="modulepreload" href="../bloddie/index.js">${preloadReel}<script type="module" src="../bloddie/optimized.js"></script>`
   }
   shown[format].push({ name, file: `/bench/files/${file}`, tag, head, firstTag })
-  console.log(file, it.player, build ?? '', gzipSync(bytes).length, 'bytes, built', it.src.length)
+  console.log(file, it.player, build ?? '', gzipSync(bytes).length, 'bytes, built', it.player === 'css' ? tag.length : it.src.length)
 }
 cpSync(join(here, 'benchmark/LICENSES.txt'), join(to, 'LICENSES.txt'))
 writeFileSync(join(to, 'files.json'), JSON.stringify(shown))

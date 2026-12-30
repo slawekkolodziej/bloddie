@@ -3,7 +3,7 @@
   "machine": "AMD Ryzen 9 9955HX 16-Core Processor",
   "gpu": "ANGLE (AMD, AMD Ryzen 9 9955HX 16-Core Processor (radeonsi raphael_mendocino ACO), OpenGL ES 3.2 Mesa 26.2.4-1ubuntu1~26.04.1)",
   "browser": "161.0.8219.4",
-  "load": 8.09,
+  "load": 0.56,
   "lines": {
     "slow 4g": {
       "kbit": 1600,
@@ -18,52 +18,52 @@
     "lottie": [
       {
         "name": "built",
-        "kb": 58,
+        "kb": 48,
         "lines": {
           "slow 4g": {
             "seen": 187,
-            "moves": 642,
-            "said": 176
+            "moves": 609,
+            "said": 187
           },
           "4g": {
-            "seen": 200,
-            "moves": 466,
+            "seen": 199,
+            "moves": 462,
             "said": 188
           }
         },
-        "cpu": 277.5,
-        "gpu": 127.7,
-        "mb": 32,
+        "cpu": 197.2,
+        "gpu": 113.4,
+        "mb": 30,
         "fps": 60,
         "cpus": [
-          277,
-          288,
-          265
+          197,
+          204,
+          197
         ]
       },
       {
         "name": "bloddie",
-        "kb": 101,
+        "kb": 91,
         "lines": {
           "slow 4g": {
-            "seen": 1139,
-            "moves": 1156,
-            "said": 1122
+            "seen": 1124,
+            "moves": 1141,
+            "said": 1108
           },
           "4g": {
-            "seen": 864,
-            "moves": 881,
-            "said": 852
+            "seen": 867,
+            "moves": 884,
+            "said": 856
           }
         },
-        "cpu": 287.6,
+        "cpu": 207.8,
         "gpu": 122.8,
-        "mb": 31,
+        "mb": 27,
         "fps": 60,
         "cpus": [
-          288,
-          282,
-          296
+          218,
+          206,
+          208
         ]
       },
       {
@@ -71,24 +71,24 @@
         "kb": 67,
         "lines": {
           "slow 4g": {
-            "seen": 852,
-            "moves": 869,
-            "said": 850
+            "seen": 855,
+            "moves": 872,
+            "said": 851
           },
           "4g": {
-            "seen": 654,
-            "moves": 670,
-            "said": 645
+            "seen": 655,
+            "moves": 672,
+            "said": 638
           }
         },
-        "cpu": 381,
-        "gpu": 168.3,
-        "mb": 107,
+        "cpu": 285.2,
+        "gpu": 145.2,
+        "mb": 109,
         "fps": 60,
         "cpus": [
-          381,
-          371,
-          412
+          303,
+          285,
+          273
         ]
       },
       {
@@ -96,24 +96,24 @@
         "kb": 44,
         "lines": {
           "slow 4g": {
-            "seen": 734,
-            "moves": 751,
-            "said": 727
+            "seen": 738,
+            "moves": 754,
+            "said": 721
           },
           "4g": {
-            "seen": 636,
-            "moves": 653,
-            "said": 630
+            "seen": 634,
+            "moves": 651,
+            "said": 628
           }
         },
-        "cpu": 345.5,
-        "gpu": 155.9,
-        "mb": 93,
+        "cpu": 268.2,
+        "gpu": 134.2,
+        "mb": 105,
         "fps": 60,
         "cpus": [
-          349,
-          345,
-          337
+          281,
+          248,
+          268
         ]
       },
       {
@@ -121,49 +121,49 @@
         "kb": 67,
         "lines": {
           "slow 4g": {
-            "seen": 858,
-            "moves": 875,
-            "said": 843
+            "seen": 854,
+            "moves": 871,
+            "said": 850
           },
           "4g": {
             "seen": 656,
-            "moves": 672,
-            "said": 648
+            "moves": 673,
+            "said": 639
           }
         },
-        "cpu": 371.2,
-        "gpu": 315.4,
-        "mb": 72,
+        "cpu": 357.9,
+        "gpu": 284.1,
+        "mb": 90,
         "fps": 60,
         "cpus": [
           363,
-          373,
-          371
+          344,
+          358
         ]
       },
       {
         "name": "thorvg",
-        "kb": 243,
+        "kb": 244,
         "lines": {
           "slow 4g": {
-            "seen": 2086,
-            "moves": 2102,
-            "said": 2086
+            "seen": 2084,
+            "moves": 2101,
+            "said": 2088
           },
           "4g": {
-            "seen": 1206,
-            "moves": 1223,
-            "said": 1207
+            "seen": 1208,
+            "moves": 1225,
+            "said": 1206
           }
         },
-        "cpu": 458.1,
-        "gpu": 142.8,
-        "mb": 43,
+        "cpu": 380,
+        "gpu": 141.7,
+        "mb": 90,
         "fps": 60,
         "cpus": [
-          458,
-          482,
-          458
+          379,
+          405,
+          380
         ]
       },
       {
@@ -171,74 +171,276 @@
         "kb": 2520,
         "lines": {
           "slow 4g": {
-            "seen": 13668,
-            "moves": 13684,
-            "said": 13662
+            "seen": 13664,
+            "moves": 13681,
+            "said": 13659
           },
           "4g": {
-            "seen": 3210,
-            "moves": 3227,
-            "said": 3202
+            "seen": 3217,
+            "moves": 3233,
+            "said": 3206
           }
         },
-        "cpu": 347,
-        "gpu": 223.7,
-        "mb": 65,
+        "cpu": 274.7,
+        "gpu": 185.7,
+        "mb": 81,
         "fps": 60,
         "cpus": [
-          347,
-          345,
-          365
+          275,
+          281,
+          272
         ]
       },
       {
         "name": "dotlottie",
-        "kb": 404,
+        "kb": 405,
         "lines": {
           "slow 4g": {
-            "seen": 2623,
-            "moves": 2640,
-            "said": 2641
+            "seen": 2625,
+            "moves": 2641,
+            "said": 2642
           },
           "4g": {
-            "seen": 1024,
-            "moves": 1041,
-            "said": 1044
+            "seen": 1027,
+            "moves": 1044,
+            "said": 1046
           }
         },
-        "cpu": 356.9,
-        "gpu": 158.3,
-        "mb": 41,
+        "cpu": 249.2,
+        "gpu": 147.2,
+        "mb": 53,
         "fps": 60,
         "cpus": [
-          373,
-          355,
-          357
+          233,
+          253,
+          249
         ]
       },
       {
         "name": "dotlottie-worker",
-        "kb": 418,
+        "kb": 419,
         "lines": {
           "slow 4g": {
-            "seen": 2869,
-            "moves": 2885,
-            "said": 2886
+            "seen": 2863,
+            "moves": 2879,
+            "said": 2880
           },
           "4g": {
-            "seen": 1260,
-            "moves": 1276,
+            "seen": 1252,
+            "moves": 1268,
+            "said": 1269
+          }
+        },
+        "cpu": 300.1,
+        "gpu": 157.2,
+        "mb": 49,
+        "fps": 60,
+        "cpus": [
+          300,
+          301,
+          299
+        ]
+      }
+    ],
+    "lottie-full": [
+      {
+        "name": "built",
+        "kb": 89,
+        "lines": {
+          "slow 4g": {
+            "seen": 190,
+            "moves": 797,
+            "said": 180
+          },
+          "4g": {
+            "seen": 200,
+            "moves": 630,
+            "said": 188
+          }
+        },
+        "cpu": 220.2,
+        "gpu": 119.4,
+        "mb": 32,
+        "fps": 50,
+        "cpus": [
+          220,
+          218,
+          222
+        ]
+      },
+      {
+        "name": "bloddie",
+        "kb": 133,
+        "lines": {
+          "slow 4g": {
+            "seen": 1187,
+            "moves": 1204,
+            "said": 1171
+          },
+          "4g": {
+            "seen": 867,
+            "moves": 883,
+            "said": 852
+          }
+        },
+        "cpu": 219,
+        "gpu": 115.6,
+        "mb": 32,
+        "fps": 50,
+        "cpus": [
+          227,
+          206,
+          219
+        ]
+      },
+      {
+        "name": "lottie-svg",
+        "kb": 67,
+        "lines": {
+          "slow 4g": {
+            "seen": 853,
+            "moves": 869,
+            "said": 853
+          },
+          "4g": {
+            "seen": 653,
+            "moves": 670,
+            "said": 638
+          }
+        },
+        "cpu": 275.3,
+        "gpu": 146.1,
+        "mb": 58,
+        "fps": 60,
+        "cpus": [
+          275,
+          275,
+          282
+        ]
+      },
+      {
+        "name": "lottie-canvas",
+        "kb": 67,
+        "lines": {
+          "slow 4g": {
+            "seen": 850,
+            "moves": 868,
+            "said": 851
+          },
+          "4g": {
+            "seen": 652,
+            "moves": 669,
+            "said": 636
+          }
+        },
+        "cpu": 227.3,
+        "gpu": 175.7,
+        "mb": 41,
+        "fps": 60,
+        "cpus": [
+          227,
+          225,
+          228
+        ]
+      },
+      {
+        "name": "thorvg",
+        "kb": 244,
+        "lines": {
+          "slow 4g": {
+            "seen": 2086,
+            "moves": 2103,
+            "said": 2090
+          },
+          "4g": {
+            "seen": 1206,
+            "moves": 1222,
+            "said": 1210
+          }
+        },
+        "cpu": 492.1,
+        "gpu": 140.3,
+        "mb": 74,
+        "fps": 60,
+        "cpus": [
+          492,
+          499,
+          469
+        ]
+      },
+      {
+        "name": "skottie",
+        "kb": 2520,
+        "lines": {
+          "slow 4g": {
+            "seen": 13663,
+            "moves": 13680,
+            "said": 13664
+          },
+          "4g": {
+            "seen": 3228,
+            "moves": 3244,
+            "said": 3230
+          }
+        },
+        "cpu": 336.7,
+        "gpu": 181.4,
+        "mb": 65,
+        "fps": 60,
+        "cpus": [
+          332,
+          342,
+          337
+        ]
+      },
+      {
+        "name": "dotlottie",
+        "kb": 405,
+        "lines": {
+          "slow 4g": {
+            "seen": 2633,
+            "moves": 2650,
+            "said": 2641
+          },
+          "4g": {
+            "seen": 1021,
+            "moves": 1039,
+            "said": 1042
+          }
+        },
+        "cpu": 356,
+        "gpu": 154.9,
+        "mb": 43,
+        "fps": 60,
+        "cpus": [
+          345,
+          361,
+          356
+        ]
+      },
+      {
+        "name": "dotlottie-worker",
+        "kb": 419,
+        "lines": {
+          "slow 4g": {
+            "seen": 2866,
+            "moves": 2882,
+            "said": 2883
+          },
+          "4g": {
+            "seen": 1252,
+            "moves": 1277,
             "said": 1277
           }
         },
-        "cpu": 392.4,
-        "gpu": 172.3,
-        "mb": 48,
+        "cpu": 400.9,
+        "gpu": 174.9,
+        "mb": 49,
         "fps": 60,
         "cpus": [
-          387,
-          396,
-          392
+          401,
+          400,
+          403
         ]
       }
     ],

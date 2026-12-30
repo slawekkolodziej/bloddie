@@ -23,10 +23,10 @@ export function maskOfBuild(build: string): number {
   const prog = /^(acts|reel)-/.test(build)
   let mask = prog ? (1 << 28) | (build.startsWith('acts-') ? 1 << 29 : 0) : 0
   const shape = prog ? build.replace(/^(acts|reel)-/, '').replace(/-(core|mark)$/, '') : build.replace(/-acts$/, '').replace(/-slots$/, '')
-  if (shape === 'lines' || shape === 'drawings' || shape === 'pictures' || shape === 'all' || shape === 'full') mask |= 1 << 21
-  if (shape === 'drawings' || shape === 'pictures' || shape === 'all' || shape === 'full') mask |= (1 << 19) | (1 << 20) | (1 << 23)
+  if (shape === 'lines' || shape === 'drawings' || shape === 'pictures' || shape === 'effects' || shape === 'all' || shape === 'full') mask |= 1 << 21
+  if (shape === 'drawings' || shape === 'pictures' || shape === 'effects' || shape === 'all' || shape === 'full') mask |= (1 << 19) | (1 << 20) | (1 << 23)
   if (shape === 'images' || shape === 'pictures' || shape === 'full' || (!prog && shape === 'all')) mask |= 64 | (1 << 25)
-  if (shape === 'all' || shape === 'full') mask |= 2 | (1 << 26) | (1 << 19) | (1 << 20) | (1 << 23)
+  if (shape === 'effects' || shape === 'all' || shape === 'full') mask |= 2 | (1 << 26) | (1 << 19) | (1 << 20) | (1 << 23)
   return mask
 }
 
@@ -42,6 +42,7 @@ export const BUILDS: Record<string, Part[]> = {
   lines: ['PIXELS', 'LINES'],
   drawings: rich,
   pictures: [...rich, 'IMAGES'],
+  effects: [...rich, 'FX'],
   all: [...rich, 'IMAGES', 'FX'],
   /** Where a script or a theme changes colors. Their workers are others, too. */
   'lines-slots': ['PIXELS', 'LINES', 'SLOTS'],

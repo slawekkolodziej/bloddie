@@ -270,14 +270,15 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
     <section aria-labelledby="benchmarks" class="turned">
       <div class="about">
         <h2 id="benchmarks">benchmarks</h2>
-        <p>Bloddie shows the first frame sooner than the others. With Rive files, it wins everything else, too.</p>
-        <p>With Lottie files, <span class="whole">lottie-web</span> light is still smaller. Bloddie starts to move sooner and uses less CPU, GPU and memory.</p>
+        <p>Bloddie shows the first frame and starts to move sooner than the others, and uses less CPU, GPU and memory. With Rive files, it wins every column.</p>
+        <p>Bloddie ships one player and loads extra modules only for features an animation uses. Whenever an animation can become pure CSS, the build does that automatically, with no player at all.</p>
         <p>Don't take our word for it. <a href={`${base}/benchmark${html}#yourself`}>Run them on your own device</a>.</p>
       </div>
       <div>
-      <Tabs id="numbers" label="Benchmarks" tabs={{ lottie: 'lottie', rive: 'rive' }}>
-        {(['lottie', 'rive'] as const).map((format) => {
-          const rows = results[format].filter(({ name }) => format === 'rive' || ['built', 'lottie-light', 'dotlottie'].includes(name))
+      <Tabs id="numbers" label="Benchmarks" tabs={{ lottie: 'lottie', 'lottie-full': 'lottie + effects', rive: 'rive' }}>
+        {(['lottie', 'lottie-full', 'rive'] as const).map((format) => {
+          const keep = format === 'lottie' ? ['built', 'lottie-light', 'dotlottie'] : format === 'lottie-full' ? ['built', 'lottie-svg', 'dotlottie'] : null
+          const rows = results[format].filter(({ name }) => !keep || keep.includes(name))
           return <div slot={format}>
             <table class="grid three">
               <thead><tr><th scope="col">less is better</th>{rows.map(({ title, note, ours }) => <th scope="col" class={ours && 'ours'}>{title.toLowerCase()}{!ours && note !== 'as it comes' && `, ${note.replace('light, SVG', 'light')}`}</th>)}</tr></thead>

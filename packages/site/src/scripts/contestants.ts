@@ -2,7 +2,7 @@
  * Runs in a page of its own for each player, so that none finds what another has left behind. Every player is used as its documentation
  * says, with its own clock, at the same size and with the same number of pixels.
  */
-export type Format = 'lottie' | 'rive'
+export type Format = 'lottie' | 'lottie-full' | 'rive'
 /** A file as it is, and the tag that Bloddie's build makes of it. `machine` is its state machine that plays it, or empty if none does. */
 export interface Film { name: string; file: string; tag: string; machine?: string; head?: string; firstTag?: string }
 export type Shown = Record<Format, Film[]>
@@ -55,20 +55,54 @@ const bloddie: Start = async (cells, films) => {
 }
 
 const built: Start = async (cells, films) => {
+  const cssCells: HTMLElement[] = [], wasmCells: HTMLElement[] = []
   const all = each(cells, films, (cell, { tag }) => {
     if (tag) cell.innerHTML = tag
+    const el = cell.firstElementChild! as HTMLElement & { player?: Ours; past?: Map<string, unknown> }
+    if (el.querySelector('svg')) {
+      cssCells.push(el)
+      return Promise.resolve()
+    }
+    wasmCells.push(el)
     return new Promise<void>((done, lost) => {
-      const el = cell.firstElementChild! as HTMLElement & { player?: Ours; past?: Map<string, unknown> }
       if (el.player?.info || el.past?.has('ready')) return done()
       el.addEventListener('ready', () => done())
       el.addEventListener('error', (event) => lost((event as unknown as CustomEvent).detail))
     })
   })
-  // Single-animation pages already have the build plugin's own page script in <head>; reuse that exact module instead of loading optimized.js.
-  const plugin = document.querySelector<HTMLScriptElement>('script[data-bloddie],script[data-bloddie-riv]')
-  const { stats } = await load(plugin ? plugin.src : `${home}bloddie/optimized.js`)
+  // Pure CSS animations need no player script at all.
+  let stats: (() => Promise<{ renders: number; playing: number }>) | undefined
+  if (wasmCells.length) {
+    // Single-animation pages already have the build plugin's own page script in <head>; reuse that exact module instead of loading optimized.js.
+    const plugin = document.querySelector<HTMLScriptElement>('script[data-bloddie],script[data-bloddie-riv]')
+    ;({ stats } = await load(plugin ? plugin.src : `${home}bloddie/optimized.js`))
+  }
   await all
-  return { drawn: async () => (await stats()).renders, among: async () => (await stats()).playing, ...ours(cells.map((cell) => (cell.firstElementChild as unknown as { player: Ours }).player)) }
+  const wasmPlayers = wasmCells.map((el) => (el as unknown as { player: Ours }).player)
+  const wasmSteer = wasmPlayers.length ? ours(wasmPlayers) : undefined
+  const cssAnims = () => cssCells.flatMap((el) => el.getAnimations({ subtree: true }))
+  let cssRunning = true
+  return {
+    drawn: async () => (stats ? (await stats()).renders : 0) + (cssRunning ? cssCells.length * ticks : 0),
+    among: async () => (stats ? (await stats()).playing : 0) + (cssRunning ? cssCells.length : 0),
+    run(on) {
+      cssRunning = on
+      wasmSteer?.run?.(on)
+      cssAnims().forEach((a) => (on ? a.play() : a.pause()))
+    },
+    seek(part) {
+      wasmSteer?.seek?.(part)
+      cssAnims().forEach((a) => {
+        const dur = Number(a.effect?.getComputedTiming().duration || 0)
+        if (dur > 0) a.currentTime = part * dur
+      })
+    },
+    at() {
+      if (wasmSteer?.at) return wasmSteer.at()
+      const a = cssAnims()[0], dur = Number(a?.effect?.getComputedTiming().duration || 0)
+      return dur > 0 ? ((Number(a!.currentTime) || 0) % dur) / dur : 0
+    },
+  }
 }
 
 const lottieWeb = (renderer: 'svg' | 'canvas', file = 'lottie.min.js'): Start => async (cells, films) => {
@@ -253,7 +287,7 @@ async function first(name: Name, film: Film): Promise<First> {
   await new Promise(requestAnimationFrame)
   const moves = performance.now()
   // There is nothing else on the page, so this is the picture in the HTML. What draws on a canvas is not always in it.
-  return { seen: document.querySelector('img') && performance.getEntriesByName('first-contentful-paint')[0]?.startTime || moves, moves }
+  return { seen: document.querySelector('img,svg') && performance.getEntriesByName('first-contentful-paint')[0]?.startTime || moves, moves }
 }
 const { player, film } = document.body.dataset
 
