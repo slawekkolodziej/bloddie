@@ -14,13 +14,13 @@ async function openWith(stand: Stand, folder: string) {
   await stand.page.evaluate((folder) => window.bloddie.configure({ wasmUrl: `/${folder}/engine.wasm` }), folder)
 }
 
-test('a file without anything special loads only the core and the original reader', async ({ stand, page }) => {
+test('a file without anything special loads only the core, the original reader and what draws lines', async ({ stand, page }) => {
   await stand.open({ real: true })
   await stand.add({ src: plain, autoplay: true, loop: true })
   await stand.waitFor('ready')
   await expect.poll(async () => (await stand.stats()).renders).toBeGreaterThan(3)
   await page.waitForTimeout(200)
-  expect(wasm(stand)).toEqual(['engine', 'original'])
+  expect(wasm(stand).sort()).toEqual(['engine', 'original', 'outlines'])
   expect(stand.requests).not.toContain('/dist/images.js')
   expect(stand.requests).not.toContain('/dist/fonts.js')
 })
@@ -132,7 +132,7 @@ test('a failed module is tried again for the next animation', async ({ stand }) 
   await stand.waitFor('ready', 0)
   await stand.add({ src: cut }, { top: 100 })
   await stand.waitFor('ready', 1)
-  expect(wasm(stand, 'broken').sort()).toEqual(['engine', 'original', 'outlines', 'outlines', 'shapes', 'shapes'])
+  expect(wasm(stand, 'broken').sort()).toEqual(['engine', 'original', 'outlines', 'outlines', 'outlines', 'shapes', 'shapes'])
 })
 
 test('a module that the server refuses is asked for once, however late the engine comes', async ({ stand, page }) => {
@@ -148,7 +148,8 @@ test('a module that the server refuses is asked for once, however late the engin
   arrive()
   await stand.waitFor('ready', 0)
   await stand.waitFor('error', 1)
-  expect(wasm(stand, 'broken').sort()).toEqual(['engine', 'original', 'outlines', 'shapes', 'zip'])
+  // The page asks for this one before it knows the file. If that fails, the worker tries for itself.
+  expect(wasm(stand, 'broken').sort()).toEqual(['engine', 'original', 'outlines', 'outlines', 'shapes', 'zip'])
 })
 
 test('an archive that cannot be unpacked is an error', async ({ stand }) => {
@@ -196,7 +197,7 @@ test('a slot can make a module necessary', async ({ stand, page }) => {
   const side = async () => (await stand.pixel(0, 0.32))[3]
   await expect.poll(() => stand.pixel()).toEqual([255, 0, 0, 255])
   expect(await side()).toBe(0)
-  expect(wasm(stand)).toEqual(['engine', 'original'])
+  expect(wasm(stand).sort()).toEqual(['engine', 'original', 'outlines'])
   await page.evaluate(() => window.players[0]!.setSlot('grow', { a: 0, k: 15 }))
   await expect.poll(side).toBe(255)
   expect(wasm(stand).sort()).toEqual(['engine', 'original', 'outlines', 'shapes'])
@@ -205,7 +206,7 @@ test('a slot can make a module necessary', async ({ stand, page }) => {
 test('modules are on their way before the engine is there', async ({ stand }) => {
   await openWith(stand, 'late')
   await stand.add({ src: cut })
-  await expect.poll(() => wasm(stand, 'late'), { timeout: 1200 }).toEqual(['engine', 'original', 'shapes'])
+  await expect.poll(() => wasm(stand, 'late'), { timeout: 1200 }).toEqual(['engine', 'original', 'outlines', 'shapes'])
   expect(await stand.events('ready')).toEqual([])
   await stand.waitFor('ready')
   expect(wasm(stand, 'late').sort()).toEqual(['engine', 'original', 'outlines', 'shapes'])

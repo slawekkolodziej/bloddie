@@ -91,7 +91,7 @@ for (const name of names) {
 
       test('what optimize() gives plays next to imports, with one player', async ({ page }) => {
         const { wrong } = watch(page)
-        page.on('console', (message) => /player/.test(message.text()) && wrong.push(message.text()))
+        page.on('console', (message) => /player/.test(message.text()) && !/unreachable code after return/.test(message.text()) && wrong.push(message.text()))
         await open(page, 'optimized')
         await expect.poll(() => kinds(page)).toEqual([['line', chooses ? 'compiled' : 'engine'], ['door', 'riv'], ['compiled', 'compiled'], ['engine', 'engine']])
         expect(wrong).toEqual([])
@@ -235,7 +235,7 @@ for (const name of names) {
     })
 
     // In this order: the worker, the wasm, the animation, and for the engine a module for its blur.
-    for (const [which, kind, files] of [['priority', 'engine', 7], ['urgent', 'compiled', 3]] as const) test(`${which} starts the downloads in the head, under the names that the player asks for`, async ({ page }) => {
+    for (const [which, kind, files] of [['priority', 'engine', 6], ['urgent', 'compiled', 3]] as const) test(`${which} starts the downloads in the head, under the names that the player asks for`, async ({ page }) => {
       test.skip(name === 'esbuild', 'it knows no HTML')
       const { asked, wrong } = watch(page)
       await page.goto(made(name).build + path(name, which))

@@ -20,7 +20,7 @@ const types: Record<string, string> = {
 
 const folders: Record<string, string> = {
   dist: join(root, 'dist'),
-  site: join(root, '../vite/test/.site/dist'),
+  site: join(root, '../vite/test/.site/standalone/dist'),
   fake: join(root, 'test/.build'),
   corpus: join(root, '../../corpus'),
   // The engine with something wrong with its modules: see below.

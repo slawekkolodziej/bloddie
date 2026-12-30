@@ -920,7 +920,7 @@ test('an address without a page says so, and leads back', async ({ page, said })
 
 test('language models find every guide, and all links in them lead somewhere', async ({ request }) => {
   const index = await (await request.get('/llms.txt')).text()
-  expect(index).toMatch(/^# Bloddie\n\n> Bloddie plays Lottie/)
+  expect(index).toMatch(/^# Bloddie\n\n> Bloddie optimizes Lottie and Rive/)
   const guides = [...new Set([...index.matchAll(/\]\((\/docs\/[\w-]+\.md)/g)].map(([, path]) => path!))]
   expect(guides).toHaveLength(12)
   const texts = [index, ...await Promise.all(guides.map(async (path) => {

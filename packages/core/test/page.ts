@@ -8,8 +8,8 @@ export function watch(page: Page) {
   const asked: string[] = []
   const wrong: string[] = []
   page.on('response', (response) => (asked.push(response.url()), response.status() >= 400 && !/favicon/.test(response.url()) && wrong.push(`${response.status()} ${response.url()}`)))
-  // The development servers run without their hot reload, about which they complain.
-  const say = (text: string) => !/favicon|404|performing full reload|WebSocket|ws:|Failed to send error to Vite/.test(text) && wrong.push(text)
+  // The development servers run without their hot reload, about which they complain. Firefox warns of a `var` that esbuild puts after a `return`.
+  const say = (text: string) => !/favicon|404|unreachable code after return|performing full reload|WebSocket|ws:|Failed to send error to Vite/.test(text) && wrong.push(text)
   page.on('pageerror', (error) => say(error.message))
   page.on('console', (message) => message.type() === 'error' && say(message.text()))
   return { asked, wrong, wasm: () => asked.filter((url) => /\.wasm$/.test(url)) }
