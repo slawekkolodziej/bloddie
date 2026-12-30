@@ -167,11 +167,15 @@ section { max-width: 1360px; margin: 150px auto 0; padding: 0 48px; display: gri
 .js .outcomes .hint { display: block; padding-top: 10px }
 
 /* Where one brings a file. All of the page takes it. */
-.slide { background: var(--box); padding: 48px 126px 44px 40px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 26px 56px }
+.slide { background: var(--box); padding: 48px 100px 72px 40px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 26px 56px }
 .slide .about { display: block }
 .bring { display: grid; gap: 20px; justify-items: start; align-content: start }
 /* A glass slide has a frosted end. */
-.slide::before { content: ""; position: absolute; inset: 0 0 0 auto; width: 74px; background: repeating-linear-gradient(-45deg, #2b2523 0 1.500px, transparent 1.500px 5px) }
+/* Shaded on the right and below, as the machine at the top. The lines go on from one tile to the next, and end round before the edges. */
+.slide { --u: 1px }
+.slide::before, .slide::after { content: ""; position: absolute; pointer-events: none }
+.slide::before { inset: 0 0 calc(48 * var(--u)) auto; width: calc(48 * var(--u)); background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 16'%3E%3Cpath d='M5 8l38-38M5 24l38-38M5 40l38-38M5 56l38-38' stroke='%23332b27' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E") 0 100% / 100% calc(16 * var(--u)) }
+.slide::after { inset: auto 0 0; height: calc(48 * var(--u)); padding-right: calc(48 * var(--u)); background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath d='M5 8L43 -30M-15 44L43 -14M1 44L43 2M18 43L43 18M34 43L43 34' stroke='%23332b27' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E") 100% 100% / calc(48 * var(--u)) no-repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 32'%3E%3Cpath d='M1 28l24-24M-15 28l24-24' stroke='%23332b27' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E") 100% 100% / calc(16 * var(--u)) calc(32 * var(--u)) repeat-x content-box }
 .slide .fine, .slide .actions { margin: 0 }
 .slide #lost { color: var(--red) }
 .js .slide .hint { display: block }
@@ -328,8 +332,7 @@ footer a { cursor: pointer }
   .logo { --wide: min(380px, 100%); margin: calc(-10px - 80 / 700 * var(--wide)) 0 0 -14px }
   .lead { margin-top: 20px; font-size: 15px }
   .eyepiece { margin-top: 44px }
-  .slide { padding: 30px 54px 26px 20px; grid-template-columns: minmax(0, 1fr) }
-  .slide::before { width: 34px }
+  .slide { --u: .7px; padding: 30px 48px 50px 20px; grid-template-columns: minmax(0, 1fr) }
   .run bloddie-player { height: 250px }
   section { grid-template-columns: minmax(0, 1fr); gap: 26px; margin-top: 110px }
   .bars td { min-height: 0; padding: 0 0 10px; display: flex }
