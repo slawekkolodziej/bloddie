@@ -265,7 +265,7 @@ for (const name of names) {
       const marks = [...names.values()].filter(name => name.startsWith('riv/') && name.endsWith('-mark.wasm'))
       const programs = [...marks, 'riv/acts-full.wasm', 'riv/acts-shapes-core.wasm', 'riv/acts-sheet.wasm', 'riv/reel-sheet.wasm'].sort()
       expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
-        'compiled/all-slots.wasm', 'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', ...(name === 'astro' ? [] : ['compiled/drawings.wasm']), 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/pictures.wasm', 'compiled/shapes.wasm']),
+        'compiled/all-slots.wasm', 'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', ...(name === 'astro' ? [] : ['compiled/drawings.wasm']), 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/pictures.wasm']), 'compiled/rig.wasm', ...(name === 'esbuild' ? [] : ['compiled/shapes.wasm']),
         'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', ...levels, 'machine.wasm', 'rare.wasm', ...programs, 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
       ])
       for (const file of all.filter((file) => /\.(wasm|js|json|bin|score)$/.test(file) && !(name === 'esbuild' && file.replace('.js', '') in cases))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
@@ -486,7 +486,7 @@ for (const name of names) {
         `${other.replace('orbit.json: engine, 0.7 KB, still 0.6 KB', 'line.json: engine, 0.4 KB, still 0.2 KB')}a line changes`,
         'line.json: engine, 0.4 KB, still 0.2 KB; not compiled: swap.js needs the engine for a new src (change.js:5); not CSS: a line changes',
         'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',
-        'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, a script of 4.2 KB for all of them',
+        'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, a script of 4.1 KB for all of them',
         'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, no player',
         'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, still 0.6 KB; not CSS: you asked for raster',
         'orbit.json: engine, 0.7 KB, still 0.6 KB; not CSS: you asked for engine',

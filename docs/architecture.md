@@ -66,7 +66,10 @@ them too.
 
 - `packages/tiny/build.ts` bundles the worker of the player, but replaces `engine.ts` with a file that calls `blood/tiny`.
   For the 2D canvas it also replaces `animation.ts`.
-- Code that only the engine can run is behind `ENGINE`, which is `false` there. The bundler removes state machines.
+- Code that only the engine can run is behind `ENGINE`, which is `false` there.
+- State machines are behind `ACTS`. It is `true` for the engine and for `page-acts.js` and `raster-acts.js`, which a page gets if one of
+  its compiled files has a state machine. That worker loads `acts.js` and `rig.wasm` when the first such file starts
+  ([0013](decisions/0013-compiled-state-machines.md)). In all other scripts for compiled files it is `false`, and the bundler removes the code.
   Only pages that need sound get the page and worker scripts with `COMPILED_SOUND`. They share the engine's timing and Web Audio code.
 - Files with images get a worker that also plays them before all images have arrived
   ([0006](decisions/0006-images-while-playing.md)).
@@ -513,6 +516,8 @@ option `stateMachine`, or a manifest that starts with a state machine.
 - **`interact.js`** in the page listens only to the kinds of pointer events that the state machine uses. It sends the kind and two numbers. It also sets the CSS background and
   opens links. Links are off by default, only work with `http` and `https`, and only after a click or a key press.
 - **An engine that is replaced after a trap** starts its state machines again.
+- **A compiled file** has its state machine in `blood/rig`, and `machine.js` talks to that through the same `Rules`
+  ([0013](decisions/0013-compiled-state-machines.md)). It can switch solid color themes. Blends and other animations of the archive stay with the engine.
 
 Files are untrusted, so there are limits:
 
@@ -537,7 +542,7 @@ These include 0.1, 0.2 and 0.25 KB of hooks for state machines. Pages without a 
 |---|---|---|
 | `fonts.js` | 2 KB | text without embedded glyphs, in the worker |
 | `images.js` | 1.9 KB | files with images, in the worker |
-| `machine.js` | 2.55 KB | a state machine that is used, in the worker |
+| `machine.js` | 2.6 KB | a state machine that is used, in the worker |
 | `score.js` | 1.9 KB | sound, in the worker |
 | `sound.js` | 3.1 KB | sound, in the page |
 | `svg.js` | 0.5 KB | an SVG among the images, in the page |

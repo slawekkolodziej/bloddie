@@ -1,0 +1,117 @@
+/// The state machine of an archive, for a compiled file: what `blood/rig` reads when it plays the file. The pictures are
+/// those of any film. This adds the plan, the frames of each state, and where the layers take the pointer in each frame.
+namespace precompile
+
+/// More frames than this have more boxes than a page should download.
+priv const MOST_FRAMES: f32 = 200000.0
+/// A corner further out than this many times the picture is as good as there.
+priv const FAR_OUT: f32 = 64.0
+
+/// Why a compiled file cannot do what the plan asks for, if so. `here` is the animation that the archive starts with.
+priv fn beyond(j: Job, p: machine.Plan, here: u32) -> Option<str> {
+    for s in p.states { if s.animation != 0 && s.animation != here { return .Some("a state of its state machine shows another animation of the file") } }
+    for t in p.transitions { if t.ms > 0.0 && !p.states[t.to].everywhere { return .Some("its state machine blends from one state into the next") } }
+    if j.anim.slots.themes.len() > 0 {
+        for a in p.actions {
+            if a.kind != .Theme { continue }
+            // A theme name may come from an input. Every choice must fit the compiled color slots.
+            let count = 0u64
+            for line in std.text.lines(j.named) { if line.starts_with("theme\t") { count += 1 } }
+            if count != j.anim.slots.themes.len() { return .Some("its state machine changes a theme that needs more than solid colors") }
+            break
+        }
+    }
+    if j.anim.comp.out_point - j.anim.comp.in_point > MOST_FRAMES { return .Some("it is too long for a state machine in a compiled file") }
+    .None
+}
+
+/// The frames of a state's marker, or twice 0 for all. As the engine finds them.
+priv fn frames_of(p: machine.Plan, c: model.Comp, s: machine.State) -> (f32, f32) {
+    if s.segment != 0 { for m in c.markers { if c.names.is(m.name, p.names.at(s.segment)) { return (m.start, m.start + m.duration) } } }
+    (0.0, 0.0)
+}
+
+@overflow(wrap)
+priv fn put_signed(mut to: Vec<u8>, x: i32) { machine.put_num(mut to, ((x << 1) ^ (x >> 31)).to_u32()) }
+
+/// The layers that the pointer can be on, each once: as names of the plan, and as the composition has them.
+priv fn asked(p: machine.Plan, c: model.Comp) -> (Vec<u32>, Vec<u32>) {
+    let (plan, own): (Vec<u32>, Vec<u32>) = ([], [])
+    for i in p.interactions {
+        if i.on == 0 || i.cue == .Complete || i.cue == .Loop { continue }
+        let known = false
+        for n in plan { if n == i.on { known = true } }
+        if known { continue }
+        for l in c.layers {
+            if c.names.is(l.name, p.names.at(i.on)) {
+                plan.push(i.on)
+                own.push(l.name)
+                break
+            }
+        }
+    }
+    (plan, own)
+}
+
+/// Where those layers are in each frame. A frame that is like the one before is one byte.
+priv fn put_spots(mut j: Job, p: machine.Plan, mut o: Vec<u8>) {
+    let (plan, own) = asked(p, j.anim.comp)
+    machine.put_num(mut o, plan.len().to_u32())
+    for n in plan { machine.put_num(mut o, n) }
+    let c = j.anim.comp
+    let unit = std.num.max<f32>(c.width, c.height) / rig.STEPS
+    machine.put_float(mut o, unit)
+    if plan.len() == 0 {
+        machine.put_num(mut o, 0)
+        return
+    }
+    let (first, count) = (c.in_point, (c.out_point - c.in_point).ceil().max(1.0).to_u32())
+    machine.put_num(mut o, count)
+    let shared = engine.Shared.new()
+    let (before, now): (Vec<u8>, Vec<f32>) = ([], [])
+    for f in 0..count {
+        now.clear()
+        std.mem.swap(mut j.anim.script, mut shared.evaluator.script)
+        shared.evaluator.spots(mut j.anim.comp, first + f.to_f32(), own, mut now)
+        std.mem.swap(mut j.anim.script, mut shared.evaluator.script)
+        let (record, i, layers): (Vec<u8>, u64, u32) = ([], 0, 0)
+        while i < now.len() {
+            let boxes = now[i + 1].to_u64()
+            machine.put_num(mut record, now[i].to_u32())
+            machine.put_num(mut record, boxes.to_u32())
+            for k in 0..boxes * 8 { put_signed(mut record, (geom.clamp(now[i + 2 + k] / unit, -rig.STEPS * FAR_OUT, rig.STEPS * FAR_OUT)).round().to_i32()) }
+            i += 2 + boxes * 8
+            layers += 1
+        }
+        if f > 0 && record == before { machine.put_num(mut o, 0) } else {
+            machine.put_num(mut o, layers + 1)
+            for b in record { o.push(b) }
+            before = move record
+        }
+    }
+}
+
+/// The state machine `name` of the archive `src`, or the one that it starts with, as the part of a compiled file. `src` is what the job was
+/// opened with. Answers `UNFIT` with the reason if only the engine can run it, and 0 if there is none.
+pub fn acts(h: u64, src: [u8], name: [u8]) -> i32 {
+    with_job(h) { mut j =>
+        let found = try { parse.load_machine(src, name)? } catch {
+            parse.Error.NotLottie => return unfit(mut j, "its state machine cannot be read")
+            parse.Error.Limits => return unfit(mut j, "its state machine is too large")
+        }
+        let .Some((p, here)) = move found else { return answer(mut j, "") }
+        if beyond(j, p, here) is .Some(reason) { return unfit(mut j, reason) }
+        if prepared(mut j) is .Some(reason) { return unfit(mut j, reason) }
+        let o = p.write()
+        let c = j.anim.comp
+        for x in [c.in_point, c.out_point, c.fps] { machine.put_float(mut o, x) }
+        for s in p.states {
+            let (from, to) = frames_of(p, c, s)
+            machine.put_float(mut o, from)
+            machine.put_float(mut o, to)
+        }
+        put_spots(mut j, p, mut o)
+        j.out = move o
+        j.out.len().to_i32()
+    }
+}

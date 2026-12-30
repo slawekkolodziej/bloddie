@@ -13,7 +13,9 @@ export function playerSizes(workerOf: (build: string) => string, workerFor: (bui
   const wasmIn = (folder: string) => readdirSync(new URL(folder, dist)).filter(name => name.endsWith('.wasm')).map(name => name.slice(0, -5))
   const players: Record<string, Parts> = { engine: parts(['index.js', 'element.js'], 'worker.js', 'engine.wasm') }
   for (const build of wasmIn('plugins/compiled/')) for (const suffix of ['', '-sound']) {
+    if (build === 'rig') continue
     players[build + suffix] = parts([`plugins/compiled/page${suffix}.js`], `plugins/compiled/${workerOf(build)}${suffix}.js`, `plugins/compiled/${build}.wasm`)
+    players[build + '-acts' + suffix] = [...parts([`plugins/compiled/page-acts${suffix}.js`], `plugins/compiled/raster-acts${suffix}.js`, `plugins/compiled/${build}.wasm`), ['state machine', size('plugins/compiled/acts.js', 'plugins/compiled/rig.wasm')]]
   }
   for (const build of wasmIn('plugins/riv/')) players[build] = parts(['plugins/riv/page.js'], `plugins/${workerFor(build)}`, `plugins/riv/${build}.wasm`)
   const scripts: Record<string, string[]> = { text: ['fonts.js'], images: ['images.js'], machine: ['machine.js', 'interact.js'], sound: ['sound.js', 'score.js'] }

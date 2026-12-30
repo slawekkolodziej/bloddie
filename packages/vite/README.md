@@ -110,7 +110,8 @@ To force what plays an animation, add `render` to the import:
 
 - If you force CSS or a compiled file and that is not possible, the build stops and tells you why.
 - **All imports of an app share one player.** One import with `render=engine`, `import 'bloddie'` or `import 'bloddie/element'` is enough, and all imports use the engine. If another import forces a compiled file, the build stops. CSS works with both.
-- These also need the engine: a [state machine](../player#use-a-state-machine), a script that sets a new `src`, and the URL of a `.json` or `.lottie` file in your code.
+- The engine handles a script that sets a new `src` and the URL of a `.json` or `.lottie` file in your code.
+- To select a [state machine](../player#use-a-state-machine), import `./cell.lottie?bloddie&state-machine=red`. Add `&sound` to include its soundtrack.
 - `hero.src` is the URL of the original file. You can also give it to other players or to `fetch()`.
 - In **server components** of React, `&render=css` needs no JavaScript. Import all others in a file with `'use client'`.
 - With `render=css` and without `autoplay`, an animation shows its first frame and never moves.
@@ -179,7 +180,8 @@ The report of the build gives you the reason. These are the usual ones:
 - The file has text in a font that the build doesn't have. [Add the font](#use-your-own-fonts).
 - The file has a rare effect or layer style, or it looks different when compiled.
 - The build can't read a sound you asked for. Check the path and the file type.
-- A [state machine](../player#use-a-state-machine) plays the file. If you don't need it, add `state-machine="false"`.
+- A [state machine](../player#use-a-state-machine) blends between states, shows another animation of the file or needs more than solid colors in a theme. The report says which. To play without the machine, add `state-machine="false"`.
+- A script starts a state machine by name at runtime. To compile it, choose the machine on the tag or in the import. Your script can still set inputs and fire events.
 - A script sets a new `src`, reads `info.warnings`, creates a `<bloddie-player>`, or imports `bloddie`.
 - The `src` of a tag is not a file in your project.
 

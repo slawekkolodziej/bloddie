@@ -10,6 +10,7 @@ declare module 'players' {
   /** The worker that makes a player of the base and a patch. Some bundlers put a string there. */
   export const patcher: () => URL | string
   export const sounding: () => URL
+  export const machine: (sound: boolean) => [URL, URL, URL]
   /** The level for each finished build, which is what the URL of a compiled file names. */
   export const levels: Record<string, string>
 }

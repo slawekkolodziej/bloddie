@@ -686,7 +686,7 @@ test('development shows what a build will, and a build says what became of each'
   rmSync(root, { recursive: true })
 })
 
-test('a file that is to be heard gets the engine, and one that is not says that it is silent', async ({ page }, info) => {
+test('a compiled file can play sound, and a silent build says so', async ({ page }, info) => {
   const root = info.outputPath('site') + '/'
   mkdirSync(root, { recursive: true })
   const [line] = JSON.parse(readFileSync(new URL('../example/orbit.json', import.meta.url), 'utf8')).layers
@@ -708,8 +708,8 @@ test('a file that is to be heard gets the engine, and one that is not says that 
   const customLogger = { ...createLogger('silent'), info: say, warn: say, warnOnce: say }
   await build({ root, base: './', configFile: false, customLogger, cacheDir: root + 'cache', build: { rollupOptions: { input: Object.keys(pages).map((name) => `${root}${name}.html`) } }, plugins: [bloddie()] })
   const text = said.join('\n')
-  expect(text).toMatch(/loud\.json: engine, .*not compiled: sound needs the engine; not CSS: sound needs the engine/)
-  expect(text).toMatch(/loud\.json can't become CSS: sound needs the engine/)
+  expect(text).toMatch(/loud\.json: compiled for raster, .*sound .* separately; not CSS: CSS cannot play sound/)
+  expect(text).toMatch(/loud\.json can't become CSS: CSS cannot play sound/)
   expect(text).toMatch(/loud\.json: CSS, .*, without sound/)
   expect(text).toMatch(/loud\.json: compiled for raster, .*, without sound/)
   expect(text).not.toMatch(/still\.json.*(sound|heard)/)
@@ -906,7 +906,7 @@ function acting(initial?: string) {
   return archive(Object.entries(files).map(([name, it]) => ({ name, flags: 0, time: 0, ...packed(Buffer.from(JSON.stringify(it))) })))
 }
 
-test('a file gets the engine for its state machine only where that plays', async ({ page }, info) => {
+test('a file is compiled with its state machine where that plays, and gets the engine where a script chooses one', async ({ page }, info) => {
   const root = info.outputPath('acts') + '/'
   mkdirSync(root, { recursive: true })
   writeFileSync(root + 'quiet.lottie', acting())
@@ -914,9 +914,12 @@ test('a file gets the engine for its state machine only where that plays', async
   const pages: Record<string, [file: string, attributes: string, after: string, says: RegExp]> = {
     unused: ['quiet', 'autoplay loop', '', /^quiet\.lottie: CSS/],
     compiled: ['quiet', 'autoplay loop render="raster"', '', /^quiet\.lottie: compiled for raster/],
-    asked: ['quiet', 'state-machine="m" render="raster"', '', /^quiet\.lottie: engine.*not compiled: a state machine controls it/],
+    asked: ['quiet', 'state-machine="m" render="raster"', '', /^quiet\.lottie: compiled for raster/],
+    // What a script does to a machine that the tag names is in the compiled file, too.
+    fed: ['quiet', 'id="it" state-machine="m"', `<script type="module">document.querySelector('#it').player?.stateMachineFireEvent('go')</script>`, /^quiet\.lottie: compiled for raster/],
+    unnamed: ['quiet', 'id="it" autoplay', `<script type="module">document.querySelector('#it').player?.stateMachineFireEvent('go')</script>`, /^quiet\.lottie: engine.*needs the engine for a state machine/],
     script: ['quiet', 'id="it" autoplay render="raster"', `<script type="module">document.querySelector('#it').player?.stateMachineStart('m')</script>`, /^quiet\.lottie: engine.*not compiled: index\.html needs the engine for a state machine \(index\.html:1:\d+\)/],
-    itself: ['eager', 'autoplay loop', '', /^eager\.lottie: engine.*not compiled: the file starts with a state machine; not CSS: the file starts with a state machine/],
+    itself: ['eager', 'autoplay loop', `<script type="module">const heard = (window.heard = []); document.querySelector('bloddie-player').addEventListener('stateMachineStateEntered', (event) => heard.push(event.detail.state))</script>`, /^eager\.lottie: compiled for raster.*not CSS: the file starts with a state machine/],
     refused: ['eager', 'autoplay loop state-machine="false"', '', /^eager\.lottie: CSS/],
   }
   const { default: bloddie } = await import('bloddie/vite')
@@ -930,10 +933,6 @@ test('a file gets the engine for its state machine only where that plays', async
     if (name !== 'itself') continue
     const server = await preview({ root, configFile: false, logLevel: 'error', preview: { host: '127.0.0.1', port: 0 } })
     await page.goto(server.resolvedUrls!.local[0]!)
-    await page.evaluate(() => {
-      const heard: string[] = ((window as any).heard = [])
-      document.querySelector('bloddie-player')!.addEventListener('stateMachineStateEntered', (event: any) => heard.push(event.detail.state))
-    })
     await expect.poll(() => page.evaluate(() => (window as any).heard)).toEqual(['one'])
     await server.close()
   }
@@ -947,7 +946,7 @@ test('what an app may do to the colors of its imports', () => {
   expect([opens(`{ theme: 'dark' }`, { theme: 'sun' }), opens('x.setSlot(a)', { theme: 'sun' })]).toEqual([false, true])
   const one = film(['width'], ['ink'])
   expect(asksTooMuch([one], `x.setSlot('ink', a)`)).toEqual([{}])
-  expect(asksTooMuch([{ ...one, facts: { acts: 1 } }], '')).toEqual([{ warning: expect.stringMatching(/starts with a state machine/) }])
+  expect(asksTooMuch([{ ...one, facts: { acts: 1, acted: 1 } }], '')).toEqual([{}])
   expect(asksTooMuch([one], `x.setSlot('width', a)`)).toEqual([{ problem: expect.stringMatching(/"width"/) }])
   // It may be about the other one, or about nothing that is not a color.
   expect(asksTooMuch([one, film([], ['width'])], `x.setSlot('width', a)`)).toEqual([{ warning: expect.stringMatching(/"width"/) }, {}])

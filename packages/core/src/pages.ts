@@ -1,12 +1,13 @@
 /** Puts animations into HTML and into modules. What a bundler does differently is in `Page`. */
-import { readFileSync } from 'node:fs'
+import { asset } from './asset.ts'
 import { basename } from 'node:path'
 import { appNeeds, attributesNeed, colorsOf, cssNeeds, FULL, lend, lends, OTHER, plan, plays, RIV_FULL, rivPlayer, rivPlays, rivRuntime, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors, Riv } from './convert.ts'
-import { ACTS, asksToCompile, ends, isActed, wantsSound, write, type Attributes, type Backend } from './elements.ts'
+import { asksToCompile, ends, wantsSound, write, type Attributes, type Backend } from './elements.ts'
 import { picture, type BuiltAnimation } from './markup.ts'
 import { base, css } from './styles.ts'
 import { dataUri, kb, soundSavings, type Prepared } from './prepare.ts'
+import { actsOf } from './attributes.ts'
 import { autoImport, compiledImport, conflict, machineOf, mention, placeOf, rivImport, type Auto, type Said } from './scripts.ts'
 import type { Whole } from './beside.ts'
 import { moduleUrls } from '../../player/src/worker/modules.ts'
@@ -175,10 +176,10 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     const needs = async () => (strangers ? 'the page has an animation whose file is not known' : scriptNeeds(await said(), rest.map(({ attributes }) => attributes)))
     const compiled = async (path: string, attributes: Attributes, sounds: boolean): Promise<Compiled> => {
       const it = colorsOf(await said(), attributes)
-      const options = { ...it.colors, ...(sounds && (await heard(attributes)) && { sound: true }) }
+      const options = { ...it.colors, ...(!isRivFile(path) && actsOf(attributes)), ...(sounds && (await heard(attributes)) && { sound: true }) }
       colors.push(options)
       const { film, ...made } = await choices.compile(path, options)
-      const problem = !film ? made.problem : isActed(attributes, !!film.facts.acts) ? ACTS : stiffness(film, it.about)
+      const problem = !film ? made.problem : film.unacted ?? stiffness(film, it.about)
       return problem ? { ...made, problem } : { ...made, film: film!, problem: undefined }
     }
     const made = wanted ? await plan(rest.map(({ path, attributes, it }) => ({ name: choices.name(path), attributes, compile: () => compiled(path, attributes, it.sounds) })), { render: choices.render, needs: await needs() }) : undefined
@@ -249,7 +250,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   if (player && made?.backend !== 'engine' && (open || imports.length || together)) {
     rest.forEach(({ path, attributes }, i) => choices.share(path, asksToCompile(attributes) ? (attributes.render as Backend) : (choices.render as Backend), colors[i]))
     // A development server knows no last import.
-    player = open ? 'auto/auto' : page.put ? 'app/app' : `${made!.backend}/${FULL[made!.backend as Backend]}`
+    player = open ? 'auto/auto' : page.put ? 'app/app' : `${made!.backend}/${FULL[made!.backend as Backend]}${made!.build.endsWith('-acts') ? '-acts' : ''}`
   }
 
   const loud = await Promise.all(rest.map(async ({ attributes, it }) => !player && it.sounds && (await heard(attributes))))
@@ -325,7 +326,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
     if (!('width' in attributes || 'height' in attributes) && animation.width) tag = tag.replace(/\s*>$/, ` width="${animation.width}" height="${animation.height}">`)
     return tag + picture(animation, attributes)
   }
-  const ours = (path: string) => page.put?.(basename(path), readFileSync(path)) ?? page.at!(path)
+  const ours = (path: string) => page.put?.(basename(path), asset(path)) ?? page.at!(path)
   for await (const { match, attributes, path, it } of tags(html, page, choices)) {
     let tag: string
     if (it.elements && 'data-css' in attributes) {
@@ -363,12 +364,13 @@ export async function fill(html: string, page: Page, choices: Choices) {
       const files = backend && runtime(app?.build ?? build!, !!sound || !!app?.sound)
       const animation: BuiltAnimation = { src: attributes.src!, width: it.width, height: it.height }
       if (files) {
-        const film = (await choices.compile(path, { slots: !!open, sound: HEARD in attributes, ...(attributes.theme && { theme: attributes.theme }) })).film!
+        const colors = { slots: !!open, sound: HEARD in attributes, ...(attributes.theme && { theme: attributes.theme }) }
+        const film = (await choices.compile(path, { ...colors, ...(!isRivFile(path) && actsOf(attributes)) })).film!
         if (app && !plays(app.build, film)) throw new Error(`The player of this page can't play ${choices.name(path)}. The build chose it for the animations that scripts import. Also import this file in a script, with "?bloddie&render=${app.backend}${film.facts.slots ? '&slots' : ''}".`)
         animation.src = filmUrl(it.name, film, page.put, page.score)
         // It finds the other two by its own tag; see packages/tiny/src/page.ts.
         if (backend !== 'auto' && !(app && page.app)) own.compiled = [app?.build ?? build!, ours(files.wasm)]
-        start = backend === 'auto' ? '' : app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"></script>`
+        start = backend === 'auto' ? '' : app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${[files.wasm, ...files.acts].map(ours).join('#')}"></script>`
       } else if (page.put) animation.src = page.put(it.name + it.extension, (await choices.live(path, HEARD in attributes)).data)
       const still = files ? it.still : live(it)
       Object.assign(animation, stillFor({ ...it, still }, attributes))
@@ -457,9 +459,9 @@ export async function imported(path: string, query: string, choices: Choices, pu
     const made = await choices.open(path, colors)
     const { film, problem } = made
     // The page would need the engine for this one, and may have the other player for the next.
-    if (!film) {
+    if (!film || film.unacted) {
       const advice = choices.lacking(path, made.fonts)
-      throw new Error(`${choices.name(path)} can't be compiled: ${problem}. Remove "render=${attributes.render}" from its import to use the engine.${advice ? `\n${advice}` : ''}`)
+      throw new Error(`${choices.name(path)} can't be compiled: ${film?.unacted ?? problem}. Remove "render=${attributes.render}" from its import to use the engine.${advice ? `\n${advice}` : ''}`)
     }
     if (!engine) {
       backend = attributes.render as Backend
@@ -483,8 +485,9 @@ export async function imported(path: string, query: string, choices: Choices, pu
     all.elements = { ...elements, css: base + elements.css }
   } else {
     if (!riv && !asksToCompile(attributes)) {
-      const live = await choices.live(path, wantsSound(attributes))
-      all.src = put?.(it.name + it.extension, live.data) ?? ''
+      const { machine } = actsOf(attributes)
+      const live = await choices.live(path, wantsSound(attributes), machine)
+      all.src = put?.(it.name + it.extension, live.data) ?? (machine === undefined ? '' : `data:application/octet-stream;base64,${live.data.toString('base64')}`)
       if (it.sounds && !live.silent) all.sound = true
       how = () => played(choices, it, live, auto)
     } else if (!riv && put && !backend) all.src = put(it.name + it.extension, it.data)

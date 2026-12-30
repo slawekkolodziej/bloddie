@@ -5,14 +5,16 @@
  * The README is the one of the repository. npm has nothing next to it, so its pictures and links go to the repository.
  */
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { brotliCompressSync } from 'node:zlib'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { folder } from '../core/adapter.ts'
 
 const root = folder(import.meta.url)
 const player = join(root, '../player/')
-/** Bytes, packed and unpacked. What is larger has something in it that should not be. The base and its patches are 0.33 MB of the first. */
+/** Bytes, packed and unpacked. What is larger has something in it that should not be. The base and its patches are 0.33 MB of the first, and the
+ * players for compiled files with a state machine 0.03 MB (docs/decisions/0013-compiled-state-machines.md). */
 const LIMITS = [5_100_000, 12_100_000] as const
 
 export function pack() {
@@ -21,6 +23,13 @@ export function pack() {
   rmSync(dist, { recursive: true, force: true })
   mkdirSync(into, { recursive: true })
   cpSync(join(player, 'dist'), join(into, 'dist'), { recursive: true })
+  // Only the Node plugins read these variants. Compress their shared code once.
+  const riv = join(into, 'dist/plugins/riv')
+  const variants = readdirSync(riv).filter(name => name.endsWith('-core.wasm'))
+  const parts = variants.map(name => readFileSync(join(riv, name)))
+  const index = JSON.stringify(variants.map((name, i) => [name, parts[i]!.length]))
+  writeFileSync(join(riv, 'core.br'), brotliCompressSync(Buffer.concat([Buffer.from(index + '\n'), ...parts])))
+  for (const name of variants) rmSync(join(riv, name))
   copyFileSync(join(player, '.npmignore'), join(into, '.npmignore'))
 
   const { scripts, devDependencies, private: _, ...given } = JSON.parse(readFileSync(join(player, 'package.json'), 'utf8'))
