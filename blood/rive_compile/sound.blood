@@ -5,7 +5,7 @@ namespace rive_compile
 priv struct Score {
     files: Vec<u32>
     notes: Vec<u32>
-    assets: Map<u32, u32>
+    assets: Map<u32, (u32, u32)>
     size: u64
 }
 
@@ -14,22 +14,28 @@ priv fn word(mut out: Vec<u8>, x: u32) {
 }
 
 priv fn Score.note(mut s: Score, f: rive.File, node: u32, time: f32, end: f32) {
-    let .Some(id) = s.assets.lookup(node) else { return }
+    let .Some((id, copies)) = s.assets.lookup(node) else { return }
     if s.notes.len() >= 4096 * 8 { return }
     let i = 0u64
     while i < s.files.len() && s.files[i] != id { i += 1 }
     if i == 64 { return }
     if i == s.files.len() { s.files.push(id) }
-    let gain = if id == NONE { 0u32 } else { f.assets[id].volume }
+    let volume = if id == NONE { 0.0f32 } else { f32.from_bits(f.assets[id].volume) * copies.to_f32() }
+    let gain = if volume.is_finite() { volume.to_bits() } else { 0u32 }
     for x in [i.to_u32(), 0, time.to_bits(), end.to_bits(), 0, 1.0f32.to_bits(), gain, gain] { s.notes.push(x) }
 }
 
+@inline(never)
 priv fn score_of(f: rive.File, part: Part) -> Vec<u8> {
     let s = Score { files: [], notes: [], assets: Map.new(), size: 0 }
     for t in f.tags {
         if f.nodes[t.node].type != 407 { continue }
         let id = t.value
-        s.assets.insert(t.node, if id.to_u64() < f.assets.len() && f.assets[id].volume != NONE { id } else { NONE })
+        // Rive plays the same sample again as the event bubbles through each enclosing
+        // machine. A plain outer artboard has no such listener. Mix those copies once.
+        let copies = if t.depth > 0 && f.boards[f.whole].machines.len == 0 { t.depth } else { t.depth + 1 }
+        let asset = if id.to_u64() < f.assets.len() && f.assets[id].volume != NONE { id } else { NONE }
+        s.assets.insert(t.node, (asset, copies))
     }
     if s.assets.len() == 0 { return [] }
     let rate = 60.0f32

@@ -251,7 +251,7 @@ priv fn Reader.take(mut r: Reader, data: [u8], type: u32) {
             let (name, text) = (r.text(data, 4), r.text(data, if type == 131 { 248 } else { 246 }))
             let node = r.file.nodes.len().to_u32()
             let value = if type == 407 { r.of(408, NONE) } else { r.of(match type { 127 => 243, 129 => 245, _ => 249 }, 0) }
-            r.file.tags.push(Tag { node, name, value, text })
+            r.file.tags.push(Tag { node, name, value, text, depth: 0 })
         }
         r.last = .Node(r.file.nodes.len().to_u32())
         r.node(data, type, b)

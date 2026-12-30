@@ -44,6 +44,7 @@ pub fn parts_for(data: [u8]) -> u32 {
     let f = read(data) catch { _ => return 0 }
     let all: u32 = if f.refs.is_empty() { 0 } else { 4 }
     for n in f.nodes {
+        if n.type == 407 { all |= 16 }
         if n.class == .Text { all |= 1 }
         if n.class == .Box || n.type is 451 | 452 | 559 { all |= 2 }
         if n.class is .Inner | .Box | .Stick || n.type == 559 { all |= 8 }
