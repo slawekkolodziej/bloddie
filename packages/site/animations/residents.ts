@@ -168,3 +168,5 @@ export const machine = write([
 ], { tap: 'event', hit: 'event', beat: 'event', here: false, busy: false, night: false, left: false, luck: 0, next: noteOf(LOUD, 0, 0), note: 0, early: 0, frame: 0 }, [
   { type: 'PointerDown', layerName: 'act', actions: [{ type: 'Fire', inputName: 'tap' }] },
 ])
+/** The same for one that is alone on a page: it is there from the start, and only the page tells it of a beat. */
+export const alone = { ...machine, initial: 'stand', inputs: machine.inputs.map((it) => (it.name === 'here' ? { ...it, value: true } : it)) }

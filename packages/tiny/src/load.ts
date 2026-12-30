@@ -17,8 +17,7 @@ export const loadImages: () => unknown = foresee
 let told = false
 /** Says it once, as pages can call for one with each move of the pointer. */
 export const loadMachine = () => (told ? new Promise<never>(() => {}) : ((told = true), Promise.reject(instead('This player has no state machines'))))
-// Rive shares this loader. Its programs have no Lottie score.
-export const loadScore = !ENGINE && COMPILED_SOUND ? () => import('../../player/src/worker/score.ts') : foresee
+export const loadScore = COMPILED_SOUND ? () => import('../../player/src/worker/score.ts') : foresee
 
 export async function instantiate(wasmUrl: string): Promise<Exports> {
   const module = await once(compiled, wasmUrl, async () => ((await take('')) as Given as WebAssembly.Module | undefined) ?? compile(wasmUrl))

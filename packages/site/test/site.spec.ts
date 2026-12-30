@@ -4,7 +4,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { sizes, type Measured } from '../scripts/measure.ts'
 import { serve } from '../scripts/serve.ts'
-import { slide } from '../../rive/test/make.ts'
+import { bell, slide } from '../../rive/test/make.ts'
+import { chirp } from '../../player/test/chirp.ts'
 
 /** Firefox says so if a test looks for something in a frame that still loads. */
 const FORCED = 'Layout was forced before the page was fully loaded'
@@ -25,7 +26,7 @@ const test = base.extend<{ said: string[] }, { url: string }>({
 })
 
 /** Everything that plays, in the order of the page. */
-const players = ['.mark', '.eyepiece bloddie-player', '.count bloddie-player >> nth=0', '.count bloddie-player >> nth=1', '.is-css bloddie-player', '.outcomes .is-compiled bloddie-player', '#pulse', '.germ >> nth=18', '#sea']
+const players = ['.mark', '.eyepiece bloddie-player', '.count bloddie-player >> nth=0', '.count bloddie-player >> nth=1', '.is-css bloddie-player', '.outcomes [data-name=cells]', '#red', '#pulse', '.germ >> nth=18', '#sea']
 const scrollTo = (it: Locator) => it.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
 
 async function moves(page: Page, it: Locator, within = 8000) {
@@ -364,17 +365,22 @@ test('a file that somebody brings to the front page plays on Try, and so do the 
   await expect(page.locator('#became em')).toHaveText('pure css', { timeout: 20000 })
 })
 
-test('the one that stays a Lottie file comes when somebody asks for it, and the page keeps its player', async ({ page }) => {
+test('the cell that sings loads its modules when somebody gets there, and never vanishes', async ({ page }) => {
   const loaded: string[] = []
   page.on('request', (request) => loaded.push(new URL(request.url()).pathname))
   await page.goto('/')
-  await scrollTo(page.locator('#sing'))
   await page.waitForTimeout(500)
-  expect(loaded.filter((it) => /resident|engine|lottie/.test(it))).toEqual([])
-  // It is there all the time: how much of the picture is red, from before the click until it moves.
-  const place = page.locator('#resident'), shots = [await place.screenshot()]
-  await page.locator('#sing').click()
-  for (const end = Date.now() + 2500; Date.now() < end;) shots.push(await place.screenshot())
+  expect(loaded.filter((it) => /rig\.|\.score|engine|lottie/.test(it))).toEqual([])
+  // How much of the picture is red, from the first moment until it moves.
+  const place = page.locator('#singer'), shots: Buffer[] = []
+  // The test jumps there, so the picture may still have to be decoded.
+  await place.locator('img').evaluate((it: HTMLImageElement) => it.decode())
+  await scrollTo(place)
+  for (const end = Date.now() + 2500; Date.now() < end;) {
+    const from = Date.now(), shot = await place.screenshot()
+    // Firefox sometimes takes exactly 10 seconds for one, of any animation, and then it is empty.
+    if (Date.now() - from < 5000) shots.push(shot)
+  }
   const full = await page.evaluate((shots) => Promise.all(shots.map(async (it) => {
     const image = new Image()
     image.src = `data:image/png;base64,${it}`
@@ -386,10 +392,13 @@ test('the one that stays a Lottie file comes when somebody asks for it, and the 
   })), shots.map((it) => it.toString('base64')))
   expect(full[0]).toBeGreaterThan(500)
   expect(Math.min(...full) / full[0]!, `${full}`).toBeGreaterThan(0.85)
-  await expect(page.locator('#resident img')).toHaveCount(0, { timeout: 15000 })
-  const cell = page.frameLocator('#resident iframe').locator('#red'), first = await draws(cell)
+  const cell = page.locator('#red'), first = await draws(cell)
   await expect.poll(() => draws(cell)).not.toBe(first)
-  expect(page.frames().length).toBe(2)
+  expect(loaded.filter((it) => /engine|lottie/.test(it))).toEqual([])
+  // A key is as good as a finger.
+  await cell.evaluate((it: HTMLElementTagNameMap['bloddie-player']) => { it.player!.on('stateMachineCustomEvent', ({ eventName }) => { it.dataset.said = eventName }) })
+  await place.press('Enter')
+  await expect(cell).toHaveAttribute('data-said', 'tapped')
 })
 
 test.describe('the page for own files', () => {
@@ -564,15 +573,34 @@ test.describe('the page for own files', () => {
     await expect(page.locator('#left span')).toHaveText(/^\d+ of \d+ fps$/, { timeout: 15000 })
   })
 
+  test('Try overlays progress without moving the picture and compiles Rive sound', async ({ page }) => {
+    await page.goto('/try.html')
+    await expect(page.locator('#info')).toHaveText(/700/)
+    const bed = page.locator('#bed')
+    const before = await bed.boundingBox()
+    const progress = page.locator('#compiling')
+    await progress.evaluate(it => { it.removeAttribute('hidden'); it.classList.add('show') })
+    await expect(progress).toBeVisible()
+    expect(await bed.boundingBox()).toEqual(before)
+    const bar = await progress.boundingBox()
+    expect(bar!.y + bar!.height).toBeCloseTo(before!.y + before!.height, 0)
+    await progress.evaluate(it => { it.setAttribute('hidden', ''); it.classList.remove('show') })
+    await page.locator('#file').setInputFiles({ name: 'bell.riv', mimeType: 'application/octet-stream', buffer: bell(chirp(1)) })
+    await page.locator('#listen').check({ timeout: 30_000 })
+    await expect(page.locator('#result')).toHaveAttribute('src', /\.acts-[\w-]+\.bin#sound=blob:/, { timeout: 30_000 })
+    await expect(page.locator('#score')).toHaveAttribute('download', /\.score$/)
+  })
+
   test('Try compiles a selected machine and keeps its sound in a separate download', async ({ page }) => {
     test.setTimeout(90_000)
     await page.goto('/try.html')
     await expect(page.locator('#info')).toHaveText(/700/)
-    await page.locator('#listen').check()
+    await expect(page.locator('#heard label')).toBeHidden()
     await page.locator('#file').setInputFiles(new URL('../src/anim/red.lottie', import.meta.url).pathname)
     await page.locator('#machine').selectOption('red')
+    await page.locator('#listen').check({ timeout: 60_000 })
     await expect(page.locator('#built')).toBeChecked({ timeout: 60_000 })
-    await expect(page.locator('#score')).toHaveAttribute('download', /\.score$/)
+    await expect(page.locator('#score')).toHaveAttribute('download', /\.score$/, { timeout: 60_000 })
     await expect(page.locator('#result')).toHaveAttribute('src', /-acts\.bin#sound=blob:/, { timeout: 30_000 })
     await expect(page.locator('#recipe')).toContainText('loop sound')
     await expect.poll(() => page.locator('#result').evaluate((it: any) => it.player?.info?.settings?.stateMachine)).toBe('red')

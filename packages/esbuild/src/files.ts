@@ -56,4 +56,4 @@ export function files(player: string) {
  * Puts something else into a module of the player where it looks for a file next to itself, and it finds none without
  * that: in some formats a script cannot know where it is.
  */
-export const pointed = (code: string, url: (name: string) => string = () => '""') => code.replace(/new URL\(\s*["'`]\.\/([\w./-]+)["'`],\s*import\.meta\.url\)|import\.meta\.url/g, (_, name) => (name ? url(name) : '""'))
+export const pointed = (code: string, url: (name: string) => string = () => '""') => code.replace(/new URL\(\s*["'`]\.\/([\w./-]+)(?:\?no-inline)?["'`],\s*import\.meta\.url\)|import\.meta\.url/g, (_, name) => (name ? url(name) : '""'))

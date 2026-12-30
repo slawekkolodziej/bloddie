@@ -184,7 +184,7 @@ export class Sound {
   }
 
   get wanted() {
-    return this.#on && !!this.#anchor && this.#clips.length > 0
+    return this.#on && (this.#voices.size > 0 || (!!this.#anchor && this.#clips.length > 0))
   }
 
   /** Has to run in the event of a click, for browsers that allow sound only then. */
@@ -215,6 +215,7 @@ export class Sound {
   }
 
   #receive(message: FromScore) {
+    if ('trigger' in message) return this.#trigger(message.trigger)
     if ('anchor' in message) {
       const before = this.#anchor
       const anchor = (this.#anchor = message.anchor)
@@ -225,10 +226,12 @@ export class Sound {
       this.#rate = rate
       // A state machine may show another animation, with others.
       this.#clips = []
+      this.#events.clear()
       this.#buffers = []
       this.#reversed = []
       for (const note of notes) {
-        if (note[1]) this.#clips.at(-1)!.push(note)
+        if (message.events) this.#events.set(note[2], note)
+        else if (note[1]) this.#clips.at(-1)!.push(note)
         else this.#clips.push([note])
       }
       this.#clips.sort(([a], [b]) => a![2] - b![2])
@@ -240,6 +243,7 @@ export class Sound {
       (buffer) => {
         if (buffers !== this.#buffers) return
         buffers[file] = buffer
+        for (const event of this.#waiting.splice(0)) this.#trigger(event)
         if (!this.#fader) return
         // As long as nothing is heard, the first sounds need not miss their beginning.
         if (this.#all.some(({ start }) => start < context!.currentTime)) this.#plan(this.#now(), file)
@@ -249,8 +253,36 @@ export class Sound {
     )
   }
 
+  #events = new Map<number, Note>()
+  #waiting: number[] = []
+  #voices = new Set<AudioBufferSourceNode>()
+
+  /** A machine may start the same recording again before it ends. */
+  #trigger(event: number | null) {
+    if (event === null) {
+      this.#waiting.length = 0
+      for (const voice of this.#voices) voice.stop()
+      return
+    }
+    const note = this.#events.get(event)
+    if (!this.#on || !note || !note[6] || this.#voices.size >= MOST) return
+    const buffer = this.#buffers[note[0]]
+    if (!buffer) {
+      if (this.#waiting.length < MOST) this.#waiting.push(event)
+      return
+    }
+    const source = new AudioBufferSourceNode(context!, { buffer })
+    source.connect(new GainNode(context!, { gain: note[6] })).connect(this.#volume!)
+    this.#voices.add(source)
+    source.onended = () => { this.#voices.delete(source); wake() }
+    wake()
+    source.start()
+  }
+
   /** Begins again where the picture is now, or goes there from where it is. */
   play(goes = false) {
+    if (!this.#on) this.#trigger(null)
+    if (this.#events.size) return wake()
     clearTimeout(this.#timer)
     if (this.#fader) {
       const { currentTime } = context!

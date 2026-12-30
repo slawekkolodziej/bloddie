@@ -19,7 +19,7 @@ export function isolate(wasm: Record<string, WebAssembly.Module>, load: (name: s
     async convert(source, options) {
       const how = shared ? { ...options, most: MOST } : options
       try {
-        if (isRiv(source)) return convertRiv(source, how, await load('rive'))
+        if (isRiv(source)) return convertRiv(source, how, await load('rive'), options.sound && options.film ? await load('precompile') : undefined)
         return await convertHere(source, how, await load('precompile'))
       } catch (error) {
         throw error instanceof WebAssembly.RuntimeError || (error as Error).message === 'out of memory' ? new Error('it needs too much memory') : error

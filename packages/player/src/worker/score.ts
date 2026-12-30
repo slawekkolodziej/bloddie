@@ -17,6 +17,8 @@ const MAX_BYTES = 16e6
 const SLACK_MS = 60
 
 interface Followed {
+  active?: boolean
+  ready?: boolean
   animation: Animation
   port: MessagePort
   read: boolean
@@ -58,6 +60,18 @@ function look(it: Followed, hidden: boolean, time: number) {
   const moved = frame - it.frame
   const turn = drawn !== it.drawn
   Object.assign(it, { frame, drawn })
+  if (ENGINE && !MAIN && animation.machine) {
+    // A machine at rest can still have a voice playing from the last transition.
+    const film = animation.handle as unknown as { triggers?: number[]; calm?: boolean }
+    const active = !failed && !hidden && visible && !film.calm
+    if (!active && it.active) say(port, { trigger: null })
+    if (film?.triggers && (!active || it.ready)) {
+      if (active) for (const trigger of film.triggers) say(port, { trigger })
+      film.triggers.length = 0
+    }
+    it.active = active
+    return
+  }
   if (!engine || failed || hidden || !visible || !playing || blends) return stop()
   if (!turn) return
   const { speed = 1, direction = 1, loop, bounce, segment, frameRate } = options
@@ -89,7 +103,20 @@ function look(it: Followed, hidden: boolean, time: number) {
 
 const skipped = (error: Error) => console.warn(`bloddie: Sound was skipped: ${error.message}`)
 
-async function readCompiled({ url: source }: Animation, port: MessagePort, send: (file: number, data: ArrayBuffer) => void) {
+async function readCompiled({ url: source, handle }: Animation, port: MessagePort, send: (file: number, data: ArrayBuffer) => void) {
+  if (ENGINE) {
+    type Recordings = { plan: ArrayBuffer; files: Uint8Array[] }
+    const film = handle as unknown as { recordings?: Recordings | (() => Promise<Recordings | undefined>) }
+    if (film.recordings) {
+      const live = typeof film.recordings === 'function' ? await film.recordings() : film.recordings
+      delete film.recordings
+      if (live) {
+        notes(port, live.plan)
+        live.files.forEach((data, i) => { if (data.length) send(i, data.slice().buffer) })
+      }
+      return
+    }
+  }
   const url = source?.split('#sound=')[1]
   if (!url) return
   const response = url.startsWith('data:') ? dataUri(url) : await get(url)
@@ -122,7 +149,7 @@ async function read(it: Followed, engine: Engine) {
     if (it.animation === animation) say(port, { file, data }, [data])
   }
   // Keep the archive reader and the engine ABI out of compiled workers.
-  if (ENGINE && typeof animation.handle === 'number') {
+  if (MAIN && typeof animation.handle === 'number') {
     const file = await animation.bytes()
     const packed = file[0] === 80 || file[0] === 31
     // What is missing then has been said there.
@@ -140,7 +167,13 @@ async function read(it: Followed, engine: Engine) {
     for (let i = 0; i < places.length / 4; i++) {
       fetched(engine, file, animation.url, text(i * 4), text(i * 4 + 2)).then((data) => send(i, data)).catch(skipped)
     }
-  } else return readCompiled(animation, port, send)
+  } else {
+    await readCompiled(animation, port, send)
+    if (ENGINE && it.animation === animation) {
+      it.ready = true
+      if (animation.machine) look(it, !it.active, performance.now())
+    }
+  }
 }
 
 async function bounded(stream: ReadableStream<Uint8Array>) {
@@ -165,7 +198,7 @@ function notes(port: MessagePort, buffer: ArrayBuffer) {
     if (file >= files || (joined && !i) || !values.every(Number.isFinite) || !(rate > 0) || !Number.isFinite(rate)) throw new Error('invalid note')
     return [file, !!joined, ...(values as unknown as [number, number, number, number, number, number])]
   })
-  say(port, { rate, notes })
+  say(port, { rate, notes, ...(ENGINE && !MAIN && notes[0]?.[3] === -1 && { events: true }) })
   return places
 }
 

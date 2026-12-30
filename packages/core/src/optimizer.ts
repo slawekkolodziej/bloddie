@@ -52,7 +52,7 @@ export type Optimize = (source: string | URL | Bytes, options?: OptimizeOptions)
 export interface Host {
   compiler(): WebAssembly.Module | Promise<WebAssembly.Module>
   /** The browser can explain the choice without changing the saved animation. */
-  explain?(before: number, reason: string | undefined, modules: number): void
+  explain?(before: number, reason: string | undefined, modules: number, sounds: boolean): void
   film?(facts: NonNullable<Converted['film']>['facts']): void
   /** Fails after `most` milliseconds, if it can. */
   convert(source: Uint8Array, options: ConvertOptions, most: number): Promise<Converted>
@@ -125,7 +125,7 @@ export async function open({ convert: run, encode, compiler, film: describe }: H
           if (!riv.program) return { problem: riv.problem ?? filmProblem! }
           const { build, notes } = rivPlayer([riv], [attributes.render])
           if (notes[0]) problems.push(notes[0])
-          return { data: deflateRawSync(riv.program.data, { level: 9 }), extension: `.${build}.bin`, program: true }
+          return { data: deflateRawSync(riv.program.data, { level: 9 }), extension: `.${build}.bin`, program: true, ...(riv.program.score && { score: riv.program.score }) }
         }
         if (film?.unacted) return { problem: film.unacted }
         if (film) describe?.(film.facts)
@@ -173,6 +173,7 @@ export const optimizer = (host: Host): Optimize => async (from, { allow, attribu
   const file = await open(watching, source, end, load, given['state-machine'] === false ? { ...attributes, 'state-machine': 'false' } : attributes)
   const { about, problems } = file
   // The compiler has already selected the machine. Lottie checks this attribute at playback.
+  if (about.riv?.warning) problems.push(about.riv.warning)
   if (about.riv) delete attributes['state-machine']
   const name = url?.pathname.split('/').at(-1)!.replace(/\.\w+$/, '').replace(/[^\w-]+/g, '-').slice(0, 40) || 'animation'
   const inline = put ? INLINE : MOST_INLINE
@@ -192,7 +193,7 @@ export const optimizer = (host: Host): Optimize => async (from, { allow, attribu
   }
 
   const reason = refusal(attributes) ?? tooMuch(attributes, it) ?? (!put && elements && elements.images.reduce((sum, { data }) => sum + data.length, 0) > inline ? 'the images are too large to put in the page' : undefined)
-  host.explain?.(it.before, reason, it.modules)
+  host.explain?.(it.before, reason, it.modules, it.sounds)
   if (elements && !reason) {
     const { html, css, images, size: _, count: __, area: ___, ...rest } = elements
     const urls = await Promise.all(images.map(({ type, data }) => (put ? upload(data, `.${type}`, `image/${type}`) : `data:image/${type};base64,${data.toString('base64')}`)))

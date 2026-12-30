@@ -37,9 +37,7 @@ export async function soundtrack(own: ReturnType<typeof start>, source: Uint8Arr
     const value = new TextDecoder().decode(json.subarray(words[i]!, words[i]! + words[i + 1]!))
     return value.includes('\\') ? JSON.parse(`"${value}"`) as string : value
   }
-  const files: Uint8Array[] = [score]
-  let length = score.length
-  const known = new Map<string, number>()
+  const files: Uint8Array[] = []
   let total = 0
   for (let file = 0; file < words[0]!; file++) {
     const i = 3 + file * 4
@@ -64,7 +62,25 @@ export async function soundtrack(own: ReturnType<typeof start>, source: Uint8Arr
     }
     total += data.length
     if (total > LIMIT) throw new Error('the sound files together exceed 16 MB')
-    if (!words[i + 2]) data = compress(data, () => own, sizes)
+    files[file] = data
+  }
+  return packScore(score, files, () => own, sizes)
+}
+
+/** Both compilers use the same score. Keep a single copy of each recording. */
+export function packScore(score: Uint8Array<ArrayBuffer>, recordings: Uint8Array[], compiler: () => ReturnType<typeof start>, sizes: { before: number; after: number }) {
+  const words = new Uint32Array(score.buffer)
+  const files: Uint8Array[] = [score]
+  let length = score.length
+  const known = new Map<string, number>()
+  let total = 0
+  for (const [file, recording] of recordings.entries()) {
+    if (!recording?.length) continue
+    const i = 3 + file * 4
+    let data = recording
+    total += data.length
+    if (total > LIMIT) throw new Error('the sound files together exceed 16 MB')
+    if (!words[i + 2]) data = compress(data, compiler, sizes)
     const key = createHash('sha256').update(data).digest('hex')
     if (!known.has(key)) {
       known.set(key, length)

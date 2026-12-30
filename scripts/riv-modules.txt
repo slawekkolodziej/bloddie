@@ -12,3 +12,6 @@ riv-data 10.5 rive.tie rive.gifts rive.about_data rive.change
 
 # Artboards inside of others, and joysticks.
 riv-nested 10.2 rive.File.joined_up
+
+# The splitter drops the package prefix up to the first underscore in rive_compile.
+riv-sound 2 compile_rive_compile.score_of

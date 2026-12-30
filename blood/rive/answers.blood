@@ -70,7 +70,7 @@ priv struct Making {
 }
 
 /// Everything about a machine but its clips. Writes the marks in the program that the table needs.
-priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut t: states.Table) fails { Unfit } {
+priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut t: states.Table, mut events: Vec<u32>) fails { Unfit } {
     let k = Making { events: [], grips: [] }
     for i in m.inputs.at..m.inputs.at + m.inputs.len {
         let x = f.inputs[i]
@@ -101,7 +101,6 @@ priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut
             for (node, fact) in w.fired.clone() { if node == x.node { let input = w.before + w.given(fact); for key in x.keys.at..x.keys.at + x.keys.len { fires.push((i.to_u32(), f.keys[key].t.to_bits(), input)) } } }
             if fed_by(f, m, x.node) is .Some(input) { for key in x.keys.at..x.keys.at + x.keys.len { fires.push((i.to_u32(), f.keys[key].t.to_bits(), input)) } }
             if !is_event(f, a, x.node - a.nodes.at) { continue }
-            quiet(f, a, x.node - a.nodes.at)?
             for key in x.keys.at..x.keys.at + x.keys.len { t.add(states.CALLS, [i.to_u32(), f.keys[key].t.to_bits(), index_in(mut k.events, x.node - a.nodes.at)]) }
         }
     }
@@ -119,6 +118,7 @@ priv fn answers(mut w: Work, f: File, a: Board, m: Machine, anims: Vec<u32>, mut
     fits(t)?
     w.spend(k.events.len() * f.tags.len())?
     t.names = names_of(f, a, m, k.events, gifts)
+    for node in k.events { events.push(a.nodes.at + node) }
 }
 
 priv fn index_in(mut all: Vec<u32>, x: u32) -> u32 {
@@ -128,7 +128,6 @@ priv fn index_in(mut all: Vec<u32>, x: u32) -> u32 {
 }
 
 priv fn is_event(f: File, a: Board, node: u32) -> bool { node < a.nodes.len && f.nodes[a.nodes.at + node].type is 128 | 131 | 407 }
-priv fn quiet(f: File, a: Board, node: u32) fails { Unfit } { if f.nodes[a.nodes.at + node].type == 407 { fail Unfit { reason: "it plays a sound, which Bloddie can't do yet" } } }
 
 /// An input that is there and of this type.
 priv fn input_of(f: File, m: Machine, i: u32, type: u32) -> bool { i < m.inputs.len && f.inputs[m.inputs.at + i].type == type }
@@ -270,7 +269,7 @@ priv fn acts_of(mut w: Work, f: File, a: Board, m: Machine, all: Span, mut k: Ma
             115 if input_of(f, m, x.what, 58) => (.Flip, x.what, 0.0)
             126 if is_movable(f, a, x.what) => (if x.value != 0 { .Drag } else { .Bring }, index_in(mut k.grips, x.what), 0.0)
             487 | 614 => match change(mut w, f, x)? { .Some(y) => y, .None => continue }
-            168 | 169 if is_event(f, a, x.what) => { quiet(f, a, x.what)?; (.Tell, index_in(mut k.events, x.what), 0.0) }
+            168 | 169 if is_event(f, a, x.what) => (.Tell, index_in(mut k.events, x.what), 0.0)
             _ => continue
         }
         t.add_act(states.Act { does, late: x.late, what, value })

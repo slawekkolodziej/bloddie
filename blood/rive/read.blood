@@ -175,12 +175,15 @@ pub fn read_board(data: [u8], board: [u8]) -> (File, u32) fails { Error } {
             if len > 0 { r.file.marked = is_marked(data[r.bytes..r.bytes + len]) }
         }
         if is_asset(type) { r.fonts = type == 141 }
-        if is_asset(type) { r.file.assets.push(Asset { at: 0, len: 0, width: 0, height: 0 }) }
+        if is_asset(type) {
+            let volume = if type == 406 { r.num(530, 1.0).max(0.0).to_bits() } else { NONE }
+            r.file.assets.push(Asset { at: 0, len: 0, width: 0, height: 0, volume })
+        }
         if len > 0 && !r.file.assets.is_empty() {
             let last = r.file.assets.len() - 1
             let (width, height) = size_of(data[r.bytes..r.bytes + len]) ?? (0, 0)
             if r.fonts { r.file.fonts.insert(last.to_u32(), data[r.bytes..r.bytes + len].to_vec()) }
-            r.file.assets[last] = Asset { at: r.bytes.to_u32(), len: len.to_u32(), width, height }
+            r.file.assets[last] = Asset { at: r.bytes.to_u32(), len: len.to_u32(), width, height, volume: r.file.assets[last].volume }
         }
         if type == 1 && selected == NONE {
             let n = r.text(data, 4)
@@ -244,7 +247,12 @@ priv fn Reader.take(mut r: Reader, data: [u8], type: u32) {
     if count == 0 { return }
     let b = count - 1
     if is_numbered(type) {
-        if is_tag(type) { let (name, text) = (r.text(data, 4), r.text(data, if type == 131 { 248 } else { 246 })); let node = r.file.nodes.len().to_u32(); r.file.tags.push(Tag { node, name, value: r.of(match type { 127 => 243, 129 => 245, _ => 249 }, 0), text }) }
+        if is_tag(type) {
+            let (name, text) = (r.text(data, 4), r.text(data, if type == 131 { 248 } else { 246 }))
+            let node = r.file.nodes.len().to_u32()
+            let value = if type == 407 { r.of(408, NONE) } else { r.of(match type { 127 => 243, 129 => 245, _ => 249 }, 0) }
+            r.file.tags.push(Tag { node, name, value, text, depth: 0 })
+        }
         r.last = .Node(r.file.nodes.len().to_u32())
         r.node(data, type, b)
         r.file.boards[b].nodes.len += 1

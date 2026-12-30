@@ -35,7 +35,8 @@ node scripts/relative.ts FOLDER   # builds it for any folder, with relative URLs
   The sizes compare one animation on an empty page. They include the scripts and wasm the build chooses, compressed with gzip.
   The Rive preview also counts the translator and the modules it used.
   The table "Competitor" below that follows the other player that the visitor has chosen: its `load` in `src/scripts/players.ts`, and the file.
-- `src/pages/resident.astro` is the cell that sings, as the example for the full engine. The front page loads it into a frame when a visitor asks for it.
+- The cell that sings is compiled as everything else on the front page. Its file has a second state machine for that, `alone`: the cell is there from the start.
+  The modules for sound and state machines load when a visitor gets near it.
 - `src/data/samples.ts` lists the animations that visitors can try without a file of their own. Try opens them by address: `/try#sea`.
 - `src/scripts/carry.ts` takes a file that a visitor drops on the front page to Try. It is in the browser's own database for that moment, and nowhere else.
 - `src/pages/inside.astro` is what visitors see if they hold the drop in the name. The page loads it into a frame only then, because a page can only have one kind of player for Lottie files.
@@ -46,8 +47,8 @@ Bloddie is an optimizer for Lottie and Rive animations, as SVGO is for SVG files
 
 - First say what a visitor of the reader's page gets. Then say how. Blood, WebAssembly and workers come last.
 - Say what doesn't work or where others are better, at the place where somebody would wonder.
-- The three results have names for what happens to the file: *pure css*, *compiled* and *original*. Don't write about a small player and a full engine. Every player starts with a core
-  and gets more parts only if a file needs them. The documents say "full engine" for the player of original files, because the option is called `render="engine"`.
+- The three results have names for what happens to the file: *pure css*, *compiled* and *original*. Don't write about a small player and a full engine. There is one player.
+  Every page starts with the same minimal base, loads a module only if an animation needs it, and all animations share it.
 - Lottie and Rive are not on the same level yet. Never write as if they were.
 - The three results have one color each, in all animations and texts: bone for CSS, red for compiled, dark red for original.
 

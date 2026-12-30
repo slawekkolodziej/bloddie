@@ -35,5 +35,8 @@ pub fn rc_film(h: u64) -> i32 { provide { Host, Live } { film(h) } }
 @export("rc_program")
 pub fn rc_program(h: u64) -> i32 { program(h) }
 
+@export("rc_sound")
+pub fn rc_sound(h: u64) -> i32 { sound(h) }
+
 @export("rc_out")
 pub fn rc_out(h: u64, mut out: [u8]) -> i32 { copy_out(h, mut out) }

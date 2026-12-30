@@ -418,7 +418,7 @@ test('who wants less motion sees the picture, and nobody is asked to touch it', 
   expect(await words(page)).toEqual(before)
   expect(loaded.filter((it) => /\/(sea|acts)\b[^/]*\.(js|wasm|rivb)/.test(it))).toEqual([])
   // Both players call theirs the same.
-  expect(loaded.filter((it) => /\/page\.[^/]*js/.test(it))).toHaveLength(1)
+  expect(loaded.filter((it) => /\/page[^/]*\.js/.test(it))).toHaveLength(1)
   await page.context().close()
 })
 

@@ -75,7 +75,7 @@ function forBuild(canvas: HTMLCanvasElement, build = 'all-slots', sound = false)
       const [worker, script, rig] = machine(sound)
       config.workerUrl = worker
       config.wasmUrl = [config.wasmUrl, script, rig].join('#')
-    } else if (sound) config.workerUrl = sounding()
+    } else if (sound) config.workerUrl = sounding(name)
     it.configure(config)
     copies.push(it)
     players.set(key, it.Player)

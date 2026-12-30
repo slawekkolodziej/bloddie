@@ -151,6 +151,12 @@ returns `-5`. `bl_needs` never asks for `sound`.
 
 The build calls `bc_sound(data: [u8], name: [u8], mut out: [u32]) -> i32` in `precompile.wasm`.
 It uses the same functions and output as `bl_sound`, without a player handle or module downloads.
+
+After `rc_choose`, call `rc_sound(h)` and read the result with `rc_out`. Zero means no score.
+The Rive compiler uses the same header and notes. The first two words per file locate the
+recording in the `.riv` bytes. A zero length means the recording is unavailable.
+For machine events the start is the event index and the end is `-1`. Each occurrence
+starts a new voice at zero, even when another copy is playing.
 Only the compiler exports `bc_flac(data: [u8], mut out: [u8]) -> u32`. It returns the number of FLAC bytes written.
 Zero means keep the input. Pass an output buffer as large as the input, up to 16 MB.
 

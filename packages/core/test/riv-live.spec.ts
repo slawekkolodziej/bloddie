@@ -3,13 +3,20 @@ import { cpSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { build } from 'vite'
-import { bent, curtain, door, glow, GREEN, gate, inside, lamp, letter, photo, RED, row, slide, stillSquare, words } from '../../rive/test/make.ts'
+import { bell, bent, curtain, door, glow, GREEN, gate, inside, lamp, letter, photo, RED, row, slide, stillSquare, words } from '../../rive/test/make.ts'
 import { colorAt, middle, watch } from './page.ts'
 import { serve } from './serve.ts'
+import { chirp, tape } from '../../player/test/chirp.ts'
 
 const root = fileURLToPath(new URL('./.site/live/', import.meta.url))
 const tag = (id: string, src: string, more = '') => `<bloddie-player id="${id}" src="${src}" style="width:200px" autoplay loop ${more}></bloddie-player>`
 const pages: Record<string, [script: string, body: string]> = {
+  audio: [`import 'bloddie/riv'`, tag('bell', './files/bell.riv', 'sound')],
+  silent: [`import 'bloddie/riv'`, tag('bell', './files/bell.riv')],
+  'audio-built': ['', tag('bell', './bell.riv', 'sound')],
+  'audio-import': [`import it from './bell.riv?bloddie&sound'
+document.querySelector('#bell').src = it.src`, '<bloddie-player id="bell" sound style="width:200px"></bloddie-player>'],
+  'nested-built': ['', tag('bell', './nested.riv', 'sound')],
   alone: [`import 'bloddie/riv'`, tag('door', './files/door.riv')],
   preview: [`import 'bloddie/riv'`, tag('still', './files/still.riv') + tag('door', './files/door.riv')],
   // In a bundle, both run before the page is looked at once more.
@@ -37,13 +44,13 @@ const pages: Record<string, [script: string, body: string]> = {
 const data = await (await fetch('./files/door.riv')).arrayBuffer()
 document.querySelector('#bytes').src = data
 window.player = new Player(document.querySelector('canvas'), { src: './files/slide.riv', autoplay: true })
-window.other = new Player(document.createElement('canvas'), { src: './files/gate.riv', offscreen: 'render' })
+window.other = new Player(document.createElement('canvas'), { src: './files/gate.riv', offscreen: 'render', sound: true })
 document.body.append(window.other.canvas)`,
     '<bloddie-player id="bytes" style="width:200px"></bloddie-player><canvas width="200" height="200" style="width:200px;height:200px"></canvas>',
   ],
 }
 
-const BUILT = ['compiled', 'data-built', 'text-built', 'soft-built', 'row-built', 'photo', 'pictures']
+const BUILT = ['compiled', 'data-built', 'text-built', 'soft-built', 'row-built', 'photo', 'pictures', 'audio-built', 'nested-built', 'audio-import']
 
 let host: Awaited<ReturnType<typeof serve>>
 test.describe.configure({ mode: 'serial' })
@@ -54,6 +61,9 @@ test.beforeAll(async ({ browserName }) => {
   writeFileSync(`${at}public/files/still.riv`, stillSquare())
   for (const [name, data] of Object.entries({ photo: photo(), row: row(), bent: bent(), curtain: curtain(), door: door(), gate: gate(), glow: glow(), inside: inside(), lamp: lamp(), letter: letter(), slide: slide(), words: words(), damaged: door().subarray(0, 90) })) writeFileSync(`${at}public/files/${name}.riv`, data)
   writeFileSync(`${at}door.riv`, door())
+  writeFileSync(`${at}bell.riv`, bell(chirp(1)))
+  writeFileSync(`${at}nested.riv`, bell(chirp(1), true))
+  writeFileSync(`${at}public/files/bell.riv`, bell(chirp(1)))
   for (const [name, data] of Object.entries({ row: row(), glow: glow(), inside: inside(), lamp: lamp(), letter: letter(), photo: photo(), bent: bent(), curtain: curtain() })) writeFileSync(`${at}${name}.riv`, data)
   cpSync(new URL('../../vite/example/check.json', import.meta.url), `${at}public/files/line.json`)
   for (const [name, [script, body]] of Object.entries(pages)) {
@@ -88,6 +98,33 @@ for (const name of ['alone', 'before', 'after', 'late', 'lottie', 'built/compile
     expect(wrong.filter((text) => !/late|lottie/.test(name) || !/^bloddie:/.test(text))).toEqual([])
   })
 }
+
+for (const name of ['audio', 'built/audio-built', 'built/nested-built', 'built/audio-import']) test(`${name}: opening the door starts one recording`, async ({ page }) => {
+  await page.addInitScript(tape)
+  await page.goto(`${host.url}${name}.html`)
+  await is(page, '#bell', RED)
+  expect(await page.evaluate(() => window.given.all)).toBe(0)
+  await page.locator('#bell').click()
+  await is(page, '#bell', GREEN)
+  await expect.poll(() => page.evaluate(() => window.given.all)).toBe(1)
+})
+
+test('live playback skips audio downloads and past triggers until sound is on', async ({ page }) => {
+  const { wasm } = watch(page)
+  await page.addInitScript(tape)
+  await page.goto(`${host.url}silent.html`)
+  await is(page, '#bell', RED)
+  const bell = page.locator('#bell')
+  await bell.click()
+  await is(page, '#bell', GREEN)
+  expect(wasm().some(url => url.includes('riv-sound'))).toBe(false)
+  await bell.evaluate((it: any) => it.player.set({ sound: true }))
+  await expect.poll(() => wasm().some(url => url.includes('riv-sound'))).toBe(true)
+  await bell.click()
+  await is(page, '#bell', RED)
+  await bell.click()
+  await expect.poll(() => page.evaluate(() => window.given.all)).toBe(1)
+})
 
 test('a still artboard next to a machine shows one build hint', async ({ page }) => {
   const hints: string[] = []
@@ -204,7 +241,7 @@ test('bytes, and a canvas of your own', async ({ page }) => {
   await page.goto(`${host.url}bytes.html`)
   await is(page, '#bytes', RED)
   await expect.poll(() => page.evaluate(() => (window as any).player?.info?.lastFrame)).toBe(60)
-  await expect.poll(() => page.evaluate(() => (window as any).other?.info?.warnings)).toEqual(['it plays a sound, which Bloddie can\'t do yet, so only its first animation plays'])
+  await expect.poll(() => page.evaluate(() => (window as any).other?.info?.warnings)).toEqual(['a sound is missing or too large and was skipped'])
   expect(wrong).toEqual([])
 })
 

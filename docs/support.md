@@ -176,7 +176,7 @@ If only the state machine is the problem, the build says so. You can then play t
 | Text along a path, text that ends with dots | no | yes | yes |
 | Arabic and other scripts whose letters join | no | yes | yes |
 | Fields that people type into | no | yes | yes |
-| Sound | no | yes | yes |
+| Sound | [embedded MP3, FLAC and WAV, if you turn sound on](../packages/rive/README.md#play-sound) | yes | yes |
 | Information for screen readers ("semantics") | no: the file plays without it, and the build doesn't tell you | yes | yes |
 | Files that ask for Rive's watermark | no | yes | yes |
 

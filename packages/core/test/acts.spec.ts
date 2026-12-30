@@ -2,7 +2,8 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { expect, test, type Page } from '@playwright/test'
-import { listen, tape, zip } from '../../player/test/chirp.ts'
+import { chirp, listen, tape, zip } from '../../player/test/chirp.ts'
+import { bell } from '../../rive/test/make.ts'
 import { adapters } from './adapters.ts'
 import type { Case } from './cases.ts'
 import { kinds, watch } from './page.ts'
@@ -98,6 +99,33 @@ document.body.insertAdjacentHTML('beforeend', markup(item, { id: 'imported', sty
       })
       await expect(page.locator('#' + id)).toHaveAttribute('data-state', 'b')
     }
+    expect(wrong).toEqual([])
+  } finally { host.close() }
+})
+
+for (const [name, make] of Object.entries(adapters)) test(`${name}: compiled dotLottie and Rive tags each play their own sound`, async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium')
+  test.setTimeout(90_000)
+  const adapter = make({ duet: { items: [
+    tag('red.lottie', 'compiled', { 'state-machine': 'red', sound: '' }),
+    { file: 'bell.riv', becomes: 'riv', attributes: { id: 'bell', sound: '', style: 'width:200px;display:block' } },
+  ] } }, `duet-${name}`)
+  writeFileSync(`${adapter.files}red.lottie`, readFileSync(new URL('../../site/src/anim/red.lottie', import.meta.url)))
+  writeFileSync(`${adapter.files}bell.riv`, bell(chirp(1)))
+  const host = await serve((await adapter.build()).folder)
+  const { wrong } = watch(page)
+  try {
+    await page.addInitScript(tape)
+    await page.goto(host.url + adapter.path('duet'))
+    await expect.poll(() => kinds(page)).toEqual([['switch', 'compiled'], ['bell', 'riv']])
+    await page.locator('#bell').click()
+    await expect.poll(() => page.evaluate(() => window.given.all)).toBe(1)
+    await page.locator('#switch').evaluate((it: any) => {
+      it.player.stateMachineSetInput('here', true)
+      it.player.stateMachineSetInput('note', 6)
+      it.player.stateMachineFireEvent('hit')
+    })
+    await expect.poll(() => page.evaluate(() => window.given.all)).toBeGreaterThan(1)
     expect(wrong).toEqual([])
   } finally { host.close() }
 })

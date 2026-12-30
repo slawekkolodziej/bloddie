@@ -86,7 +86,7 @@ priv fn File.joined_up(mut f: File, a: Board, board: u32) {
         let x = f.boards[which]
         if deep > MOST_DEEP || k > MOST_GUESTS || !n.takes(x.nodes.len) { f.lacks.push((board, ENDLESS)); return }
         if k > 0 { for what in f.missing(which) { f.lacks.push((board, what)) } }
-        f.settle(x, n.first, by, host)
+        f.settle(x, n.first, by, host, deep)
         if !n.takes(x.binds.len) { f.lacks.push((board, ENDLESS)); return }
         let own = Span { at: f.binds.len().to_u32(), len: x.binds.len }
         // One of a list that is in no layout has its place itself.
@@ -320,7 +320,7 @@ priv fn File.input_for(mut f: File, mut n: Nest, guest: u64, x: u32, inputs: u32
 }
 
 /// Copies the nodes of an artboard, `by` after `first`, and what they are called.
-priv fn File.settle(mut f: File, x: Board, first: u32, by: u32, host: u32) {
+priv fn File.settle(mut f: File, x: Board, first: u32, by: u32, host: u32, depth: u32) {
     let from = x.nodes.at
     for i in from..from + x.nodes.len {
         let q = f.nodes[i]
@@ -332,7 +332,7 @@ priv fn File.settle(mut f: File, x: Board, first: u32, by: u32, host: u32) {
     // They are in the order of the nodes.
     let (lo, hi) = (0u64, f.tags.len())
     while lo < hi { let mid = (lo + hi) / 2; if f.tags[mid].node < from { lo = mid + 1 } else { hi = mid } }
-    while lo < f.tags.len() && f.tags[lo].node < from + x.nodes.len { let q = f.tags[lo]; f.tags.push(Tag { node: moved_on(q.node, from, first + by), ..q }); lo += 1 }
+    while lo < f.tags.len() && f.tags[lo].node < from + x.nodes.len { let q = f.tags[lo]; f.tags.push(Tag { node: moved_on(q.node, from, first + by), depth, ..q }); lo += 1 }
     let own = Span { at: f.orders.len().to_u32(), len: x.order.len }
     for i in x.order.at..x.order.at + x.order.len { f.orders.push(moved_on(f.orders[i], from, first + by)) }
     f.levels.push(Level { host, root: first + by, own })

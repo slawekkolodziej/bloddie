@@ -86,14 +86,15 @@ const live = ({ still, fonts }: Prepared) => (fonts.length ? undefined : still)
 
 /** By how much the player for compiled files is smaller than the one for .riv files, with the same parts. */
 const SMALLER = 9_000
-const programFor = (it: Prepared, { program, acts }: Riv) => `compiled for the .riv player${acts ? ' with its state machine' : ''}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(program!.data.length)}`)}`
+const programFor = (it: Prepared, { program, acts }: Riv) => `compiled for the .riv player${acts ? ' with its state machine' : ''}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(program!.data.length)}`)}${program?.score ? `${soundSavings(program.audio)}, sound ${kb(program.score.length)} separately` : it.sounds ? SILENT : ''}`
 
 const compiledFor = (backend: Backend, it: Prepared, { film, fonts }: Compiled, open = !!film!.facts.slots) => `compiled for ${backend}, ${it.report.replace(/^[^,]*/, (before) => `${before} -> ${kb(film!.data.length)}`)}${textIn(fonts)}${open ? ', colors in slots can change' : it.slots ? FIXED : ''}${film?.score ? `${soundSavings(film.audio)}, sound ${kb(film.score.length)} separately` : it.sounds ? SILENT : ''}`
 
 /** A fragment stays out of the picture request. Only the worker that plays sound asks for this file. */
-export function filmUrl(name: string, { data, score }: NonNullable<Compiled['film']>, put?: Put, serve?: Page['score']) {
+export function filmUrl(name: string, { data, score }: NonNullable<Compiled['film']>, put?: Put, serve?: Page['score'], program = false) {
   const url = (suffix: string, bytes: Uint8Array) => put?.(name + suffix, bytes) ?? `data:application/octet-stream;base64,${Buffer.from(bytes).toString('base64')}`
-  return url('.bin', data) + (score ? `#sound=${serve?.(score) ?? url('.score', score)}` : '')
+  const picture = program ? put?.(`${name}.${RIVB}`, data) ?? `data:application/x-${RIVB};base64,${Buffer.from(data).toString('base64')}` : url('.bin', data)
+  return picture + (score ? `#sound=${serve?.(score) ?? url('.score', score)}` : '')
 }
 
 /** A fragment tells the shared worker which modules the compiler used. */
@@ -106,7 +107,7 @@ export function linkedUrl(url: string, film: NonNullable<Compiled['film']>) {
 const COMPILED = /\sdata-compiled="(\w+)\/([\w-]+)(\/open)?(\/sound)?"/
 const HEARD = 'data-heard'
 /** The same for .riv files that their own player plays: the build of it, or `none` where nothing can. `near`: loaded when one of them comes near. */
-const RIV = /\sdata-riv="([\w-]+)(\/near)?"/
+const RIV = /\sdata-riv="([\w-]+)(\/near)?(\/sound)?"/
 /** By which packages/rive knows them. */
 export const RIVB = 'rivb'
 /**
@@ -138,6 +139,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     const here: (typeof all)[number] = []
     for await (const tag of tags(html, page, choices)) {
       const { attributes, it } = tag
+      if (it.riv?.warning) choices.warn(tag.path, it.riv.warning)
       let no = choices.objection(attributes, it, left)
       for (const script of no === undefined && !choices.forced(attributes) ? (await said()).scripts : []) {
         const found = mention(script, attributes)
@@ -203,7 +205,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     const some = all.filter(({ path }) => isRivFile(path))
     if (!some.length) return { rest: all, rivs: [] }
     const others = all.filter(({ path }) => !isRivFile(path))
-    const made = await Promise.all(some.map(async (tag) => ({ ...tag, film: undefined, ...(await choices.compile(tag.path, machineOf(tag.attributes))) })))
+    const made = await Promise.all(some.map(async (tag) => ({ ...tag, film: undefined, ...(await choices.compile(tag.path, { ...machineOf(tag.attributes), sound: tag.it.sounds && await heard(tag.attributes) })) })))
     const each = made.map((tag) => ({ ...tag, riv: tag.riv ?? ({ acts: false, problem: tag.problem ?? 'it can\'t be read' } satisfies Riv) }))
     const ways = async (attributes: Attributes) => attributes['state-machine'] === undefined && !attributesNeed(attributes) && !scriptNeeds({ ...(await said()), engine: [] }, [attributes])
     const free = await Promise.all(each.map(async ({ film, attributes }) => !!film && (await ways(attributes))))
@@ -233,7 +235,8 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   const own = ready.length ? rivPlayer(ready.map(({ riv }) => riv), ready.map(({ attributes }) => attributes.render ?? choices.render)) : undefined
   // Whichever script comes first starts it, so all of them have to bring the same.
   const shares = own && ((page.whole && choices.rivs.size > 0) || (await said()).rivs.length > 0)
-  if (shares) for (const { path, attributes } of ready) choices.shareRiv({ path, ...machineOf(attributes), ...(attributes.render && { render: attributes.render }) })
+  const rivSound = ready.some(({ riv }) => riv.program?.score)
+  if (shares) for (const { path, attributes } of ready) choices.shareRiv({ path, ...machineOf(attributes), ...(rivSound && { sound: true }), ...(attributes.render && { render: attributes.render }) })
   rivs.forEach(({ path, it, attributes, no, riv }) => {
     if (!riv.program) {
       choices.warn(path, `can't be played: ${riv.problem}`)
@@ -282,7 +285,7 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
       if (no === undefined) choices.tell(path, it, no, tag.steers ? () => choices.moved(it, controlled()) : undefined)
       const at = rest.indexOf(tag as (typeof rest)[number])
       const riv = rivs.find((it) => it.match === tag.match)?.riv
-      const mark = no === undefined ? ` data-css${tag.steers ? `="${factsOf(it.elements!)}"` : ''}` : riv ? ` data-riv="${!riv.program ? 'none' : !page.put ? RIV_FULL : shares ? 'app' : own!.build}${riv.program && near ? '/near' : ''}"` : player && made?.compiled[at]?.film ? ` data-compiled="${player}${colors[at]?.slots ? '/open' : ''}${colors.some((it) => it.sound) ? '/sound' : ''}"${colors[at]?.sound ? ` ${HEARD}` : ''}` : loud[at] ? ` ${HEARD}` : ''
+      const mark = no === undefined ? ` data-css${tag.steers ? `="${factsOf(it.elements!)}"` : ''}` : riv ? ` data-riv="${!riv.program ? 'none' : !page.put ? RIV_FULL : shares ? 'app' : own!.build}${riv.program && near ? '/near' : ''}${riv.program && rivSound ? '/sound' : ''}"${riv.program?.score ? ` ${HEARD}` : ''}` : player && made?.compiled[at]?.film ? ` data-compiled="${player}${colors[at]?.slots ? '/open' : ''}${colors.some((it) => it.sound) ? '/sound' : ''}"${colors[at]?.sound ? ` ${HEARD}` : ''}` : loud[at] ? ` ${HEARD}` : ''
       html = html.slice(0, match.index) + match[0].replace(/\s*>$/, `${mark}>`) + html.slice(match.index + match[0].length)
     }
     return html
@@ -342,13 +345,12 @@ export async function fill(html: string, page: Page, choices: Choices) {
       if (attributes['data-css']) startCss = `<script type="module" src="${ours(runtime('').css)}" data-bloddie-css></script>`
     } else if (RIV.exec(match[0])?.[1] === 'none') tag = match[0].replace(RIV, '').replace(SRC, '')
     else if (RIV.test(match[0])) {
-      const [, known, near] = RIV.exec(match[0])!
+      const [, known, near, sound] = RIV.exec(match[0])!
       const build = known === 'app' ? (choices.rivApp() ?? (await choices.settleRiv())) : known!
-      const files = rivRuntime(build)
-      const riv = (await choices.compile(path, machineOf(attributes))).riv!
+      const files = rivRuntime(build, !!sound || (known === 'app' && choices.rivSound()))
+      const riv = (await choices.compile(path, { ...machineOf(attributes), sound: HEARD in attributes })).riv!
       if (!rivPlays(build, riv)) throw new Error(`${choices.name(path)} needs another .riv player than the imports in the scripts of this page. Import this file in one of these scripts too, with "?bloddie".`)
-      const { data } = riv.program!
-      const src = page.put?.(`${it.name}.${RIVB}`, data) ?? `data:application/x-${RIVB};base64,${Buffer.from(data).toString('base64')}`
+      const src = filmUrl(it.name, riv.program!, page.put, page.score, true)
       const urls = `data-worker-url="${ours(files.worker)}" data-wasm-url="${ours(files.wasm)}"`
       if (known !== 'app' || !page.rivApp) own.riv = [build, ours(files.wasm)]
       startRiv = near ? `<script type="module" src="${ours(files.gate)}" data-bloddie-gate data-page="${ours(files.page)}" ${urls}></script>` : known === 'app' && page.rivApp ? `<script type="module" src="${page.rivApp}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie-riv ${urls}></script>`
@@ -357,7 +359,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
         const restful = isRestful(!!it.still, attributes)
         rivUrgent = { worker: ours(files.worker), urls: (rivUrgent?.urls ?? new Set()).add(ours(files.wasm)).add(src), restful: (rivUrgent?.restful ?? true) && restful }
       }
-      tag = written(match[0].replace(RIV, near ? ' data-css' : ''), animation, attributes)
+      tag = written(match[0].replace(RIV, near ? ' data-css' : '').replace(` ${HEARD}`, ''), animation, attributes)
       if (near) tag = tag.replace(' src=', ' data-rivb=')
     } else {
       const [, kind, build, open, sound] = COMPILED.exec(match[0]) ?? []
@@ -484,11 +486,13 @@ export async function imported(path: string, query: string, choices: Choices, pu
   }
   const riv = rivImport(`${path}?${query}`)
   if (riv) {
-    const { program, ...made } = (await choices.compile(path, machineOf(attributes))).riv ?? { acts: false, problem: it.riv?.problem }
+    const { program, ...made } = (await choices.compile(path, { ...machineOf(attributes), sound: !!riv.sound })).riv ?? { acts: false, problem: it.riv?.problem }
+    if (made.warning) choices.warn(path, made.warning)
     if (!program) throw new Error(`${choices.name(path)} can't be played: ${made.problem}.`)
     choices.shareRiv(riv)
     how = () => programFor(it, { ...made, program })
-    all.src = put?.(`${it.name}.${RIVB}`, program.data) ?? `data:application/x-${RIVB};base64,${Buffer.from(program.data).toString('base64')}`
+    all.src = filmUrl(it.name, program, put, serve, true)
+    if (program.score) all.sound = true
   }
   if (it.elements) {
     const elements = placed(it, put)
