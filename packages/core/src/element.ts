@@ -107,22 +107,3 @@ if (typeof customElements === 'object') {
   if (!known) customElements.define('bloddie-player', BloddiePlayer)
   else known.player?.(Player.Player)
 }
-
-/** In a mixed app only some imported URLs have tapes. A new URL keeps its original reader. */
-export function start(pairs: string) {
-  if (!globalThis.document || !pairs) return
-  const urls = pairs.split('|')
-  const files = new Map<string, string>()
-  for (let i = 0; i < urls.length; i += 2) files.set(new URL(urls[i]!, document.baseURI).href, urls[i + 1]!)
-  const element = customElements.get('bloddie-player') as typeof BloddiePlayer
-  const Base = element.Player
-  element.Player = class extends Base {
-    constructor(...args: ConstructorParameters<typeof Base>) {
-      const [canvas, options] = args
-      const src = typeof options.src === 'string' && files.get(new URL(options.src, document.baseURI).href)
-      super(canvas, src ? { ...options, src } : options)
-    }
-  }
-}
-
-if (typeof customElements === 'object') start(document.querySelector<HTMLScriptElement>('script[data-linked]')?.dataset.linked ?? '')

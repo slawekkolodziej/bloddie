@@ -141,7 +141,7 @@ export async function finish({ config, root, folder, player, app, live, rivApp, 
       if (compiled && own) for (const { path, colors } of choices.auto.films()) choices.share(path, choices.render as Backend, colors, true)
       if (compiled && choices.auto.linked && live) {
         const films = choices.auto.films().flatMap(({ path, film, colors }) => [urls.get(colors)!, linkedUrl(filmUrl(basename(path, extname(path)), film, put), film)])
-        start = `<script type="module" src="${url(basename(live))}" data-linked="${films.join('|')}"></script>`
+        start = `<script type="module" src="${url(basename(live))}" data-films="${films.join('|')}"></script>`
       } else if (compiled && (own || !app)) {
         const player = own ? await choices.settle(codeOf(together)) : choices.app()!
         const { films: page, worker, wasm, acts } = runtime(player.build, player.sound)
