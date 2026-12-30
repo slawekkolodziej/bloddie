@@ -14,7 +14,7 @@ so the build knows to include the original reader.
 These are five cold Chromium runs per case against `63a3bf9f`, with the production element, worker and wasm.
 The page requests every animation with priority, at 128 CSS pixels. It uses the files below, in order.
 Sizes include HTML and animations, in KiB gzip/Brotli. Times are median milliseconds to the first frame,
-then to two frames from every animation. The two connections use 150 and 170 ms latency respectively.
+then to two frames from every animation. The two connections use 150 and 170 ms latency respectively. These runs precede the Rive merges below.
 
 |Page|Before|After|1.6 Mbit/s before → after|9 Mbit/s before → after|
 |---|---|---|---|---|
@@ -36,7 +36,7 @@ contributions before gzip. The machine event loop now ships once in `machine.js`
 
 ## Check the limits of the change
 
-The compiler, all ten finished wasm files including the machine runtime, and all nine wasm levels and patches
+Before the Rive sound and watermark merges, the compiler, all ten finished wasm files including the machine runtime, and all nine wasm levels and patches
 matched the control byte for byte. So did `page.js` and `raster.js` in the compiled page above. Across all
 28 specialized JavaScript bundles, 18 differed. Two changed length by two bytes. The largest gzip increase
 was four bytes. The whole set therefore fails a byte-for-byte comparison.
@@ -48,7 +48,43 @@ all imports when one entry needs both readers. Standalone compiled tags keep the
 
 To compare original files, run `node scripts/one-core/parity.mjs PATH` with the old `engine.whole.wasm` as `PATH`.
 It skips holdouts. It checked 22,686 frames in 7,562 open files. Six files were missing. The separate comparison
-against specialized renderers covered 20 compiled files, at three frames each. Neither comparison found a difference.
+against specialized renderers covered 1,000 open JSON files up to 50,000 bytes. It compared 96 × 96 pixels
+at 0%, 37% and 79% of each animation. Both readers received the same placeholder pixels for embedded images.
+All 3,000 frames matched. This checks rendering separately from browser image decoding.
+
+## Check the shipped files after merging Rive sound and watermarks
+
+The same production pages now transfer the following sizes in KiB. The front page includes fonts, HTML,
+images and scripts at 1280 × 720, before scrolling. Each resource was compressed separately.
+
+|Page|gzip|Brotli|
+|---|---:|---:|
+|Compiled|38.92|34.98|
+|Original|106.98|93.66|
+|Original and one film|121.08|106.75|
+|Original and five films|123.89|109.50|
+|Original and twenty films|130.96|116.27|
+|Front page|134.01|120.86|
+
+Against the earlier control, all ten finished Lottie wasm files still match. The nine levels and patches
+changed, with the largest gzip increase in `acts-full.patch.wasm` (192 bytes). Of 28 specialized scripts,
+27 changed. The largest increase was 142 bytes in `page-acts-sound.js`. Plain `page.js` shrank by 98 bytes.
+
+The front page starts with the base and a patch. The machine script, its wasm and the score wait for
+the singing cell. The compiled page and worker still include the code that connects to those files.
+Moving sound, interaction and score handling into separate imports left 356 extra gzip bytes on the page
+and 2,640 in the worker compared with the plain raster player. Even substituting the plain renderer and
+omitting the code to load its replacement left 164 extra worker bytes. Together that is 520 bytes,
+above the 0.3 KB limit. We kept the existing builds. Pages without those features pay no extra bytes.
+
+The linked worker shares the download cache and allocator interface with the other readers. It streams
+films with images so playback can start while later images arrive. The build worker runs conversions.
+Rive still uses its own program reader, and finished Lottie players keep their smaller machine runtime.
+The visual tests use `engine.whole.wasm` locally. The package check rejects it in the npm archive.
+
+The live Rive worker fetches eight small readers that the packer used to replace with a build-only archive.
+Restoring their URLs adds 0.27 MB packed. With the watermark readers, the package is 5.76 MB packed and
+12.25 MB unpacked. The new limits are 5.8 and 12.3 MB. A page only requests the readers it uses.
 
 ## Measure the linked build
 
