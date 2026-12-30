@@ -93,14 +93,14 @@ A page with one small animation, next to [lottie-web](https://github.com/airbnb/
 | | Download, zipped | Main thread busy, per second |
 |---|---|---|
 | Bloddie, as CSS | 6.9 KB | under 1 ms |
-| Bloddie, compiled | 45.1 KB | 1 ms |
-| lottie-web light | 47.8 KB | 45 ms |
-| lottie-web | 77.0 KB | 29 ms |
-| Bloddie, full engine | 91.7 KB | 1 ms |
+| Bloddie, compiled | 44.8 KB | under 1 ms |
+| lottie-web light | 47.8 KB | 12 ms |
+| lottie-web | 77.0 KB | 12 ms |
+| Bloddie, original file | 95.4 KB | under 1 ms |
 
-The full engine is the largest, so a build uses it only for files that need it. Of 4,238 animations from live websites, 1,118 became CSS and 99 needed the engine.
+Playing the original file takes the most, so a build does that only for files that need it. Of 4,238 animations from live websites, 1,118 became CSS and 99 stayed as they were.
 
-Measured in Chromium on 26 December 2026, on a processor slowed down four times, with [this script](packages/site/scripts/measure.ts). There are [more measurements](packages/visual), some from a phone.
+Measured in Chromium on 30 December 2026, on a processor slowed down four times, with [this script](packages/site/scripts/measure.ts). There are [more measurements](packages/visual), some from a phone.
 
 ## Building it
 
