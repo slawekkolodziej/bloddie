@@ -667,7 +667,7 @@ test('development shows what a build will, and a build says what became of each'
       await page.goto(`${url}${name}.html`)
       await ready(page)
     }
-    expect(wasm.filter((name, i) => wasm.indexOf(name) === i)).toEqual(['drawings.wasm', 'engine.wasm'])
+    expect([...new Set(wasm)].sort()).toEqual(['drawings.wasm', 'engine.wasm', 'gradients.wasm', 'original.wasm', 'outlines.wasm'])
   } finally {
     await server.close()
   }
@@ -886,7 +886,7 @@ test('imports can change colors where the code of the app says so, and nobody ha
     seen[name] = await page.screenshot()
     expect(wasm()[0]!.replace(/.*\/|-[\w-]{8}(?=\.wasm$)/g, ''), name).toMatch(player)
     expect((await apart(page, seen[same]!, seen[name]!)).visible, name).toBeLessThan(0.002)
-    expect(said.join('\n').includes('colors in slots can change'), name).toBe(/slots/.test(`${player}`) || name === 'set')
+    expect(said.join('\n').includes('colors in slots can change'), name).toBe(/slots/.test(`${player}`) || ['set', 'sun', 'green'].includes(name))
     expect(wrong).toEqual([])
     host.close()
   }

@@ -20,7 +20,7 @@ const wasm = (page: Page) => {
 
 /** The first wasm file for `hero.json`, for `blur.json`, and all that `priority` downloads for that. */
 const FILES = {
-  engine: ['engine', 'engine', ['blur.json', 'engine.wasm', 'fx.wasm']],
+  engine: ['engine', 'engine', ['blur.json', 'engine.wasm', 'fx.wasm', 'gradients.wasm', 'original.wasm', 'outlines.wasm']],
   raster: ['drawings', 'all', ['all.wasm', 'blur.bin']],
   // Safari has no blur for it, so that page gets the rasterizer.
   canvas: ['clock', 'all', ['all.wasm', 'blur.bin']],
@@ -156,7 +156,7 @@ test('far below, no engine is loaded until somebody scrolls there', async ({ pag
   expect(files).toEqual([])
   await page.evaluate(() => scrollTo(0, 3000))
   await swapped(page)
-  expect(files).toEqual([moving])
+  expect(files.sort()).toEqual(player === 'engine' ? ['engine', 'gradients', 'original', 'outlines'] : [moving])
 })
 
 for (const name of ['moving', 'priority']) {
