@@ -485,7 +485,7 @@ for (const name of names) {
         `${other.replace('orbit.json: engine, 0.7 KB, still 0.6 KB', 'line.json: engine, 0.4 KB, still 0.2 KB')}a line changes`,
         'line.json: engine, 0.4 KB, still 0.2 KB; not compiled: swap.js needs the engine for a new src (change.js:5); not CSS: a line changes',
         'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',
-        'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, a script of 4.2 KB for all of them',
+        'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, a script of 4.1 KB for all of them',
         'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, no player',
         'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, still 0.6 KB; not CSS: you asked for raster',
         'orbit.json: engine, 0.7 KB, still 0.6 KB; not CSS: you asked for engine',
