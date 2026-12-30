@@ -24,7 +24,8 @@ interface UnifiedReelExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory
   blood_alloc(len: number, align: number): number
   blood_free(ptr: number, len: number): void
-  rl_load(ptr: number, len: number, modules: number): bigint
+  tn_shared(): bigint
+  rl_load(ptr: number, len: number, modules: number, shared: bigint): bigint
   rl_unload(h: bigint): void
   rl_image(h: bigint, index: number, w: number, height: number, rgba: number, len: number): number
   rl_view(h: bigint, w: number, height: number, fit: number, ax: number, ay: number, unit: number, mat: number, n: number): number
@@ -107,11 +108,12 @@ class Reader extends Player {
   #load: (ptr: number, len: number, mask: number) => bigint
 
   constructor(raw: UnifiedReelExports) {
+    const shared = raw.tn_shared()
     super({
       memory: raw.memory,
       blood_alloc: raw.blood_alloc,
       blood_free: raw.blood_free,
-      tn_load: (p, n) => raw.rl_load(p, n, 0),
+      tn_load: (p, n) => raw.rl_load(p, n, 0, shared),
       tn_unload: (h) => raw.rl_unload(h),
       tn_image: (h, i, w, height, rgba, len) => raw.rl_image(h, i, w, height, rgba, len),
       tn_view: (h, w, height, fit, ax, ay, unit, mat, n) => raw.rl_view(h, w, height, fit, ax, ay, unit, mat, n),
@@ -120,7 +122,7 @@ class Reader extends Player {
       tn_render: (h, fresh, px, len, rect, n) => raw.rl_render(h, fresh, px, len, rect, n),
       tn_machine: (h, op, a, b, out, n) => raw.rl_machine(h, op, a, b, out, n),
     } as Exports)
-    this.#load = (p, n, m) => raw.rl_load(p, n, m)
+    this.#load = (p, n, m) => raw.rl_load(p, n, m, shared)
   }
 
   override async load(input: Uint8Array): Promise<Acting> {
@@ -145,9 +147,8 @@ class Reader extends Player {
 }
 
 const neededParts = (mask: number): Part[] => {
-  const list: Part[] = ['reel']
-  if (mask & (1 << 21)) list.push('lines')
-  if (mask & ((1 << 19) | (1 << 20) | (1 << 23) | 2 | (1 << 26))) list.push('drawings')
+  const list: Part[] = ['lines', 'reel']
+  if (mask & ((1 << 19) | (1 << 20) | (1 << 23) | 2 | 64 | (1 << 25) | (1 << 26))) list.push('drawings')
   if (mask & (64 | (1 << 25))) list.push('images')
   if (mask & (2 | (1 << 26))) list.push('fx')
   if (mask & (1 << 29)) list.push('acts')

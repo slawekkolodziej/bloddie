@@ -17,10 +17,12 @@ export function playerSizes(workerOf: (build: string) => string, workerFor: (bui
 
   const unified = (build: string, sound: boolean, lottieActs = false): Parts => {
     const riv = /^(acts|reel)-/.test(build)
-    const wasms = ['engine.wasm', ...filmModuleNames(maskOfBuild(build))]
+    const mask = maskOfBuild(build)
+    const wasms = ['engine.wasm', ...filmModuleNames(mask)]
+    const needsFilm = !riv && (lottieActs || !!(mask & (64 | 128 | 256)))
     const items: Parts = [
       ['page script', size('index.js', 'element.js')],
-      ['worker script', size('worker.js', riv ? 'reel.js' : 'film.js')],
+      ['worker script', size('worker.js', ...(riv ? ['reel.js'] : needsFilm ? ['film.js'] : []))],
       ['engine', size(...wasms)],
     ]
     if (build.startsWith('acts-')) items.splice(2, 0, ['interaction', size('interact.js')])

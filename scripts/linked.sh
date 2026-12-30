@@ -39,13 +39,14 @@ cp scripts/rig.blood "$tmp/blood/engine/rig.blood"
 sed -i 's/^@export(.*)/@inline(always)/' "$tmp/blood/tiny/abi.blood" "$tmp/blood/tiny/slots.blood" "$tmp/blood/reel/abi.blood"
 cp scripts/linked.blood "$tmp/blood/tiny/linked.blood"
 sed -e 's/^namespace both/namespace engine/' \
-    -e 's/tn_load(data: \[u8\])/tn_load(data: [u8], modules: u32)/' \
-    -e 's/tiny\.tn_load(data)/tiny.load_with(data, modules)/' \
-    -e 's/rl_load(data: \[u8\])/rl_load(data: [u8], modules: u32)/' \
-    -e 's/reel\.tn_load(data)/reel.load_with(data, modules)/' \
+    -e 's/tn_load(data: \[u8\])/tn_load(data: [u8], modules: u32, shared: u64)/' \
+    -e 's/tiny\.tn_load(data)/tiny.load_with(data, modules, shared)/' \
+    -e 's/rl_load(data: \[u8\])/rl_load(data: [u8], modules: u32, shared: u64)/' \
+    -e 's/reel\.tn_load(data)/reel.load_with(data, modules, shared)/' \
     scripts/levels/both/both.blood > "$tmp/blood/engine/compiled.blood"
-grep -qF 'tiny.load_with(data, modules)' "$tmp/blood/engine/compiled.blood"
-grep -qF 'reel.load_with(data, modules)' "$tmp/blood/engine/compiled.blood"
+printf '\n@export("tn_shared")\npub fn tn_shared() -> u64 { raster.new_shared() }\n' >> "$tmp/blood/engine/compiled.blood"
+grep -qF 'tiny.load_with(data, modules, shared)' "$tmp/blood/engine/compiled.blood"
+grep -qF 'reel.load_with(data, modules, shared)' "$tmp/blood/engine/compiled.blood"
 
 # Preserve these entry points only here. Finished builds inline them.
 sed -i '/^priv fn line(/i @inline(never)' "$tmp/blood/eval/stroke.blood"

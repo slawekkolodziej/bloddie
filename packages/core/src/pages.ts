@@ -99,7 +99,7 @@ export function filmUrl(name: string, { data, score }: NonNullable<Compiled['fil
 
 /** A fragment tells the shared worker which modules the compiler used. */
 export function linkedUrl(url: string, film: NonNullable<Compiled['film']>) {
-  const mask = rendererMask(partsOf(film.facts))
+  const mask = rendererMask(partsOf(film.facts)) | (film.facts.slots ? 128 : 0) | (film.facts.acted ? 512 : 0)
   return url.replace(/#sound=|$/, (end) => `#film=${mask}${end}`)
 }
 

@@ -1,7 +1,7 @@
 /** A typed face for the WebAssembly ABI (docs/abi.md). Nothing here knows about canvases or the page. */
 import { Cmd, filmMask, rivMask } from '../protocol.ts'
 import type { AnimationInfo } from '../types.ts'
-import { bit, expand, loadActs, loadFilm, loadMachine, loadReel, once, parts, type Part } from './load.ts'
+import { bit, expand, FILM_PARTS, loadActs, loadFilm, loadMachine, loadReel, once, parts, RICH_FILM, type Part } from './load.ts'
 import { ZIP } from './modules.ts'
 
 export interface Heap {
@@ -30,7 +30,8 @@ export interface Exports extends Heap {
   bl_sound(h: bigint, data: number, len: number, name: number, nameLen: number, out: number, n: number): number
   bl_theme(h: bigint, id: number, name: number, len: number): number
   bl_slot(h: bigint, id: number, name: number, nameLen: number, json: number, jsonLen: number): number
-  tn_load(ptr: number, len: number, mask: number): bigint
+  tn_shared(): bigint
+  tn_load(ptr: number, len: number, mask: number, shared: bigint): bigint
   tn_unload(h: bigint): void
   tn_view(h: bigint, w: number, height: number, fit: number, ax: number, ay: number, unit: number, mat: number, n: number): number
   tn_command(h: bigint, cmd: number, a: number, b: number): number
@@ -85,6 +86,8 @@ export const check = (code: number) => {
 
 /** Bytes for the numbers of an answer. */
 const SCRATCH = 64
+
+const utf8 = new TextDecoder()
 
 /** The two readers use the same allocator and pass answers through a scratch buffer. */
 export class Memory<T extends Heap> {
@@ -154,10 +157,12 @@ class BasicFilm extends Memory<Exports> {
   waits = 0
   modules = 0
   mask: number
+  shared: bigint
 
-  constructor(exports: Exports, mask: number) {
+  constructor(exports: Exports, mask: number, shared: bigint) {
     super(exports)
     this.mask = mask
+    this.shared = shared
   }
 
   needs() { return 0 }
@@ -167,14 +172,14 @@ class BasicFilm extends Memory<Exports> {
   async load(packed: Uint8Array) {
     const data = new Uint8Array(await new Response(new Response(packed as BlobPart as BodyInit).body!.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())
     const w = new Uint32Array(data.buffer, 0, 5)
-    const [width, height, frameRate, firstFrame, lastFrame] = new Float32Array(data.buffer, 20, 5) as unknown as number[]
-    const more = JSON.parse(new TextDecoder().decode(data.subarray(40 + w[0]! * 4 + w[1]! + w[2]! + w[3]! + w[4]!)) || '{}')
+    const f = new Float32Array(data.buffer, 20, 5)
+    const more = JSON.parse(utf8.decode(data.subarray(40 + w[0]! * 4 + w[1]! + w[2]! + w[3]! + w[4]!)) || '{}')
     const info: AnimationInfo = {
-      width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame!,
-      duration: (lastFrame! - firstFrame!) / frameRate!, markers: [], themes: [], warnings: [], ...more,
+      width: f[0]!, height: f[1]!, frameRate: f[2]!, firstFrame: f[3]!, lastFrame: f[4]!,
+      duration: (f[4]! - f[3]!) / f[2]!, markers: [], themes: [], warnings: [], ...more,
       settings: { autoplay: false, loop: false, speed: 1, direction: 1, bounce: false, stateMachine: false, ...more.settings },
     }
-    const h = this.lend(data, (ptr) => this.x.tn_load(ptr, data.length, this.mask))
+    const h = this.lend(data, (ptr) => this.x.tn_load(ptr, data.length, this.mask, this.shared))
     if (!h) throw new WebAssembly.RuntimeError(FULL)
     return { h, info, said: new Set<string>() }
   }
@@ -191,14 +196,15 @@ class BasicFilm extends Memory<Exports> {
   slot(f: { said: Set<string> }, _: string, v: string) { if (v) this.no(f, 'setSlot()') }
   theme(f: { said: Set<string> }, v: string) { if (v) this.no(f, 'themes') }
   no({ said }: { said: Set<string> }, what: string) {
-    if (!said.has(what)) {
-      said.add(what)
-      throw new EngineError(`A compiled animation has no ${what}. Use the engine: add render="engine" to the tag, or import the file with "?bloddie&render=engine"`)
-    }
+    if (said.has(what)) return
+    said.add(what)
+    throw new EngineError(`A compiled animation has no ${what}. Use the engine: add render="engine" to the tag, or import the file with "?bloddie&render=engine"`)
   }
   tick({ h }: { h: bigint }, now: number): number {
     const bits = check(this.x.tn_tick(h, now, this.scratch, 2))
-    ;[this.frame, this.loops] = this.floats() as unknown as [number, number]
+    const f = this.floats()
+    this.frame = f[0]!
+    this.loops = f[1]!
     return bits
   }
   render({ h }: { h: bigint }, fresh: boolean, px: number, size: number): boolean {
@@ -220,6 +226,7 @@ export class Engine extends Memory<Exports> {
   #extend: Core['extend']
   #coming = new Map<Part, Promise<void>>()
   #h = 0n
+  #shared = 0n
   #films = new Map<number, Promise<Engine>>()
   #reels = new Map<number, Promise<Engine>>()
   acts = () => Promise.all([loadActs(), loadMachine()])
@@ -227,6 +234,11 @@ export class Engine extends Memory<Exports> {
   constructor({ exports, extend }: Core) {
     super(exports)
     this.#extend = extend
+  }
+
+  /** One shared raster.Renderer + dlist.List handle per worker instance across all compiled Lottie and Rive animations. */
+  #pool() {
+    return (this.#shared ||= this.x.tn_shared?.() ?? 0n)
   }
 
   /** Each reader owns its handles. All borrow this unified wasm instance and its installed modules. */
@@ -238,22 +250,22 @@ export class Engine extends Memory<Exports> {
       return once(this.#reels, need, async () => {
         const [reel, missing] = await Promise.all([loadReel(), this.extend(need)])
         if (missing.length) throw new Error(missing.join(', '))
-        return reel.reader(this.x, need)
+        return reel.reader(this.x, need, this.#pool())
       })
     }
     const film = filmMask(url)
     if (film === undefined) return this
-    const need = film & ((1 << 19) | (1 << 20) | (1 << 21) | (1 << 23) | (1 << 25) | (1 << 26) | 66)
-    const rich = !!(film & (64 | 128 | 256))
+    const need = film & FILM_PARTS
+    const rich = !!(film & RICH_FILM)
     return once(this.#films, rich ? need | 1 : need, async () => {
       if (!rich) {
         const missing = need ? await this.extend(need) : []
         if (missing.length) throw new Error(missing.join(', '))
-        return new BasicFilm(this.x, need) as unknown as Engine
+        return new BasicFilm(this.x, need, this.#pool()) as unknown as Engine
       }
       const [mod, missing] = await Promise.all([loadFilm(), need ? this.extend(need) : Promise.resolve([])])
       if (missing.length) throw new Error(missing.join(', '))
-      return mod.reader(this, this.x, need)
+      return mod.reader(this, this.x, need, this.#pool())
     })
   }
 
@@ -358,7 +370,7 @@ export class Engine extends Memory<Exports> {
     const length = read(0, 0)
     const text = this.lend(new Uint8Array(length), (ptr) => {
       read(ptr, length)
-      return new TextDecoder().decode(this.bytes.subarray(ptr, ptr + length))
+      return utf8.decode(this.bytes.subarray(ptr, ptr + length))
     })
     const [a, b] = this.numbers(2)
     return { text, a: a!, b: b! }

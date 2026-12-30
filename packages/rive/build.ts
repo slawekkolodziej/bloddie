@@ -104,7 +104,7 @@ if (live) {
   const worker = `${outdir}/riv-worker.js`
   writeFileSync(worker, emitted(readFileSync(worker, 'utf8')))
   if (!process.argv.includes('--js')) await promisify(execFile)('sh', ['scripts/build-translator.sh', outdir], { cwd: here('../..') })
-} else if (!process.argv.includes('--js')) await Promise.all(Object.entries(wasm).map(([name, [parts]]) => promisify(execFile)(here('../../scripts/build-reel-wasm.sh'), [`${outdir}/${name}.wasm`, ...parts])))
+} else if (!process.argv.includes('--js')) for (const [name, [parts]] of Object.entries(wasm)) await promisify(execFile)(here('../../scripts/build-reel-wasm.sh'), [`${outdir}/${name}.wasm`, ...parts])
 
 const limits: Record<string, number> = { ...(live ? { 'riv.js': 6, 'riv-worker.js': 13, 'riv.wasm': 103.4, 'riv-sound.wasm': 2.2, 'riv-watermark.wasm': 1.55, 'riv-text.wasm': 38.5, 'riv-layouts.wasm': 24, 'riv-data.wasm': 11, 'riv-nested.wasm': 11.5 } : { 'page.js': 6.6, 'canvas.js': 10.2 }), ...Object.fromEntries(Object.entries(wasm).map(([name, [, limit]]) => [`${name}.wasm`, limit])) }
 let over = false

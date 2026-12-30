@@ -4,13 +4,16 @@ lines    8.0  geom.stroke geom.dash geom.trim_run tiny.trace eval.line
 drawings 12.5 raster.build_ramp raster.gradient_row raster.solid_of_row raster.load_gradient raster.blend_row eval.gradient raster.replay_layer raster.fill_dst_in raster.composite raster.sum_row raster.prepare_backdrop raster.add_part raster.copy_area raster.Surface.rest raster.mix_ramp raster.mark_push_layer raster.mark_pop_fx tiny.layer tiny.paint_gradient tiny.matte
 # Readers that plug into the same base engine on demand.
 original 41.0 bl_engine_new bl_have bl_load bl_unload bl_info bl_needs bl_tick bl_render bl_view bl_command bl_slot bl_theme bl_string bl_image bl_image_want bl_glyph bl_glyph_want bl_sound bl_machine
-> 'precomps nest too deeply' 'too many large slots'
+> 'precomps nest too deeply' 'precomps nest too deeply'
+> 'too many large slots' 'too many large slots'
 > 'circular layer references' 'circular layer references'
 > 'circular precomp' 'missing precomp'
-> 'unknown shape type' '[object Object]'
+> 'unknown shape type' 'missing image'
+> '[object Object]' '[object Object]'
 reel     30.0 +lines rl_load rl_info rl_unload rl_image rl_view rl_command rl_tick rl_render rl_sheet
 > 'Drrrrrr' 'dcr'
 > 'Pprrrn' 'nnnmrn'
 > 'pmrnnn' 'Dmm'
+> 'drcc' 'of?a'
 > 'n(pmr)' 'rrn(cc)'
 acts     26.0 +reel rl_machine reel.load_table reel.open_intro reel.acting reel.Acting.start reel.Acting.command reel.Acting.settle reel.Acting.tick reel.Acting.moved reel.Acting.shown reel.Intro.advance

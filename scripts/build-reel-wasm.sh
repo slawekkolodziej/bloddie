@@ -12,7 +12,7 @@ built=0
 sheet=false
 if [ "${1:-}" = sheet ]; then sheet=true; shift; set -- "$@" LINES RAMPS; fi
 acts=false
-if [ "${1:-}" = acts ]; then acts=true; shift; fi
+if [ "${1:-}" = acts ]; then acts=true; shift; set -- "$@" ACTS; fi
 intro=false
 if [ "${1:-}" = watermark ]; then intro=true; shift; fi
 extra=true

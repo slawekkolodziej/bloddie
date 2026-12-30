@@ -5,9 +5,9 @@ import type { Engine, Exports } from './engine.ts'
 import type { Animation } from './animation.ts'
 import { MACHINE } from './modules.ts'
 
-export function reader(owner: Engine, exports: Exports, mask: number): Engine {
-  const x = exports as unknown as Tape & { tn_load(p: number, n: number, mask: number): bigint }
-  const films = new Films({ ...x, tn_load: (p: number, n: number) => x.tn_load(p, n, mask) })
+export function reader(owner: Engine, exports: Exports, mask: number, shared: bigint): Engine {
+  const x = exports as unknown as Tape & { tn_load(p: number, n: number, mask: number, shared: bigint): bigint }
+  const films = new Films({ ...x, tn_load: (p: number, n: number) => x.tn_load(p, n, mask, shared) })
   return Object.assign(films, {
     images: Promise.resolve({ show }),
     async startMachine(animation: Animation) {

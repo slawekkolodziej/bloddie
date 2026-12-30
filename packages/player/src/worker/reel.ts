@@ -6,7 +6,7 @@ import type { Animation } from './animation.ts'
 import type { Engine, Exports } from './engine.ts'
 
 interface UnifiedReelExports extends Exports {
-  rl_load(ptr: number, len: number, modules: number): bigint
+  rl_load(ptr: number, len: number, modules: number, shared: bigint): bigint
   rl_unload(h: bigint): void
   rl_image(h: bigint, index: number, w: number, height: number, rgba: number, len: number): number
   rl_view(h: bigint, w: number, height: number, fit: number, ax: number, ay: number, unit: number, mat: number, n: number): number
@@ -16,13 +16,13 @@ interface UnifiedReelExports extends Exports {
   rl_machine(h: bigint, op: number, a: number, b: number, out: number, n: number): number
 }
 
-export function reader(exports: Exports, mask: number): Engine {
+export function reader(exports: Exports, mask: number, shared: bigint): Engine {
   const x = exports as UnifiedReelExports
   const adapted: ReelExports = {
     memory: x.memory,
     blood_alloc: x.blood_alloc,
     blood_free: x.blood_free,
-    tn_load: (p, n) => x.rl_load(p, n, mask),
+    tn_load: (p, n) => x.rl_load(p, n, mask, shared),
     tn_unload: (h) => x.rl_unload(h),
     tn_image: (h, i, w, height, rgba, len) => x.rl_image(h, i, w, height, rgba, len),
     tn_view: (h, w, height, fit, ax, ay, unit, mat, n) => x.rl_view(h, w, height, fit, ax, ay, unit, mat, n),

@@ -104,8 +104,9 @@ for (const name of ['alone', 'before', 'after', 'late', 'lottie', 'built/compile
     }
     if (/before|after|late|lottie/.test(name)) await plays(page, '#line')
     if (name === 'alone') {
-      expect(wasm()).toHaveLength(4)
+      expect(wasm()).toHaveLength(5)
       expect(wasm().some(url => /engine/.test(url))).toBe(true)
+      expect(wasm().some(url => /lines/.test(url))).toBe(true)
       expect(wasm().some(url => /reel/.test(url))).toBe(true)
       expect(wasm().some(url => /acts/.test(url))).toBe(true)
     }
@@ -279,7 +280,7 @@ for (const name of ['images', 'built/pictures', 'built/photo']) test(`${name}: i
   if (name !== 'built/photo') {
     await page.locator('#curtain').click()
     await is(page, '#curtain', GREEN)
-    expect(wasm()).toHaveLength(name === 'images' ? 5 : 4)
+    expect(wasm()).toHaveLength(name === 'images' ? 7 : 6)
   }
   expect(wrong).toEqual([])
 })

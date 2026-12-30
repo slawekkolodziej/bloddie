@@ -21,7 +21,8 @@ pub struct Player {
     priv outline: geom.Path
     priv scratch: geom.Scratch
     priv list: dlist.List
-    priv renderer: raster.Renderer
+    pub modules: u32
+    priv own_renderer: Option<Box<raster.Renderer>>
     priv surface: raster.Surface
 }
 
@@ -29,22 +30,44 @@ pub fn Player.new(data: [u8]) -> Player {
     Player {
         tape: if dlist.built(dlist.PIXELS) { unpack(data) } else { [] }, at: 0, t: 0.0, v: [], mats: [], left: geom.NOWHERE, sizes: []
         dash: [], path: geom.Path.new(), line: geom.Path.new(), outline: geom.Path.new(), scratch: geom.Scratch.new()
-        list: dlist.List.new(), renderer: raster.Renderer.new(), surface: raster.Surface.new()
+        list: dlist.List.new(), modules: dlist.ALL_PARTS, own_renderer: .None, surface: raster.Surface.new()
     }
 }
 
 /// Straight RGBA8. Images without pixels are left out.
 pub fn Player.set_image(mut p: Player, index: u32, width: u32, height: u32, rgba: [u8]) {
-    if index > 0xffff || !dlist.has(p.renderer.modules, dlist.IMAGES) { return }
+    if index > 0xffff || !dlist.has(p.modules, dlist.IMAGES) { return }
     while p.sizes.len() <= index { p.sizes.push(geom.ORIGIN) }
     p.sizes[index] = geom.vec2(width.to_f32(), height.to_f32())
     p.surface.set_image(index, width, height, rgba)
 }
 
+/// Draws a frame using the shared worker renderer and display list when `shared != 0`, avoiding per-animation scratch buffers.
+pub fn Player.draw_shared(mut p: Player, shared: u64, t: f32, view: geom.Mat, width: u32, height: u32, mut px: [u8], fresh: bool) -> raster.Damage {
+    if shared != 0 {
+        if raster.check_out_shared(shared) is .Some(held) {
+            defer raster.put_back_shared(move held)
+            let sh = held.box.view_of_mut()
+            std.mem.swap(mut p.list, mut sh[0].list)
+            frame(mut p, t, view, width, height)
+            sh[0].renderer.modules = p.modules
+            let d = sh[0].renderer.render(mut p.surface, p.list, mut px, fresh)
+            std.mem.swap(mut p.list, mut sh[0].list)
+            return d
+        }
+    }
+    p.draw(t, view, width, height, mut px, fresh)
+}
+
 /// Draws a frame into `px`, straight RGBA8 that holds the last frame unless `fresh`. Answers what changed.
 pub fn Player.draw(mut p: Player, t: f32, view: geom.Mat, width: u32, height: u32, mut px: [u8], fresh: bool) -> raster.Damage {
     frame(mut p, t, view, width, height)
-    p.renderer.render(mut p.surface, p.list, mut px, fresh)
+    let box = match move std.mem.replace(mut p.own_renderer, .None) { .Some(b) => move b, .None => Box.new(raster.Renderer.new()) }
+    let r = box.view_of_mut()
+    r[0].modules = p.modules
+    let d = r[0].render(mut p.surface, p.list, mut px, fresh)
+    p.own_renderer = .Some(move box)
+    d
 }
 
 /// What a canvas of the browser would have to do for the frame drawn last: how many times it paints over the picture,

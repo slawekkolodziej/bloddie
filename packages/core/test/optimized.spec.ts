@@ -331,7 +331,7 @@ test('a .riv loop uses the same worker as a compiled Lottie animation', async ({
 test('a watermark uses the unified player with reel and acts modules', async ({ page }) => {
   const { wrong, dist } = await open(page, await tag('a', 'marked.riv'))
   await expect.poll(() => color(page, 'a')).toBe(GREEN.join())
-  expect(dist().filter(name => name.endsWith('.wasm'))).toEqual(['acts.wasm', 'engine.wasm', 'reel.wasm'])
+  expect(dist().filter(name => name.endsWith('.wasm'))).toEqual(['acts.wasm', 'engine.wasm', 'lines.wasm', 'reel.wasm'])
   expect(page.workers()).toHaveLength(1)
   expect(wrong).toEqual([])
 })
@@ -342,7 +342,7 @@ test('a click opens the door with only the needed modules', async ({ page, brows
   await expect.poll(() => color(page, 'a')).toBe(RED.join())
   await page.locator('#a').click()
   await expect.poll(() => color(page, 'a')).toBe(GREEN.join())
-  expect([wrong, visible(dist(), browserName)]).toEqual([[], [...SMALL, 'acts.wasm', 'interact.js', 'reel.wasm'].sort()])
+  expect([wrong, visible(dist(), browserName)]).toEqual([[], [...SMALL, 'acts.wasm', 'interact.js', 'lines.wasm', 'reel.wasm'].sort()])
   expect(page.workers()).toHaveLength(1)
 })
 
@@ -407,7 +407,7 @@ test('one for the engine gets that, and nothing else', async ({ page, browserNam
   const { wrong, dist } = await open(page, await tag('a', 'blue.json'))
   await shows(page, 'a', 'blue')
   await moves(page, 'a')
-  expect([wrong, visible(dist(), browserName)]).toEqual([[], [...ENGINE, 'drawings.wasm', 'lines.wasm'].sort()])
+  expect([wrong, visible(dist(), browserName)]).toEqual([[], [...ENGINE, 'drawings.wasm'].sort()])
 })
 
 test('CSS moves without a player', async ({ page }) => {
@@ -421,9 +421,7 @@ test('all kinds share a page, also with files that nothing was done to', async (
   const { wrong, dist } = await open(page, (await tag('a', 'red.json')) + (await tag('b', 'blue.json')) + (await tag('c', 'red.json', {}, { attributes: how })) + '<bloddie-player id="d" src="/blue.json" autoplay loop></bloddie-player>')
   for (const [id, what] of [['a', 'red'], ['b', 'blue'], ['c', 'red'], ['d', 'blue']] as const) await shows(page, id, what)
   for (const id of ['a', 'b', 'd']) await moves(page, id)
-  // Firefox omits dynamic worker imports from page requests. The server sees them.
-  expect(times['film.js']).toBeDefined()
-  expect([wrong, visible(dist(), browserName)]).toEqual([[], ENGINE])
+  expect([wrong, visible(dist(), browserName)]).toEqual([[], [...ENGINE, 'drawings.wasm'].sort()])
   expect(page.workers()).toHaveLength(1)
 })
 
@@ -480,7 +478,6 @@ for (const [name, other] of [['bloddie/element', '<script type="module" src="/di
       for (const [id, what] of [['a', 'red'], ['b', 'blue'], ['c', 'blue']] as const) await moves(page, id).then(() => shows(page, id, what))
       if (rivs) await expect.poll(() => page.locator('#door').evaluate((it: any) => !!it.player.info)).toBe(true)
       expect(wrong).toEqual([])
-      expect(times['film.js']).toBeDefined()
       expect(dist()).toEqual(expect.arrayContaining(ENGINE))
       expect(page.workers()).toHaveLength(rivs ? 2 : 1)
       if (!rivs) return

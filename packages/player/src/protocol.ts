@@ -12,27 +12,38 @@ const REEL = 1 << 28
 const ACTS = 1 << 29
 const ALL_RENDER = LINES | DRAWINGS | IMAGES | FX
 
+const SHAPES: Record<string, number> = {
+  lines: LINES,
+  drawings: LINES | DRAWINGS,
+  images: IMAGES,
+  pictures: LINES | DRAWINGS | IMAGES,
+  all: LINES | DRAWINGS | FX,
+  full: ALL_RENDER,
+}
+
 /** Renderer and reader bitmask for a compiled build name (from `.name.bin` or `optimize()`). */
 export function maskOfBuild(build: string): number {
   const prog = /^(acts|reel)-/.test(build)
-  let mask = prog ? REEL | (build.startsWith('acts-') ? ACTS : 0) : 0
-  const shape = prog ? build.replace(/^(acts|reel)-/, '').replace(/-(core|mark)$/, '') : build.replace(/-acts$/, '').replace(/-slots$/, '')
-  if (shape === 'lines' || shape === 'drawings' || shape === 'pictures' || shape === 'all' || shape === 'full') mask |= LINES
-  if (shape === 'drawings' || shape === 'pictures' || shape === 'all' || shape === 'full') mask |= DRAWINGS
-  if (shape === 'images' || shape === 'pictures' || shape === 'full' || (!prog && shape === 'all')) mask |= IMAGES
-  if (shape === 'all' || shape === 'full') mask |= FX | DRAWINGS
+  const shape = build.replace(/^(acts|reel)-/, '').replace(/-(core|mark|acts|slots)/g, '')
+  let mask = (SHAPES[shape] ?? 0) | (prog ? REEL | (build.startsWith('acts-') ? ACTS : 0) : 0)
+  if (!prog) {
+    if (shape === 'all') mask |= IMAGES
+    if (build.includes('-slots')) mask |= 128
+    if (build.includes('-acts')) mask |= 512
+  }
   return mask
 }
 
 /** Compiled Lottie film mask (`#film=N` or non-program `.bin` / `data:application/octet-stream`), or `undefined` if not one. */
 export function filmMask(url: string): number | undefined {
+  const sound = url.includes('#sound=') ? 256 : 0
   const base = url.split('#sound=')[0]!
   const explicit = /#film=(\d+)/.exec(base)
-  if (explicit) return +explicit[1]!
+  if (explicit) return +explicit[1]! | sound
   if (!/^data:application\/octet-stream|\.bin([?#]|$)/.test(base)) return undefined
   const build = /\.([a-z-]+)\.bin(?:[?#]|$)/.exec(base)?.[1]
   if (build && /^(acts|reel)-/.test(build)) return undefined
-  return build ? maskOfBuild(build) : ALL_RENDER
+  return (build ? maskOfBuild(build) : ALL_RENDER | 128 | 512) | sound
 }
 
 /** Compiled Rive program mask (`#riv=N`, `.rivb`, `data:application/x-rivb`, or `.(acts|reel)-*.bin`), or `undefined` if not one. */

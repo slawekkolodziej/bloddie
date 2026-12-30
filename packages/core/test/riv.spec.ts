@@ -175,10 +175,10 @@ for (const name of names) {
       const unified = ['engine.wasm', 'lines.wasm', 'drawings.wasm', 'images.wasm', 'fx.wasm', 'reel.wasm', 'acts.wasm', 'original.wasm']
       for (const file of unified) wasms.set(readFileSync(new URL(`../../player/dist/${file}`, import.meta.url)).toString('base64'), file)
       for (const [which, expected] of Object.entries({
-        door: ['acts.wasm', 'engine.wasm', 'reel.wasm'],
+        door: ['acts.wasm', 'engine.wasm', 'lines.wasm', 'reel.wasm'],
         doorway: ['riv/acts-sheet.wasm'],
         slides: [],
-        slide: name === 'esbuild' ? ['acts.wasm', 'engine.wasm', 'reel.wasm'] : ['engine.wasm'],
+        slide: name === 'esbuild' ? ['acts.wasm', 'engine.wasm', 'lines.wasm', 'reel.wasm'] : ['engine.wasm'],
         compiled: ['drawings.wasm', 'engine.wasm', 'fx.wasm', 'lines.wasm'],
         neighbors: ['acts.wasm', 'engine.wasm', 'lines.wasm', 'reel.wasm'],
       })) {

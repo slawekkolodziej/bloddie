@@ -24,13 +24,13 @@ priv fn put_back_stage(move held: HeldStage) {
 
 priv fn good(yes: bool) -> i32 { if yes { 0 } else { BAD_ARGUMENT } }
 
-pub fn load_with(data: [u8], modules: u32) -> u64 {
-    let .Some(s) = move Stage.new_with(data, modules) else { return 0 }
+pub fn load_with(data: [u8], modules: u32, shared: u64) -> u64 {
+    let .Some(s) = move Stage.new_with(data, modules, shared) else { return 0 }
     match move std.hot.try_box_new_shared_with_key<Box<Stage>>(Box.new(move s), STAGE) { .Ok(h) => h, .Err(_) => 0 }
 }
 
 @export("tn_load")
-pub fn tn_load(data: [u8]) -> u64 { load_with(data, dlist.ALL_PARTS) }
+pub fn tn_load(data: [u8]) -> u64 { load_with(data, dlist.ALL_PARTS, 0) }
 
 /// For files that nobody has compiled, whose head says nothing: width, height, frames per second, first and last frame. Answers how many bytes
 /// the names in its state machine have, or 0 if it has none.
@@ -57,7 +57,7 @@ pub fn tn_image(h: u64, index: u32, width: u32, height: u32, rgba: [u8]) -> i32 
     let .Some(held) = check_out_stage(h) else { return BAD_ID }
     defer put_back_stage(move held)
     let s = held.stage.view_of_mut()
-    if dlist.has(s[0].renderer.modules, dlist.IMAGES) { s[0].show_image(index, width, height, rgba) }
+    if dlist.has(s[0].modules, dlist.IMAGES) { s[0].show_image(index, width, height, rgba) }
     0
 }
 

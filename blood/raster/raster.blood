@@ -79,6 +79,33 @@ pub fn Surface.drop_stencils(mut s: Surface) {
 
 pub fn Renderer.new() -> Renderer { Renderer { scratch: new_scratch(), marks: [], scopes: [], parts: [], modules: dlist.ALL_PARTS } }
 
+/// One shared renderer and display list per worker, so many animations reuse one set of scratch and layer buffers.
+pub struct Shared { pub renderer: Renderer, pub list: dlist.List }
+
+priv const SHARED: std.hot.BoxKey<Box<Shared>> = std.hot.box_key<Box<Shared>>()
+
+pub linear struct HeldShared {
+    priv lease: std.hot.BoxLease<Box<Shared>>
+    pub box: Box<Shared>
+}
+
+pub fn new_shared() -> u64 {
+    match move std.hot.try_box_new_shared_with_key<Box<Shared>>(Box.new(Shared { renderer: Renderer.new(), list: dlist.List.new() }), SHARED) { .Ok(h) => h, .Err(_) => 0 }
+}
+
+@inline(never)
+pub fn check_out_shared(h: u64) -> Option<HeldShared> {
+    let .Claimed(ticket) = std.hot.try_box_ticket<Box<Shared>>(h, SHARED) else { return .None }
+    let (lease, box) = std.hot.box_open<Box<Shared>>(move ticket)
+    .Some(HeldShared { lease: move lease, box: move box })
+}
+
+@inline(never)
+pub fn put_back_shared(move held: HeldShared) {
+    let HeldShared { lease, box } = move held
+    std.hot.box_restore<Box<Shared>>(move lease, move box)
+}
+
 @inline
 priv fn canvas_area(width: u32, height: u32) -> Area { Area { x0: 0, y0: 0, x1: width.to_i32(), y1: height.to_i32() } }
 

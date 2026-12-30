@@ -252,40 +252,88 @@ pub fn move_data(whole_wat: str, manifest_text: str, core_wat: str, rules: Vec<R
     if orig_id is .Some(_) {
         for k in 0..rules.len() {
             let n = rules[k].name
-            if n == "original" || n == "shapes" || n == "text" || n == "expr" || n == "warp" || n == "rare" || n == "sound" { orig_only[k] = true }
+            if n == "original" || n == "shapes" || n == "expr" || n == "zip" || n == "machine" || n == "sound" { orig_only[k] = true }
+        }
+    }
+    // Collect all data segments first so we can trace 32-bit pointers stored inside data tables (e.g. `str` slices).
+    let lines: Vec<str> = []
+    let seg_line: Vec<u64> = []
+    let seg_addr: Vec<u64> = []
+    let seg_end: Vec<u64> = []
+    let seg_zero: Vec<bool> = []
+    let seg_bytes: Vec<Vec<u8>> = []
+    for line in std.text.lines(after_texts) {
+        let idx = lines.len()
+        lines.push(line.clone())
+        if parse_data_line(line) is .Some((addr, bytes, zero)) {
+            seg_line.push(idx)
+            seg_addr.push(addr)
+            seg_end.push(addr + bytes.len())
+            seg_zero.push(zero)
+            seg_bytes.push(move bytes)
+        }
+    }
+    let nsegs = seg_line.len()
+    let seg_mods: Vec<Vec<u64>> = []
+    for s in 0..nsegs {
+        let mods: Vec<u64> = []
+        for (a, m) in refs {
+            if a >= seg_addr[s] && a < seg_end[s] && !mods.contains(m) { mods.push(m) }
+        }
+        seg_mods.push(move mods)
+    }
+    // Continuation segments (split by zero-runs) inherit the preceding segment's direct module set.
+    for s in 1..nsegs {
+        if !seg_zero[s] && seg_mods[s].len() == 0 && seg_addr[s] >= seg_end[s - 1] && seg_addr[s] - seg_end[s - 1] <= 64 {
+            for m in seg_mods[s - 1].clone() {
+                let eff = if m < rules.len() && orig_only[m] && orig_id is .Some(oid) { oid } else { m }
+                if !seg_mods[s].contains(eff) { seg_mods[s].push(eff) }
+            }
+        }
+    }
+    // Propagate module reachability through 4-byte aligned pointers stored inside data segments.
+    let changed = true
+    while changed {
+        changed = false
+        for s in 0..nsegs {
+            if seg_zero[s] { continue }
+            let src_owner: Option<u64> = if seg_mods[s].len() == 0 { .None } else { resolve_data_owner(rules, seg_mods[s], core_id, orig_only, orig_id) }
+            let b = seg_bytes[s]
+            let rem = seg_addr[s] % 4
+            let j: u64 = if rem == 0 { 0 } else { 4 - rem }
+            while j + 4 <= b.len() {
+                let ptr = b[j].to_u64() | (b[j + 1].to_u64() << 8) | (b[j + 2].to_u64() << 16) | (b[j + 3].to_u64() << 24)
+                if ptr >= min_addr && ptr < max_addr {
+                    for t in 0..nsegs {
+                        if t != s && !seg_zero[t] && ptr >= seg_addr[t] && ptr < seg_end[t] {
+                            if src_owner is .None {
+                                if !seg_mods[t].contains(core_id) { seg_mods[t].push(core_id); changed = true }
+                            } else {
+                                for m in seg_mods[s].clone() {
+                                    if !seg_mods[t].contains(m) { seg_mods[t].push(m); changed = true }
+                                }
+                            }
+                            break
+                        }
+                    }
+                }
+                j += 4
+            }
+        }
+    }
+    let drop_line = Vec.filled<bool>(lines.len(), false)
+    for s in 0..nsegs {
+        if seg_zero[s] { drop_line[seg_line[s]] = true; continue }
+        if seg_mods[s].len() == 0 { continue }
+        if resolve_data_owner(rules, seg_mods[s], core_id, orig_only, orig_id) is .Some(o) {
+            drop_line[seg_line[s]] = true
+            let text = lines[seg_line[s]]
+            segments.push((rules[o].name.clone(), "$text\n"))
         }
     }
     let out = ""
-    let prev_end: u64 = 0
-    let prev_owner: Option<u64> = .None
-    for line in std.text.lines(after_texts) {
-        let .Some((addr, len, zero)) = parse_data_line(line) else {
-            out.push(line)
-            out.push("\n")
-            continue
-        }
-        // Linear memory starts zero-initialized, so all-zero segments left by `move_texts` are no-ops.
-        if zero { continue }
-        let end = addr + len
-        let mods: Vec<u64> = []
-        for (a, m) in refs {
-            if a >= addr && a < end && !mods.contains(m) { mods.push(m) }
-        }
-        let owner: Option<u64> = if mods.len() == 0 {
-            if prev_owner is .Some(o) && addr >= prev_end && addr - prev_end <= 64 {
-                if orig_only[o] && orig_id is .Some(oid) { .Some(oid) } else { .Some(o) }
-            } else { .None }
-        } else {
-            resolve_data_owner(rules, mods, core_id, orig_only, orig_id)
-        }
-        prev_end = end
-        prev_owner = owner
-        if owner is .Some(o) {
-            segments.push((rules[o].name.clone(), "$line\n"))
-        } else {
-            out.push(line)
-            out.push("\n")
-        }
+    for i in 0..lines.len() {
+        if !drop_line[i] { out.push(lines[i]); out.push("\n") }
     }
     (out, segments)
 }
@@ -305,15 +353,15 @@ priv fn parse_manifest(text: str, rules: Vec<Rule>) -> Map<str, u64> {
 priv fn data_bounds(wat: str) -> (u64, u64) {
     let (lo, hi) = (std.u64.MAX, 0u64)
     for line in std.text.lines(wat) {
-        if parse_data_line(line) is .Some((addr, len, _)) {
+        if parse_data_line(line) is .Some((addr, bytes, _)) {
             if addr < lo { lo = addr }
-            if addr + len > hi { hi = addr + len }
+            if addr + bytes.len() > hi { hi = addr + bytes.len() }
         }
     }
     (lo, hi)
 }
 
-priv fn parse_data_line(line: str) -> Option<(u64, u64, bool)> {
+priv fn parse_data_line(line: str) -> Option<(u64, Vec<u8>, bool)> {
     let trimmed = line.trim_start()
     if !trimmed.starts_with("(data ") { return .None }
     let base = (line.find("i32.const ") catch { NotFound => return .None }) + 10
@@ -322,18 +370,38 @@ priv fn parse_data_line(line: str) -> Option<(u64, u64, bool)> {
     let addr = std.text.parse_u64(line[base..quote - 3]) catch { _ => return .None }
     let close = line.rfind("\"") catch { NotFound => return .None }
     if close < quote { return .None }
-    let text = line[quote..close]
-    .Some((addr, size_of(text), is_all_zero(text)))
+    let bytes = decode_wat_bytes(line[quote..close])
+    let zero = true
+    for x in bytes { if x != 0 { zero = false; break } }
+    .Some((addr, move bytes, zero))
 }
 
-priv fn is_all_zero(s: str) -> bool {
+priv fn hex_val(c: u8) -> u8 {
+    if c >= '0' && c <= '9' { c - '0' }
+    else if c >= 'a' && c <= 'f' { c - 'a' + 10 }
+    else { c - 'A' + 10 }
+}
+
+priv fn decode_wat_bytes(s: str) -> Vec<u8> {
     let b: [u8] = s
+    let out: Vec<u8> = []
     let i: u64 = 0
     while i < b.len() {
-        if i + 2 >= b.len() || b[i] != '\\' || b[i + 1] != '0' || b[i + 2] != '0' { return false }
-        i += 3
+        if b[i] == '\\' && i + 1 < b.len() {
+            if is_hex(b[i + 1]) && i + 2 < b.len() {
+                out.push((hex_val(b[i + 1]) << 4) | hex_val(b[i + 2]))
+                i += 3
+            } else {
+                let ch: u8 = match b[i + 1] { 'n' => 10, 'r' => 13, 't' => 9, '"' => 34, '\\' => 92, '\'' => 39, _ => b[i + 1] }
+                out.push(ch)
+                i += 2
+            }
+        } else {
+            out.push(b[i])
+            i += 1
+        }
     }
-    true
+    out
 }
 
 priv fn scan_data_refs(wat: str, in_mod: Map<str, u64>, core_id: u64, min_addr: u64, max_addr: u64) -> Vec<(u64, u64)> {

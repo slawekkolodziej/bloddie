@@ -87,7 +87,7 @@ priv fn ref_from(l: dlist.List, verbs: u64, pts: u64) -> (dlist.PathRef, geom.Re
 /// The outline of a path's line, with the pen that is next, into `p.outline`.
 @inline(never)
 priv fn trace(mut p: Player, id: u32, flags: u32, tol: f32) {
-    if !dlist.has(p.renderer.modules, dlist.LINES) { return }
+    if !dlist.has(p.modules, dlist.LINES) { return }
     let ends = next_on(mut p)
     let miter = whole(next_on(mut p)) * 0.0625
     let width = one(mut p)
@@ -139,7 +139,7 @@ priv fn trace(mut p: Player, id: u32, flags: u32, tol: f32) {
 /// The color or gradient that is next.
 priv fn paint(mut p: Player, flags: u32, m: geom.Mat, alpha: f32) -> dlist.Paint {
     value(mut p)
-    if flags & 4 == 0 || !dlist.has(p.renderer.modules, dlist.RAMPS) { return .Solid { color: dlist.Color { r: num(p, 0), g: num(p, 1), b: num(p, 2), a: alpha } } }
+    if flags & 4 == 0 || !dlist.has(p.modules, dlist.RAMPS) { return .Solid { color: dlist.Color { r: num(p, 0), g: num(p, 1), b: num(p, 2), a: alpha } } }
     paint_gradient(mut p, flags, m, alpha)
 }
 
@@ -213,7 +213,7 @@ priv fn node(mut p: Player, kind: u32, end: u64, m: geom.Mat, alpha: f32) -> geo
             let flags = next_on(mut p)
             let blend = blend_of(next_on(mut p))
             if a < FAINT { return geom.NOWHERE }
-            if flags & 1 == 0 || !dlist.has(p.renderer.modules, dlist.LAYERS) { put(mut p, end, m, a) } else { layer(mut p, end, m, geom.min(a, 1.0), blend, flags >> 1) }
+            if flags & 1 == 0 || !dlist.has(p.modules, dlist.LAYERS) { put(mut p, end, m, a) } else { layer(mut p, end, m, geom.min(a, 1.0), blend, flags >> 1) }
         }
         4 | 5 => {
             let own = steps(mut p, m)
@@ -225,7 +225,7 @@ priv fn node(mut p: Player, kind: u32, end: u64, m: geom.Mat, alpha: f32) -> geo
             if p.list.ops.len() == at + 1 { p.list.ops.truncate(at) } else { p.list.ops.push(.PopClip) }
             drawn.intersect(bounds)
         }
-        6 => if !dlist.has(p.renderer.modules, dlist.LAYERS) { geom.NOWHERE } else { matte(mut p, end, m) }
+        6 => if !dlist.has(p.modules, dlist.LAYERS) { geom.NOWHERE } else { matte(mut p, end, m) }
         7 => draw(mut p, m, alpha)
         _ => image(mut p, m, alpha)
     }
@@ -253,7 +253,7 @@ priv fn matte(mut p: Player, end: u64, m: geom.Mat) -> geom.Rect {
 
 @inline(never)
 priv fn image(mut p: Player, m: geom.Mat, alpha: f32) -> geom.Rect {
-    if !dlist.has(p.renderer.modules, dlist.IMAGES) { return geom.NOWHERE }
+    if !dlist.has(p.modules, dlist.IMAGES) { return geom.NOWHERE }
     let a = alpha * one(mut p)
     let i = next_on(mut p)
     let blend = blend_of(next_on(mut p))
@@ -295,7 +295,7 @@ priv fn layer(mut p: Player, end: u64, m: geom.Mat, alpha: f32, blend: dlist.Ble
     let from = p.list.fx.len().to_u32()
     let k = m.mean_scale()
     for _ in 0..effects {
-        if p.at >= end || !dlist.has(p.renderer.modules, dlist.FX) { break }
+        if p.at >= end || !dlist.has(p.modules, dlist.FX) { break }
         let kind = next_on(mut p)
         let size = two(mut p)
         let s = (size.x + size.y) * 0.5 * k
