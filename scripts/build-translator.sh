@@ -20,7 +20,7 @@ sed -i 's/^priv const TRANSLATOR: bool = false/priv const TRANSLATOR: bool = tru
 (cd "$tmp" && BLOOD_CC="$here/scripts/cc-wasm.sh" blood build rive_compile --release --opt z --symbols \
   --target wasm32-unknown-unknown --emit cdylib -o "$tmp/raw.wasm")
 scripts/split-wasm.sh scripts/riv-modules.txt "$tmp/raw.wasm" "$tmp" core
-for part in core riv-text riv-layouts riv-data riv-nested riv-sound; do
+for part in core riv-text riv-layouts riv-data riv-nested riv-sound riv-watermark; do
   name=$part
   if [ "$part" = core ]; then name=riv; fi
   wasm-opt --mvp-features --enable-simd --enable-bulk-memory --enable-bulk-memory-opt \

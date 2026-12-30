@@ -39,6 +39,7 @@ export const wholeOf = (level: string) => (LEVELS[level]!.programs ? 'riv/acts-f
 
 /** The smallest level that has what a finished build of parts.ts or of packages/rive/parts.ts has. None where the browser draws. */
 export function levelOf(build: string): string | undefined {
+  if (build.endsWith('-mark')) return
   const [kind, shape] = build.split('-') as [string, string?]
   const programs = kind === 'acts' || kind === 'reel'
   const parts: Late[] | undefined = programs ? SHAPES[shape!] && [...SHAPES[shape!]!, 'EXTRA', ...(kind === 'acts' ? ['ACTS' as const] : [])] : BUILDS[plain(build)]

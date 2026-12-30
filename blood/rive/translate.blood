@@ -156,8 +156,44 @@ pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (pro
 
 /// Keep the node of each event for the compiler. These numbers stay out of the player.
 pub fn with_events(f: File, board: u32, anims: [u32], machine: u32, keep: bool, mut events: Vec<u32>) -> (prog.Program, states.Table) fails { Unfit } {
+    if f.marked is .Some(_) { fail Unfit { reason: "it needs Rive's watermark" } }
+    build_board(f, board, anims, machine, keep, .None, mut events)?
+}
+
+/// Rive attaches only a distinct, existing board with a machine. Only a host machine advances it.
+pub fn File.watermark_for(f: File, host: u32) -> Option<u32> {
+    let .Some(board) = f.marked else { return .None }
+    if host == board || host >= f.boards.len() || board >= f.boards.len() { return .None }
+    // Artboard::onAddedDirty gives a still board an empty machine. A timeline alone gets none.
+    for i in [host, board] {
+        let b = f.boards[i]
+        if b.machines.len == 0 && b.anims.len != 0 { return .None }
+    }
+    .Some(board)
+}
+
+/// Compile the manifest's machine in an independent instance, before unfolding the host.
+@inline(never)
+pub fn watermark(f: File, board: u32, host: u32, mut events: Vec<u32>) -> (prog.Program, states.Table) fails { Unfit } {
+    let at = f.nodes[f.boards[host].nodes.at].vals
+    let size = geom.vec2(f32.from_bits(f.vals[at + BOARD_W]), f32.from_bits(f.vals[at + BOARD_H]))
+    let own = f.clone()
+    own.unfold(board)
+    let result = build_board(own, board, [], own.first_machine(board), false, .Some(size), mut events)?
+    // Unfolded node numbers belong to this copy alone. Keep the shared asset numbers.
+    // answers already bounds events times tags for the names of this machine.
+    for node in mut events {
+        let event = node
+        node = NONE
+        for t in own.tags {
+            if t.node == event && own.nodes[event].type == 407 { node = t.value; break }
+        }
+    }
+    move result
+}
+
+priv fn build_board(f: File, board: u32, anims: [u32], machine: u32, keep: bool, host: Option<geom.Vec2>, mut events: Vec<u32>) -> (prog.Program, states.Table) fails { Unfit } {
     if board >= f.boards.len() { fail Unfit { reason: "there is no such artboard" } }
-    if f.marked { fail Unfit { reason: "it needs Rive's watermark, and only Rive's own runtime shows that" } }
     let a = f.boards[board]
     if has_inner(f, a) && f.whole != board { fail Unfit { reason: lacking([92]) } }
     let missing = f.missing(board)
@@ -167,7 +203,7 @@ pub fn with_events(f: File, board: u32, anims: [u32], machine: u32, keep: bool, 
     let all: Vec<u32> = []
     for i in anims { if i < f.anims.len() { if w.clips.lookup(i) is .None { w.clips.insert(i, all.len().to_u32()) }; all.push(i) } }
     if machine != NONE { gather(mut w, f, a, f.machines[machine], mut all)? }
-    if f.whole == board { for (_, anim) in f.slides { w.plays(anim, mut all) }; for (_, x, y) in f.sticks { w.plays(x, mut all); w.plays(y, mut all) } }
+    if f.whole == board && (!f.slides.is_empty() || !f.sticks.is_empty()) { nested_clips(mut w, f, mut all) }
     for i in all {
         let s = f.anims[i].tracks
         for t in s.at..s.at + s.len {
@@ -187,27 +223,29 @@ pub fn with_events(f: File, board: u32, anims: [u32], machine: u32, keep: bool, 
     w.zero = w.b.number(0.0)
     for k in 0..w.levels.len() { let l = w.levels[k]; w.seats.push(w.identity); for i in l.own.at..l.own.at + l.own.len { w.level_of[f.orders[i] - w.first] = k.to_u32() } }
     if a.binds.len > 0 { if f.whole != board { fail Unfit { reason: UNFIT } }; tie(mut w, f, a.binds)? }
-    if f.whole == board { slides(mut w, f, all)? }
+    if f.whole == board && !f.slides.is_empty() { slides(mut w, f, all)? }
     if f.whole == board && f.odd == RESTLESS {
         // Not in the file of whoever asks: another machine may change other things.
         let own = f.clone()
         flows(mut w, mut own, a, all)?
-        return completed(move w, own, board, all, machine, mut events)?
+        return completed(move w, own, board, all, machine, host, mut events)?
     }
-    completed(move w, f, board, all, machine, mut events)?
+    completed(move w, f, board, all, machine, host, mut events)?
 }
 
-priv fn completed(move w: Work, f: File, board: u32, all: Vec<u32>, machine: u32, mut events: Vec<u32>) -> (prog.Program, states.Table) fails { Unfit } {
+priv fn completed(move w: Work, f: File, board: u32, all: Vec<u32>, machine: u32, host: Option<geom.Vec2>, mut events: Vec<u32>) -> (prog.Program, states.Table) fails { Unfit } {
     let a = f.boards[board]
     let root = a.nodes.at
     let (wide, high) = (reg(mut w, f, root, BOARD_W), reg(mut w, f, root, BOARD_H))
     w.b.p.width = w.b.first(wide)
     w.b.p.height = w.b.first(high)
     if !(w.b.p.width > 0.0 && w.b.p.height > 0.0) { fail Unfit { reason: "its artboard has no size" } }
-    if f.whole == board { steer(mut w, f, a, all)? }
+    if host is .Some(size) { backdrop(mut w, size)? }
+    if f.whole == board && !f.sticks.is_empty() { steer(mut w, f, a, all)? }
     places(mut w, f, a, [])?
     let clips = set_in(w, f, root, CLIPS) != 0
-    if clips { w.b.draw(prog.FRAME, [wide, high]) }
+    if clips && host is .Some(_) { clip_mark(mut w, wide, high) }
+    else if clips { w.b.draw(prog.FRAME, [wide, high]) }
     background(mut w, f, root, wide, high)?
     pictures(mut w, f, a, 0)?
     if clips { w.b.draw(prog.UNCLIP, []) }
@@ -219,6 +257,29 @@ priv fn completed(move w: Work, f: File, board: u32, all: Vec<u32>, machine: u32
     if empty { w.b.p.clips.push(prog.Clip { fps: 60.0, start: 0.0, end: 60.0, speed: 1.0, loops: .Once, steps: false, channels: prog.Span { at: 0, len: 0 } }) }
     let Work { b, .. } = move w
     (b.finish(), t)
+}
+
+@inline(never)
+priv fn clip_mark(mut w: Work, wide: u32, high: u32) {
+    let zero = w.zero
+    let path = box(mut w, zero, zero, wide, high, [zero; 4])
+    w.b.draw(prog.CLIP, [path, w.seats[0], 0])
+}
+
+/// Fit the watermark once in host coordinates, before the page applies its own fit.
+@inline(never)
+priv fn backdrop(mut w: Work, size: geom.Vec2) fails { Unfit } {
+    let (x, y) = (w.b.p.width, w.b.p.height)
+    let k = geom.min(size.x / x, size.y / y)
+    if !(k > 0.0 && k.is_finite()) { fail Unfit { reason: "its watermark does not fit" } }
+    w.b.p.width = size.x
+    w.b.p.height = size.y
+    let (right, bottom, black) = (w.b.number(size.x), w.b.number(size.y), w.b.constant(0xFF000000))
+    let zero = w.zero
+    let path = box(mut w, zero, zero, right, bottom, [zero; 4])
+    w.b.draw(prog.SOLID, [black, w.one])
+    w.b.draw(prog.FILL, [path, w.identity, 0, 0])
+    w.seats[0] = w.b.matrix(geom.Mat.translate((size.x - x * k) * 0.5, (size.y - y * k) * 0.5).mul(geom.Mat.scaling(k, k)))
 }
 
 /// What the file says about a number of a node before anything moves.
@@ -320,7 +381,14 @@ priv fn seat(mut w: Work, f: File, i: u32) {
 priv fn seat_of(w: Work, i: u32) -> u32 { w.seats[w.level_of[i - w.first]] }
 priv fn whole(mut w: Work, i: u32) -> u32 { let m = seat_of(w, i); w.b.times(m, w.mats[i - w.first]) }
 
+@inline(never)
+priv fn nested_clips(mut w: Work, f: File, mut all: Vec<u32>) {
+    for (_, anim) in f.slides { w.plays(anim, mut all) }
+    for (_, x, y) in f.sticks { w.plays(x, mut all); w.plays(y, mut all) }
+}
+
 /// Animations whose time is a number of a node: they are shown before anything else is worked out.
+@inline(never)
 priv fn slides(mut w: Work, f: File, anims: Vec<u32>) fails { Unfit } {
     for (node, anim) in f.slides { slide(mut w, f, prog.SLIDE, node, anim, anims) }
 }

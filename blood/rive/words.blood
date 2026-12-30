@@ -38,11 +38,12 @@ pub fn lacking(what: Vec<u32>) -> str {
     s
 }
 
-/// Which parts of `bloddie/riv` a file needs that are files of their own: 1 if there are texts anywhere, 2 for layouts, 4 for data, and 8 for artboards inside of others.
+/// Parts of `bloddie/riv`: 1 for text, 2 for layouts, 4 for data, 8 for nested artboards, 16 for sound and 32 for a watermark.
 /// In `scripts/riv-modules.txt` is what is in each.
 pub fn parts_for(data: [u8]) -> u32 {
-    let f = read(data) catch { _ => return 0 }
+    let (f, _) = parse(data, []) catch { _ => return 0 }
     let all: u32 = if f.refs.is_empty() { 0 } else { 4 }
+    if f.watermark_for(0) is .Some(_) { all |= 32 }
     for n in f.nodes {
         if n.type == 407 { all |= 16 }
         if n.class == .Text { all |= 1 }

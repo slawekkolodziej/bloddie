@@ -13,11 +13,14 @@ sheet=false
 if [ "${1:-}" = sheet ]; then sheet=true; shift; set -- "$@" LINES RAMPS; fi
 acts=false
 if [ "${1:-}" = acts ]; then acts=true; shift; fi
+intro=false
+if [ "${1:-}" = watermark ]; then intro=true; shift; fi
 extra=true
 if [ "${1:-}" = core ]; then extra=false; shift; fi
 for part in "$@"; do built="$built | $part"; done
 cp workspace.blood package.lock "$tmp"
 cp -r blood "$tmp/blood"
+sed -i.old "s/^priv const INTRO: bool = .*/priv const INTRO: bool = $intro/" "$tmp/blood/reel/stage.blood"
 sed -i.old "s/^pub const EXTRA: bool = .*/pub const EXTRA: bool = $extra/" "$tmp/blood/prog/core.blood"
 sed -i.old "s/^pub const BUILT: u32 = .*/pub const BUILT: u32 = $built/" "$tmp/blood/dlist/dlist.blood"
 grep -qxF "pub const BUILT: u32 = $built" "$tmp/blood/dlist/dlist.blood"

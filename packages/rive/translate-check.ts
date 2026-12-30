@@ -7,7 +7,7 @@ const wasm = (file: string) => new WebAssembly.Module(readFileSync(file))
 const compiler = wasm('packages/core/dist/rive-compile.wasm')
 const translator = wasm(`${out}/riv.wasm`)
 const key = new TextDecoder().decode(WebAssembly.Module.customSections(translator, 'build')[0])
-const parts = ['text', 'layouts', 'data', 'nested', 'sound'].map(name => wasm(`${out}/riv-${name}.wasm`))
+const parts = ['text', 'layouts', 'data', 'nested', 'sound', 'watermark'].map(name => wasm(`${out}/riv-${name}.wasm`))
 function program(module: WebAssembly.Module, data: Buffer) {
   const x = instance(module) as unknown as WebAssembly.Exports & {
     memory: WebAssembly.Memory

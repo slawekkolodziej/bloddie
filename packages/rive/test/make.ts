@@ -61,6 +61,12 @@ export const slide = (width?: number) => riv([...square(120, red, width), ...sli
 export const stillSquare = () => riv(square(120, red))
 /** The same with the state machine that editors put next to every animation. */
 export const idle = () => riv([...square(120, red), ...slides, ...only])
+/** A wide host with a square green pre-roll lasting two seconds. */
+export const marked = (machine = true, index = 1) => riv([
+  [23], [642], [Contents, { 212: Buffer.from([2, 3, 1, 1, index]) }],
+  ...square(160, red, 400).slice(1), ...slides, ...(machine ? only : []),
+  ...square(100, green).slice(1), [Animation, { 55: 'Intro', 56: 60, 57: 120 }], ...slides.slice(1), ...only,
+])
 /** Red, and green while it is open, which a click changes, and the input "open". It says "Opened". */
 const opening = (event: number): Parameters<typeof riv>[0] => [
   ...square(160, red), [event, { [UP]: 0, [NAME]: 'Opened' }], ...paints('Closed', red), ...paints('Open', green),
@@ -76,6 +82,17 @@ export const door = () => opens(Event)
 export const glow = () => riv(opening(Event).map(([type, all]): [number, Record<number, Value>?] => (type === Fill ? [type, { ...all, 40: 2 }] : [type, all])).toSpliced(7, 0, [533, { [UP]: 3, 749: f(20) }]))
 /** The same, but it is to be heard. */
 export const gate = () => opens(Sound)
+/** Both boards use event zero. The host either fires on entry or rings at frame 15. */
+export function markedBell(wav: Buffer, intro: boolean, loop: boolean) {
+  const sound: Parameters<typeof riv>[0] = [[Sound, { [UP]: 0, [NAME]: 'Bell', 408: 0 }]]
+  const ring: Parameters<typeof riv>[0] = [[Object_, { 51: 5 }], [Property, { 53: 395 }], [171, { 67: 15 }]]
+  const fire: Parameters<typeof riv>[0] = [[Fires, { 392: 5 }]]
+  return riv([
+    [23], [642], [Contents, { 212: Buffer.from([2, 3, 1, 1, 1]) }], [406], [Contents, { 212: wav }],
+    ...square(160, red).slice(1), ...sound, ...slides, ...(loop ? ring : []), ...only, ...(loop ? [] : fire),
+    ...square(160, green).slice(1), ...sound, [Animation, { 55: 'Intro', 56: 60, 57: 120 }], ...slides.slice(1), ...(intro ? ring : []), ...only,
+  ])
+}
 export const chime = (wav: Buffer) => riv([
   [23], [406], [Contents, { 212: wav }], ...square(120, red).slice(1),
   [Sound, { [UP]: 0, [NAME]: 'Chime', 408: 0 }], ...slides,

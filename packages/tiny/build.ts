@@ -93,8 +93,8 @@ const factory = await build({
 // Bundlers need each URL written out. Only the files of a player that starts are fetched: its worker, and the base and its patch. The finished build is
 // for when those two do not make a player. Where the browser draws there are no levels.
 const variants = ['acts', 'reel'].flatMap((kind) => [...Object.keys(SHAPES), SHEET, ...Object.keys(CORE).map((name) => name + '-core')].map((name) => kind + '-' + name))
-const sheets = variants.filter((name) => !levelOf(name))
-const assets = [...Object.keys(LEVELS).map((name) => [name, workerOfLevel(name), wholeOf(name)]), ...sheets.map((name) => [name, workerFor(name), 'riv/' + name + '.wasm'])]
+const standalone = [...variants.filter((name) => !levelOf(name)), ...Object.keys(SHAPES).map(name => `acts-${name}-mark`)]
+const assets = [...Object.keys(LEVELS).map((name) => [name, workerOfLevel(name), wholeOf(name)]), ...standalone.map((name) => [name, workerFor(name), 'riv/' + name + '.wasm'])]
 const urls = assets.map(([name, worker, wasm]) =>
   `"${name}":()=>({workerUrl:new URL('./plugins/${worker}', import.meta.url),wasmUrl:new URL('./plugins/${wasm}', import.meta.url)})`)
 const sounding = assets.filter(([, worker]) => worker!.startsWith('riv/')).map(([name, worker]) =>

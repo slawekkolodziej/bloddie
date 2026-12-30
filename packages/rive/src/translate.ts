@@ -28,55 +28,52 @@ export async function choose(module: WebAssembly.Module, source: Uint8Array, mac
   if (!p) throw new EngineError('No room for this .riv file')
   new Uint8Array(x.memory.buffer, p, source.length).set(source)
   const mask = x.rc_parts(p, source.length)
-  if (mask & 15) await extend(instance.exports, mask & 15)
+  if (mask & ~16) await extend(instance.exports, mask & ~16)
   const h = x.rc_open(p, source.length, 0, 0)
   const problem = x.rc_problem(h)
   const error = (why: string) => new EngineError(`This .riv file can't be played: ${why}`)
   if (problem) throw error(({ '-2': 'it is not a .riv file', '-4': 'it is too large', '-7': 'it uses a newer version of the .riv format' } as Record<number, string>)[problem] ?? 'it is damaged')
   const name = new TextEncoder().encode(typeof machine === 'string' ? machine : '')
   const ptr = x.blood_alloc(Math.max(32, name.length), 16)
-  if (!ptr) throw error('there is no room for its settings')
+  if (!ptr) throw error('no room for settings')
   new Uint8Array(x.memory.buffer, ptr, name.length).set(name)
   const decoder = new TextDecoder()
-  const reason = () => {
+  const output = () => {
     const length = x.rc_out(h, 0, 0)
     const at = x.blood_alloc(length, 16)
     if (!at || x.rc_out(h, at, length) !== length) throw error('it is damaged')
-    return decoder.decode(new Uint8Array(x.memory.buffer, at, length))
+    return new Uint8Array(x.memory.buffer, at, length)
   }
   let acts = x.rc_choose(h, machine === false ? 2 : name.length ? 1 : 0, ptr, name.length)
   const warnings: string[] = []
   if (acts < 0) {
-    const why = reason()
+    const why = decoder.decode(output())
     if (machine != null || (acts = x.rc_choose(h, 2, 0, 0)) < 0) throw error(why)
     if (why !== 'it has no animation') warnings.push(why)
   }
-  return { x, h, ptr, acts, mask, warnings, error, reason, decoder }
+  return { x, h, ptr, acts, mask, warnings, error, output, decoder }
 }
 
 async function translate(module: WebAssembly.Module, source: Uint8Array, machine?: boolean | string | null, sound?: boolean) {
   const chosen = await choose(module, source, machine)
-  const { x, h, ptr, acts, mask, warnings, error, reason, decoder } = chosen
+  const { x, h, ptr, acts, mask, warnings, error, output, decoder } = chosen
   x.rc_info(h, ptr, 8)
   const [, , , , , loops, speed, bounce] = new Float32Array(x.memory.buffer, ptr, 8)
   const recordings = mask & 16 ? sound ? await score(chosen, source) : later(module, source, machine) : undefined
-  if (x.rc_program(h) < 0) throw error(reason())
-  const size = x.rc_out(h, 0, 0)
-  const out = x.blood_alloc(size, 16)
-  if (!out || x.rc_out(h, out, size) !== size) throw new EngineError('Cannot write the Rive program')
-  const bytes = new Uint8Array(x.memory.buffer, out, size)
+  if (x.rc_program(h) < 0) throw error(decoder.decode(output()))
+  const bytes = output()
   const at = bytes.indexOf(10)
-  if (at < 0) throw error('the program has no drawing facts')
+  if (at < 0) throw error('it is damaged')
   const line = decoder.decode(bytes.subarray(0, at))
   const facts = Object.fromEntries([...line.matchAll(/(\w+)=(\d+)/g)].map(([, k, v]) => [k!, Number(v)]))
   const needs = partsOf(facts)
   const shape = Object.keys(SHAPES).find(name => needs.every(part => SHAPES[name]!.includes(part)))!
-  const build = `${acts ? 'acts' : 'reel'}-${shape}${CORE[shape] && facts.core ? '-core' : ''}`
+  const build = `${acts || facts.watermark ? 'acts' : 'reel'}-${shape}${facts.watermark ? '-mark' : CORE[shape] && facts.core ? '-core' : ''}`
   const album = [...line.matchAll(/@(\d+)=(\d+)\+(\d+)/g)].map(([, index, pos, len]) => ({
     index: Number(index), bytes: source.slice(Number(pos), Number(pos) + Number(len)),
   }))
   const data = bytes.slice(at + 1)
-  return { build, mask: sound ? mask : mask & 15, album, data, warnings, loops, speed, bounce, recordings }
+  return { build, mask: sound ? mask : mask & ~16, album, data, warnings, loops, speed, bounce, recordings }
 }
 
 // Keep the input, never a translator instance, while waiting for set({ sound: true }).
@@ -97,7 +94,7 @@ class Reader extends Player {
     if (!program) return super.load(input)
     const { data, album, warnings, loops, speed, bounce } = program
     const h = this.lend(data, p => this.x.tn_load(p, data.length))
-    if (!h) throw new EngineError('The player refused this Rive program')
+    if (!h) throw new EngineError('Invalid Rive program')
     const { width, height, fps: frameRate, first: firstFrame, last: lastFrame, streams } = headOf(data)
     const { machine: names } = moreOf(data.subarray(streams[4]))
     const images = album.map(({ index }) => [index, 0, 1])

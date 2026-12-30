@@ -72,7 +72,7 @@ export function run(animation: Animation) {
         say('CustomEvent', event)
         if (url) reach({ url, target: target!, allowed: animation.options.openUrls })
       }
-      if (kind === 6) complain('The state machine went in circles and was stopped')
+      if (kind === 6) complain('Stopped a state machine cycle')
       if (kind === 7 && inputs[a]) say('NumericInputValueChange', { inputName: inputs[a], oldValue: float(b), newValue: float(c) })
       if (kind === 8 && inputs[a]) say('BooleanInputValueChange', { inputName: inputs[a], oldValue: !!b, newValue: !!c })
       if (kind === 10 && inputs[a]) say('InputFired', { inputName: inputs[a] })

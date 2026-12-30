@@ -262,7 +262,8 @@ for (const name of names) {
       // when that fails. Where the browser draws a program, there are no patches.
       const levels = [...names.values()].filter((name) => name.startsWith('levels/')).sort()
       // The door is an import of the site, and has the finished build for it.
-      const programs = ['riv/acts-full.wasm', 'riv/acts-shapes-core.wasm', 'riv/acts-sheet.wasm', 'riv/reel-sheet.wasm']
+      const marks = [...names.values()].filter(name => name.startsWith('riv/') && name.endsWith('-mark.wasm'))
+      const programs = [...marks, 'riv/acts-full.wasm', 'riv/acts-shapes-core.wasm', 'riv/acts-sheet.wasm', 'riv/reel-sheet.wasm'].sort()
       expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
         'compiled/all-slots.wasm', 'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', ...(name === 'astro' ? [] : ['compiled/drawings.wasm']), 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/pictures.wasm']), 'compiled/rig.wasm', ...(name === 'esbuild' ? [] : ['compiled/shapes.wasm']),
         'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', ...levels, 'machine.wasm', 'rare.wasm', ...programs, 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',

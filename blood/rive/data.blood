@@ -214,7 +214,16 @@ pub fn Reader.side(mut r: Reader, data: [u8], type: u32) -> bool {
     if r.owner != .Link || n == 0 || r.sides > 1 || r.file.asks[n - 1].kind == 0 { return false }
     r.sides += 1
     let q = r.file.asks[n - 1]
-    if type == 479 {
+    if type == 496 {
+        // The player fits the artboard at its authored size. Compare that size before fitting.
+        if r.sides != 1 || r.file.boards.is_empty() { return false }
+        let b = r.file.boards[r.file.boards.len() - 1]
+        if b.nodes.len == 0 { return false }
+        let at = r.file.nodes[b.nodes.at].vals
+        let (width, height) = (f32.from_bits(r.file.vals[at + BOARD_W]), f32.from_bits(r.file.vals[at + BOARD_H]))
+        q.kind = 473
+        q.value = match r.of(677, 0) { 0 => width, 1 => height, 2 => width / height, _ => return false }
+    } else if type == 479 {
         let h = r.held
         // One of a list knows its number there, which is a number like any other.
         let (kind, value) = if h.type == 567 { (473u32, h.value.to_f32()) } else { (h.type, f32.from_bits(h.value)) }
@@ -252,6 +261,7 @@ pub fn Reader.side(mut r: Reader, data: [u8], type: u32) -> bool {
 }
 
 /// Once all is read: which thing the values name that are things, and what is not in the file.
+@inline(never)
 priv fn settle_data(mut f: File) {
     let first: Vec<Vec<u32>> = []
     for _ in 0..f.models.len() { first.push([]) }
@@ -279,6 +289,9 @@ priv fn settle_data(mut f: File) {
         }
     }
     for m in first { f.firsts.push(m[0]) }
+}
+
+priv fn settle_choices(mut f: File) {
     // Choices of nodes, and all that animations make of them, are told by their names from here on.
     for i in 0..f.nodes.len() { let n = f.nodes[i]; if n.type == 616 { f.vals[n.vals + VALUE] = f.told(.Choice, f.vals[n.vals + VALUE], f.vals[n.vals + VALUE + 1]) } }
     for i in 0..f.tracks.len() {

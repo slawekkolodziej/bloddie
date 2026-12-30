@@ -179,7 +179,12 @@ priv fn layer(f: File, a: Board, m: Machine, all: Span, anims: Vec<u32>, mut k: 
             let never = false
             for c in y.asks.at..y.asks.at + y.asks.len {
                 let z = f.asks[c]
-                if z.kind != 0 { if !about_data(mut w, f, z, mut t)? { never = true }; continue }
+                if z.kind != 0 {
+                    if z.kind == 1 || z.op == NEVER { never = true }
+                    else if z.input == NONE && z.to == NONE { if !holds(z) { never = true } }
+                    else if !about_data(mut w, f, z, mut t)? { never = true }
+                    continue
+                }
                 // One about an input that is not there always holds.
                 if z.input >= m.inputs.len { continue }
                 t.add_ask(states.Ask { input: z.input, how: how_of(z.op), value: z.value, both: false })
@@ -207,12 +212,16 @@ priv fn blended(mut w: Work, f: File, m: Machine, x: u32) -> u32 fails { Unfit }
     w.input(f, x, mut not)?
 }
 
+priv fn holds(z: Ask) -> bool {
+    let (x, y) = (z.other, z.value)
+    match how_of(z.op) { .Same => x == y, .Other => x != y, .UpTo => x <= y, .From => x >= y, .Below => x < y, .Above => x > y, .Fired => false }
+}
+
 /// Writes a condition about data. Answers `false` for one that never holds.
 @inline(never)
 priv fn about_data(mut w: Work, f: File, z: Ask, mut t: states.Table) -> bool fails { Unfit } {
-    if z.kind == 1 || z.op == NEVER { return false }
     let not = false
-    let input = w.input(f, z.input, mut not)?
+    let input = if z.input == NONE { NONE } else { w.input(f, z.input, mut not)? }
     let how = how_of(z.op)
     if z.to != NONE {
         let other = false
@@ -225,10 +234,7 @@ priv fn about_data(mut w: Work, f: File, z: Ask, mut t: states.Table) -> bool fa
         }
         if to != input { fail Unfit { reason: UNFIT } }
     }
-    if input == NONE {
-        let (x, y) = (z.other, z.value)
-        return match how { .Same => x == y, .Other => x != y, .UpTo => x <= y, .From => x >= y, .Below => x < y, .Above => x > y, .Fired => false }
-    }
+    if input == NONE { return holds(z) }
     let value = if z.kind == 474 { f32.from_bits(f.told(.Choice, z.value.to_u32(), f.list_of(f.fact_of(z.input - REF)))) } else if not { 1.0 - z.value } else { z.value }
     t.add_ask(states.Ask { input, how, value, both: false })
     true
