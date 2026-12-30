@@ -119,7 +119,7 @@ const tell = () => {
 export function join(known: Element | undefined) {
   if (!known || known.compiled) {
     if (globalThis.bloddieUsed) tell()
-    globalThis.bloddieUsed = { push: tell }
+    globalThis.bloddieUsed = tell
   }
   if (!known) return
   const { compiled, rivs } = known

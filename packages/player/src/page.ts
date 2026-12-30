@@ -1,6 +1,6 @@
 /** Everything players share on the main thread: the worker, the observers and the page listeners. */
 import { compile, content, get, insist } from './download.ts'
-import { Op, type FromWorker, type Given, type Helper, type ToWorker } from './protocol.ts'
+import { filmMask, Op, type FromWorker, type Given, type Helper, type ToWorker } from './protocol.ts'
 import type { Stats } from './types.ts'
 
 /** The player side that this module talks to. */
@@ -21,9 +21,9 @@ declare global {
 
 declare global {
   /** Who uses this player. `bloddie/optimized` brings another one, and warns about that. */
-  var bloddieUsed: { push(one: number): unknown } | undefined
+  var bloddieUsed: (() => void) | undefined
 }
-const used = () => (globalThis.bloddieUsed ??= [] as number[]).push(1)
+const used = () => (globalThis.bloddieUsed ??= () => {})()
 
 export interface Config {
   /** Where `worker.js` is served from. Needed only when a bundler or CDN moved it. */
@@ -116,12 +116,13 @@ function bring(url: string, what: Promise<Given>) {
  */
 export function prepare(url: string | undefined, priority?: 'high' | 'low') {
   if (worker) return
+  const film = MAIN && url && filmMask(url)
   const early = globalThis.bloddieEarly ?? {}
   if (!coming.length) {
     const own = absolute(config.wasmUrl ?? (config.workerUrl && new URL('./engine.wasm', absolute(config.workerUrl))))
     const core = own ?? new URL('./engine.wasm', import.meta.url).href
     bring('', compile(core, early[!ENGINE && ACTS ? core.split('#')[0]! : core], urgent ? 'high' : 'low'))
-    if (MAIN && !url?.includes('#film=')) {
+    if (MAIN && !film) {
       const reader = own ? new URL('./original.wasm', own).href : new URL('./original.wasm', import.meta.url).href
       bring(reader, compile(reader, early[reader], urgent ? 'high' : 'low'))
     }
@@ -135,6 +136,8 @@ export function prepare(url: string | undefined, priority?: 'high' | 'low') {
     else if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1000 })
     else setTimeout(start, 100)
   }
+  // The worker can start playing a film while its images are still arriving.
+  if (MAIN && +film! & 64) return
   if (url && !coming.includes(url)) bring(url, get(url, early[url], priority).then(content))
 }
 

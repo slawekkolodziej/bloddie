@@ -1,13 +1,16 @@
 /** A typed face for the WebAssembly ABI (docs/abi.md). Nothing here knows about canvases or the page. */
-import { Cmd } from '../protocol.ts'
+import { Cmd, filmMask } from '../protocol.ts'
 import type { AnimationInfo } from '../types.ts'
 import { bit, loadActs, loadFilm, loadMachine, once, parts, type Part } from './load.ts'
 import { ZIP } from './modules.ts'
 
-export interface Exports {
+export interface Heap {
   memory: WebAssembly.Memory
   blood_alloc(len: number, align: number): number
   blood_free(ptr: number, len: number): void
+}
+
+export interface Exports extends Heap {
   bl_engine_new(): bigint
   bl_have(h: bigint, modules: number): number
   bl_needs(h: bigint, id: number): number
@@ -77,11 +80,52 @@ export const check = (code: number) => {
 /** Bytes for the numbers of an answer. */
 const SCRATCH = 64
 
-export class Engine {
+/** The two readers use the same allocator and pass answers through a scratch buffer. */
+export class Memory<T extends Heap> {
   /** Results of the last `tick`, `image` and `render`, valid until the next call. */
   readonly rect = new Int32Array(4)
   frame = 0
   loops = 0
+  protected x: T
+  protected scratch: number
+
+  constructor(exports: T) {
+    this.x = exports
+    this.scratch = this.alloc(SCRATCH)
+  }
+
+  /** The current memory. Growing it detaches older views, so never keep the result across calls. */
+  get bytes() {
+    return new Uint8Array(this.x.memory.buffer)
+  }
+
+  alloc(size: number): number {
+    const ptr = this.x.blood_alloc(size, 16) >>> 0
+    if (!ptr) throw new WebAssembly.RuntimeError(FULL)
+    return ptr
+  }
+
+  free(ptr: number, size: number) {
+    this.x.blood_free(ptr, size)
+  }
+
+  /** The first numbers of the last answer. */
+  numbers(count: number) {
+    return new Float32Array(this.x.memory.buffer, this.scratch, count).slice()
+  }
+
+  /** Runs `use` with a copy of `data` in wasm memory. A trap leaks the copy; the engine is replaced then. */
+  lend<T>(data: Uint8Array | Uint8ClampedArray, use: (ptr: number) => T): T {
+    const size = data.length || 1
+    const ptr = this.alloc(size)
+    this.bytes.set(data, ptr)
+    const result = use(ptr)
+    this.free(ptr, size)
+    return result
+  }
+}
+
+export class Engine extends Memory<Exports> {
   /** The last frame was not drawn because an image is not there yet. */
   waits = 0
   /** Some of what the last render drew had to be left out, now or before: it would have taken too long. */
@@ -90,57 +134,38 @@ export class Engine {
   pump: (() => void) | undefined
   /** Bits of the modules that are there. */
   modules = 0
-  #x: Exports
   #extend: Core['extend']
   #coming = new Map<Part, Promise<void>>()
   #h = 0n
   #films = new Map<number, Promise<Engine>>()
   acts = () => Promise.all([loadActs(), loadMachine()])
-  #scratch: number
 
   constructor({ exports, extend }: Core) {
-    this.#x = exports
+    super(exports)
     this.#extend = extend
-
-    this.#scratch = this.alloc(SCRATCH)
-  }
-
-  /** The current memory. Growing it detaches older views, so never keep the result across calls. */
-  get bytes() {
-    return new Uint8Array(this.#x.memory.buffer)
-  }
-
-  alloc(size: number): number {
-    const ptr = this.#x.blood_alloc(size, 16) >>> 0
-    if (!ptr) throw new WebAssembly.RuntimeError(FULL)
-    return ptr
-  }
-
-  free(ptr: number, size: number) {
-    this.#x.blood_free(ptr, size)
   }
 
   /** Each reader owns its handles. Both borrow this instance and its installed modules. */
   async reader(url: string | undefined): Promise<Engine> {
-    const mask = url?.match(/#film=(\d+)/)?.[1]
-    if (!mask && !/\.bin(?:[?#]|$)/.test(url ?? '')) return this
-    const parts = Number(mask ?? -1) & ((3 << 20) | 66)
+    const mask = url && filmMask(url)
+    if (!mask) return this
+    const parts = +mask & ((3 << 20) | 66)
     return once(this.#films, parts, async () => {
       const [film, missing] = await Promise.all([loadFilm(), this.extend(parts | bit('film'))])
       if (missing.length) throw new Error(missing.join(', '))
-      return film.reader(this, this.#x, parts)
+      return film.reader(this, this.x, parts)
     })
   }
 
   async load(data: Uint8Array): Promise<number> {
     if (!this.#h) {
-      if ('tn_load' in this.#x) await this.#add('original')
+      if ('tn_load' in this.x) await this.#add('original')
       if (!this.#h) {
-        this.#h = this.#x.bl_engine_new()
-        check(this.#x.bl_have(this.#h, this.modules))
+        this.#h = this.x.bl_engine_new()
+        check(this.x.bl_have(this.#h, this.modules))
       }
     }
-    const load = () => this.lend(data, (ptr) => this.#x.bl_load(this.#h, ptr, data.length))
+    const load = () => this.lend(data, (ptr) => this.x.bl_load(this.#h, ptr, data.length))
     let id = load()
     if (id === NEEDS_ZIP) {
       const [missing] = await this.extend(ZIP)
@@ -152,7 +177,7 @@ export class Engine {
 
   /** The modules it takes to draw an animation in full. Only a slot can change the answer. */
   needs(id: number): number {
-    return check(this.#x.bl_needs(this.#h, id))
+    return check(this.x.bl_needs(this.#h, id))
   }
 
   /** Adds modules, all at once. Answers what is wrong with those that could not be had; features in them stay out. */
@@ -168,7 +193,7 @@ export class Engine {
       try {
         await this.#extend(part)
         this.modules |= bit(part)
-        if (this.#h) check(this.#x.bl_have(this.#h, bit(part)))
+        if (this.#h) check(this.x.bl_have(this.#h, bit(part)))
       } catch (error) {
         const message = `${part}.wasm could not be loaded: ${(error as Error).message}`
         console.warn(`bloddie: ${message}`)
@@ -179,15 +204,15 @@ export class Engine {
 
   /** Calls exports that only code loaded on demand uses. The last argument is room for a few numbers. */
   ask(run: (x: Exports, h: bigint, nums: number) => number): number {
-    return run(this.#x, this.#h, this.#scratch)
+    return run(this.x, this.#h, this.scratch)
   }
 
   unload(id: number) {
-    this.#x.bl_unload(this.#h, id)
+    this.x.bl_unload(this.#h, id)
   }
 
   info(id: number): AnimationInfo & { images: number } {
-    check(this.#x.bl_info(this.#h, id, this.#scratch, 15))
+    check(this.x.bl_info(this.#h, id, this.scratch, 15))
     const numbers = this.numbers(15)
     const [width, height, frameRate, firstFrame, lastFrame, images, markers, , warnings, themes, autoplay, loops, speed, bounce] = numbers
     const background = new Uint32Array(numbers.buffer)[14]
@@ -217,7 +242,7 @@ export class Engine {
 
   /** A string of the file with the two numbers that belong to it. */
   text(id: number, kind: Text, index: number): { text: string; a: number; b: number } {
-    const read = (ptr: number, room: number) => check(this.#x.bl_string(this.#h, id, kind, index, ptr, room, this.#scratch, 4))
+    const read = (ptr: number, room: number) => check(this.x.bl_string(this.#h, id, kind, index, ptr, room, this.scratch, 4))
     const length = read(0, 0)
     const text = this.lend(new Uint8Array(length), (ptr) => {
       read(ptr, length)
@@ -229,25 +254,25 @@ export class Engine {
 
   /** Whether the last render had to leave text out because nobody has drawn its glyphs yet. */
   lacks(id: number): boolean {
-    return this.#x.bl_glyph_want(this.#h, id, 0, 0, 0, 0, 0) >= 0
+    return this.x.bl_glyph_want(this.#h, id, 0, 0, 0, 0, 0) >= 0
   }
 
   /** `unit`: how many of these pixels a CSS pixel has. `part`: how much smaller it is than it should be, and `same` if only that is new. */
   view(id: number, width: number, height: number, fit: number, x: number, y: number, unit = 1, part = 1, same = false) {
     this.command(id, Cmd.Rescale, part, +same)
-    check(this.#x.bl_view(this.#h, id, width, height, fit, x, y, unit))
+    check(this.x.bl_view(this.#h, id, width, height, fit, x, y, unit))
   }
 
   command(id: number, cmd: number, a = 0, b = 0) {
-    check(this.#x.bl_command(this.#h, id, cmd, a, b))
+    check(this.x.bl_command(this.#h, id, cmd, a, b))
   }
 
   slot(id: number, name: string, json: string) {
-    check(this.#say(name, (n, nl) => this.#say(json, (j, jl) => this.#x.bl_slot(this.#h, id, n, nl, j, jl))))
+    check(this.#say(name, (n, nl) => this.#say(json, (j, jl) => this.x.bl_slot(this.#h, id, n, nl, j, jl))))
   }
 
   theme(id: number, name: string) {
-    check(this.#say(name, (n, nl) => this.#x.bl_theme(this.#h, id, n, nl)))
+    check(this.#say(name, (n, nl) => this.x.bl_theme(this.#h, id, n, nl)))
   }
 
   /** Runs `use` with the address and length of a text. */
@@ -258,33 +283,18 @@ export class Engine {
 
   /** Answers `Tick` bits and sets `frame` and `loops`. */
   tick(id: number, now: number): number {
-    const bits = check(this.#x.bl_tick(this.#h, id, now, this.#scratch, 2))
+    const bits = check(this.x.bl_tick(this.#h, id, now, this.scratch, 2))
     ;[this.frame, this.loops] = this.numbers(2) as unknown as [number, number]
     return bits
   }
 
   /** Draws into `size` bytes at `px`. Answers whether anything changed and sets `rect`. */
   render(id: number, fresh: boolean, px: number, size: number): boolean {
-    const bits = check(this.#x.bl_render(this.#h, id, +fresh, px, size, this.#scratch, 4))
-    this.rect.set(new Int32Array(this.#x.memory.buffer, this.#scratch, 4))
+    const bits = check(this.x.bl_render(this.#h, id, +fresh, px, size, this.scratch, 4))
+    this.rect.set(new Int32Array(this.x.memory.buffer, this.scratch, 4))
     this.waits = bits & 2
     this.over = bits & 8
     if (bits & 4) this.pump?.()
     return !!(bits & 1)
-  }
-
-  /** The first numbers of the last answer. */
-  numbers(count: number) {
-    return new Float32Array(this.#x.memory.buffer, this.#scratch, count).slice()
-  }
-
-  /** Runs `use` with a copy of `data` in wasm memory. A trap leaks the copy; the engine is replaced then. */
-  lend<T>(data: Uint8Array | Uint8ClampedArray, use: (ptr: number) => T): T {
-    const size = data.length || 1
-    const ptr = this.alloc(size)
-    this.bytes.set(data, ptr)
-    const result = use(ptr)
-    this.free(ptr, size)
-    return result
   }
 }

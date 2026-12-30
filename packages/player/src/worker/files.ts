@@ -1,6 +1,6 @@
 /** Downloads shared by the Lottie and Rive workers. */
 import { compile, get, insist } from '../download.ts'
-import type { Given } from '../protocol.ts'
+import { filmMask, type Given } from '../protocol.ts'
 
 export const compiled = new Map<string, Promise<WebAssembly.Module>>()
 /** What the page downloads for the worker. */
@@ -31,16 +31,22 @@ export function once<K, V>(kept: Map<K, Promise<V>>, key: K, make: () => Promise
 /** The first module may already have arrived from the page. */
 export const coreAt = (url: string) => once(compiled, url, async () => (await take('') as WebAssembly.Module | undefined) ?? compile(url))
 
-const files = new Map<string, Promise<Uint8Array>>()
+const files = new Map<string, Promise<Uint8Array | Response>>()
 const users = new Map<string, number>()
 
 /** The bytes at a URL, downloaded once for all animations that hold them. Pair with `release`. */
-export function acquire(url: string): Promise<Uint8Array> {
+export function acquire(url: string) {
   users.set(url, (users.get(url) ?? 0) + 1)
-  return once(files, url, async () => new Uint8Array(((await take(url)) as ArrayBuffer | undefined) ?? (await (await get(url)).arrayBuffer())))
+  return once(files, url, async () => {
+    if (MAIN && Number(filmMask(url)) & 64) return get(url)
+    return new Uint8Array(((await take(url)) as ArrayBuffer | undefined) ?? (await (await get(url)).arrayBuffer()))
+  })
 }
 
 export function release(url: string) {
   users.set(url, users.get(url)! - 1)
-  if (!users.get(url)) files.delete(url)
+  if (users.get(url)) return
+  users.delete(url)
+  if (MAIN) files.get(url)?.then(data => data instanceof Response ? data.body?.cancel() : undefined).catch(() => {})
+  files.delete(url)
 }

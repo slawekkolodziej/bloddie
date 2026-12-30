@@ -164,7 +164,8 @@ export class Animation implements Paced {
 
   async bytes(): Promise<Uint8Array> {
     const { source } = this
-    if (this.url) return (this.#file ??= acquire(this.url))
+    // A film may receive a Response. Its reader clones the stream in withImages.load.
+    if (this.url) return (this.#file ??= acquire(this.url)) as Promise<Uint8Array>
     if (typeof source === 'string') return new TextEncoder().encode(source)
     // A buffer has no buffer of its own and no offset, which stands for all of it.
     const { buffer = source, byteOffset, byteLength } = source as Uint8Array

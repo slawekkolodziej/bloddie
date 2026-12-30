@@ -137,7 +137,7 @@ export class Stage {
     const bytes = animation.bytes()
     const look = (content: string) => foresee(content, this.#wasmUrl)
     look(animation.url ?? '')
-    bytes.then((data) => look(new TextDecoder('latin1').decode(data))).catch(() => {})
+    bytes.then((data) => data instanceof Uint8Array && look(new TextDecoder('latin1').decode(data))).catch(() => {})
     this.#open(animation, bytes, this.#load())
   }
 
