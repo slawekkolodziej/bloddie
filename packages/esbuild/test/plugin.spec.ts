@@ -122,7 +122,7 @@ test.describe('without a browser', () => {
       write('main.js', `${COMPILED}\nimport './blur.json?bloddie&render=raster'`)
       expect(wasm(await again())).toEqual(['all'])
       write('main.js', `${COMPILED}\nimport './blur.json?bloddie&render=engine'`)
-      expect(wasm(await again()).sort()).toEqual(['engine', 'expr', 'film', 'fx', 'gradients', 'images', 'machine', 'original', 'outlines', 'rare', 'shapes', 'sound', 'text', 'warp', 'zip'])
+      expect(wasm(await again()).sort()).toEqual(['engine', 'expr', 'film', 'fx', 'images', 'machine', 'original', 'outlines', 'rare', 'shapes', 'sound', 'text', 'warp', 'zip'])
       write('main.js', COMPILED)
       expect(wasm(await again())).toEqual(['lines'])
       expect(files().length).toBeGreaterThan(3)

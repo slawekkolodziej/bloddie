@@ -68,7 +68,7 @@ Instantiate `engine.wasm` once. Read its `build` section and use `{ [build]: cor
 Always call exports on the core. Loading a module fills the corresponding entries in its function table.
 
 - Load `original.wasm` before calling `bl_engine_new`. Use `bl_needs` after load, slot changes and theme changes.
-  In addition to the bits below, `1 << 20` requests `gradients.wasm` and `1 << 21` requests `outlines.wasm`.
+  In addition to the bits below, `1 << 20` (gradients) and `1 << 21` (lines) both request `outlines.wasm`.
   Pass the bits of installed modules to `bl_have`. Only call `bl_machine` after loading `machine` and `zip`. The same module exports `rg_*` for compiled machines.
 - Load `film.wasm` for compiled files. Its `tn_load(ptr, len, parts)` takes the parts installed for that file.
   Use the bits above and the bits for images and effects. The other `tn_*` calls are unchanged.

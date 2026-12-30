@@ -9,8 +9,8 @@ const build = new TextDecoder().decode(WebAssembly.Module.customSections(core,'b
 const old = new WebAssembly.Module(read(process.argv[2]))
 const names = read('scripts/modules.txt','utf8').match(/^(?!core )[a-z]+(?= )/gm)
 const bits = names.map((name,i)=>[name,1<<i])
-bits.push(['gradients',1<<20],['outlines',1<<21])
-const modules = new Map([...names,'original','gradients','outlines'].map(name=>[name,code(name)]))
+bits.push(['outlines',3<<20])
+const modules = new Map([...names,'original','outlines'].map(name=>[name,code(name)]))
 const side = 96, bytes = side*side*4
 function open(data, linked) {
   const x = new WebAssembly.Instance(linked ? core : old).exports

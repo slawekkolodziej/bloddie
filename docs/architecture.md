@@ -275,8 +275,8 @@ moment, whatever they cost. A frame may take nearly a whole refresh, or longer n
 The [linked build](abi.md#link-both-readers) gives both readers one renderer, one allocator and one memory.
 The original reader parses and evaluates Lottie. The compiled reader walks the tape. Each hands the renderer
 a `dlist.List` in that memory. No frame crosses a JavaScript boundary as a display list.
-The build keeps functions that both readers call in `engine.wasm`. It moves strokes and gradients into separate
-modules that either reader can use. See [the split rules](../scripts/linked.txt).
+The build keeps functions that both readers call in `engine.wasm`. It moves lines and gradients into
+`outlines.wasm`, which either reader can use. The page asks for it together with the original reader, since nine in ten files need it. See [the split rules](../scripts/linked.txt).
 Pages that only play compiled files keep the finished builds and [base with patches](decisions/0012-patches.md).
 The worker loads `film.js` and `film.wasm` for compiled files on mixed pages. A new `src` selects its own reader.
 
@@ -542,7 +542,7 @@ Files are untrusted, so there are limits:
 
 | Shared worker and page | Limit |
 |---|---|
-| Main-thread entry | 3.2 KB |
+| Main-thread entry | 3.3 KB |
 | Worker | 9.2 KB |
 | Core | 33 KB |
 
@@ -554,8 +554,7 @@ The first animation also needs a reader. A page with only compiled files can use
 | `film.wasm` | 8.5 KB | compiled Lottie files |
 | `film.js` | 4 KB | opening compiled files in the shared worker |
 | `acts.js` | 1 KB | compiled rules for a state machine |
-| `outlines.wasm` | 4.9 KB | strokes and outlines |
-| `gradients.wasm` | 1.65 KB | gradients |
+| `outlines.wasm` | 6.5 KB | lines and gradients |
 | `fonts.js` | 2.25 KB | text without embedded glyphs, in the worker |
 | `images.js` | 1.9 KB | files with images, in the worker |
 | `machine.js` | 2.55 KB | a state machine that is used, in the worker |

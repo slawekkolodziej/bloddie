@@ -667,7 +667,7 @@ test('development shows what a build will, and a build says what became of each'
       await page.goto(`${url}${name}.html`)
       await ready(page)
     }
-    expect([...new Set(wasm)].sort()).toEqual(['drawings.wasm', 'engine.wasm', 'gradients.wasm', 'original.wasm', 'outlines.wasm'])
+    expect([...new Set(wasm)].sort()).toEqual(['drawings.wasm', 'engine.wasm', 'original.wasm', 'outlines.wasm'])
   } finally {
     await server.close()
   }

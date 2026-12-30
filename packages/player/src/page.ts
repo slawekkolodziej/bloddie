@@ -130,8 +130,10 @@ export function prepare(url: string | undefined, priority?: 'high' | 'low') {
     const core = own ?? new URL('./engine.wasm', import.meta.url).href
     bring('', compile(core, early[FINISHED && (ACTS || COMPILED_SOUND) ? scripts[0]! : core], urgent ? 'high' : 'low'))
     if (MAIN && !film) {
-      const reader = own ? new URL('./original.wasm', own).href : new URL('./original.wasm', import.meta.url).href
-      bring(reader, compile(reader, early[reader], urgent ? 'high' : 'low'))
+      // Nine in ten files have lines or gradients. Only a build knows that before the file is here.
+      const reader = own ? new URL('./original.wasm', own) : new URL('./original.wasm', import.meta.url)
+      const lines = own ? new URL('./outlines.wasm', own) : new URL('./outlines.wasm', import.meta.url)
+      for (const { href } of [reader, lines]) if (href === reader.href || !globalThis.bloddieEarly || early[href]) bring(href, compile(href, early[href], urgent ? 'high' : 'low'))
     }
     // Browsers download the script of a worker after everything else, unless it is in the HTTP cache by then. What a
     // blob imports is not that late.

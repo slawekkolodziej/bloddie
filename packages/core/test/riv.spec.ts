@@ -195,7 +195,7 @@ for (const name of names) {
       // By their bytes: a page with one kind of file gets the finished build as it is in the package.
       const wasms = new Map(['riv', 'compiled', 'levels'].flatMap((folder) => readdirSync(new URL(`../${folder}/`, riv)).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(`../${folder}/${file}`, riv)).toString('base64'), `${folder}/${file}`])))
       // esbuild shares imports across entries with the mixed page. Server URLs lack a mask.
-      const linked = ['engine.wasm', 'film.wasm', 'fx.wasm', 'gradients.wasm', 'images.wasm', 'outlines.wasm']
+      const linked = ['engine.wasm', 'film.wasm', 'fx.wasm', 'images.wasm', 'outlines.wasm']
       for (const file of [...linked, 'original.wasm']) wasms.set(readFileSync(new URL(`../../player/dist/${file}`, import.meta.url)).toString('base64'), file)
       for (const [which, expected] of Object.entries({
         door: ['riv/acts-shapes-core.wasm'], doorway: ['riv/acts-sheet.wasm'], slides: [], slide: ['compiled/shapes.wasm'], compiled: ['compiled/all.wasm'],

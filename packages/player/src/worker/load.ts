@@ -19,15 +19,14 @@ export const loadMachine = (): Promise<typeof import('./machine.ts')> => script(
 export const loadScore = (): Promise<typeof import('./score.ts')> => script(new URL('./score.js', import.meta.url))
 
 const urls = /* @__PURE__ */ Object.assign({}, moduleUrls, {
-  gradients: /* @__PURE__ */ new URL('./gradients.wasm', import.meta.url),
   outlines: /* @__PURE__ */ new URL('./outlines.wasm', import.meta.url),
   original: /* @__PURE__ */ new URL('./original.wasm', import.meta.url),
   film: /* @__PURE__ */ new URL('./film.wasm', import.meta.url),
 })
 export type Part = keyof typeof urls
 export const parts = /* @__PURE__ */ Object.keys(urls) as Part[]
-// Bits 10 through 19 are reserved for the compiler. See dlist.blood.
-export const bit = (part: Part) => 1 << (parts.indexOf(part) + (part in moduleUrls ? 0 : 10))
+// Bits 10 through 19 are reserved for the compiler. See dlist.blood. The outlines bring gradients, which have the bit below theirs.
+export const bit = (part: Part) => part === 'outlines' ? 3 << 20 : 1 << (parts.indexOf(part) + (part in moduleUrls ? 0 : 11))
 export const loadFilm = (): Promise<typeof import('./film.ts')> => script(new URL('./film.js', import.meta.url))
 export const loadActs = (): Promise<typeof import('../../../tiny/src/acts.ts')> => script(new URL('./acts.js', import.meta.url))
 

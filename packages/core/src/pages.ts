@@ -296,8 +296,7 @@ export function modulesOf(it: Prepared) {
   const names = Object.keys(moduleUrls).filter((_, i) => it.modules & (1 << i)).map((name) => name + '.wasm')
   // Hints only. The reader makes the final decision after parsing, including for archives.
   const json = it.extension === '.json' ? new TextDecoder().decode(it.data) : ''
-  if (/"ty"\s*:\s*"(st|gs)"/.test(json)) names.push('outlines.wasm')
-  if (/"ty"\s*:\s*"g[fs]"/.test(json)) names.push('gradients.wasm')
+  if (/"ty"\s*:\s*"(st|gs|gf)"/.test(json)) names.push('outlines.wasm')
   return names
 }
 
