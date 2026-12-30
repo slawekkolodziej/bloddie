@@ -364,30 +364,31 @@ export async function fill(html: string, page: Page, choices: Choices) {
       // By now it is known.
       const backend = kind === 'auto' && choices.auto.linked ? 'linked' : kind
       const app = backend === 'app' || backend === 'auto' ? choices.app()! : undefined
-      const files = backend && runtime(app?.build ?? build!, !!sound || !!app?.sound)
+      const files = backend && backend !== 'linked' && runtime(app?.build ?? build!, !!sound || !!app?.sound)
       const animation: BuiltAnimation = { src: attributes.src!, width: it.width, height: it.height }
-      if (backend === 'linked') {
-        const film = (await choices.compile(path, { slots: !!open, sound: HEARD in attributes, ...(attributes.theme && { theme: attributes.theme }), ...actsOf(attributes) })).film!
-        animation.src = linkedUrl(filmUrl(it.name, film, page.put, page.score), film)
-      } else if (files) {
+      if (backend) {
         const colors = { slots: !!open, sound: HEARD in attributes, ...(attributes.theme && { theme: attributes.theme }) }
         const film = (await choices.compile(path, { ...colors, ...(!isRivFile(path) && actsOf(attributes)) })).film!
         if (app && !plays(app.build, film)) throw new Error(`The player of this page can't play ${choices.name(path)}. The build chose it for the animations that scripts import. Also import this file in a script, with "?bloddie&render=${app.backend}${film.facts.slots ? '&slots' : ''}".`)
         animation.src = filmUrl(it.name, film, page.put, page.score)
+        if (!files) animation.src = linkedUrl(animation.src, film)
+      } else if (page.put) animation.src = page.put(it.name + it.extension, (await choices.live(path, HEARD in attributes)).data)
+      if (files) {
         // It finds the other two by its own tag; see packages/tiny/src/page.ts.
         if (backend !== 'auto' && !(app && page.app)) own.compiled = [app?.build ?? build!, ours(files.wasm)]
         start = backend === 'auto' ? '' : app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${[files.wasm, ...files.acts].map(ours).join('#')}"></script>`
-      } else if (page.put) animation.src = page.put(it.name + it.extension, (await choices.live(path, HEARD in attributes)).data)
-      const still = files ? it.still : live(it)
+      }
+      const still = backend ? it.still : live(it)
       Object.assign(animation, stillFor({ ...it, still }, attributes))
       if (page.part && 'priority' in attributes) {
         restful &&= isRestful(!!still, attributes)
-        worker = files && backend !== 'linked' ? ours(files.worker) : page.part('worker.js')
-        urgent.add(files && backend !== 'linked' ? ours(files.wasm) : page.part('engine.wasm')).add(animation.src)
-        if (!files || backend === 'linked') urgent.add(page.part(files ? 'film.wasm' : 'original.wasm'))
-        if (!files) for (const name of modulesOf(it)) modules.add(page.part(name))
+        worker = files ? ours(files.worker) : page.part('worker.js')
+        urgent.add(files ? ours(files.wasm) : page.part('engine.wasm')).add(animation.src)
+        if (backend === 'linked') modules.add(page.part('film.wasm'))
+        if (!backend) urgent.add(page.part('original.wasm'))
+        if (!backend) for (const name of modulesOf(it)) modules.add(page.part(name))
       }
-      tag = written((files && !open ? match[0].replace(THEME, '') : match[0]).replace(COMPILED, '').replace(` ${HEARD}`, ''), animation, attributes)
+      tag = written((backend && !open ? match[0].replace(THEME, '') : match[0]).replace(COMPILED, '').replace(` ${HEARD}`, ''), animation, attributes)
     }
     result += html.slice(at, match.index) + tag
     at = match.index + match[0].length
@@ -476,6 +477,8 @@ export async function imported(path: string, query: string, choices: Choices, pu
       how = () => compiledFor(backend!, it, made, !!film.facts.slots && choices.isOpen())
       fonts = made.fonts
       all.src = filmUrl(it.name, film, put, serve)
+      // Inline tapes have no .bin suffix to identify their reader.
+      if (!put || choices.auto.linked) all.src = linkedUrl(all.src, film)
       if (film.score) all.sound = true
     }
   }

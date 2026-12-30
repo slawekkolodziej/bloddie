@@ -38,7 +38,7 @@ contributions before gzip. The machine event loop now ships once in `machine.js`
 
 The compiler, all ten finished wasm files including the machine runtime, and all nine wasm levels and patches
 matched the control byte for byte. So did `page.js` and `raster.js` in the compiled page above. Across all
-28 specialized JavaScript bundles, 19 differed. Two changed length by two bytes. The largest gzip increase
+28 specialized JavaScript bundles, 18 differed. Two changed length by two bytes. The largest gzip increase
 was four bytes. The whole set therefore fails a byte-for-byte comparison.
 
 The linked worker can only switch readers if the page loaded that worker. `bloddie/optimized` checks for
