@@ -191,10 +191,27 @@ priv fn with_manifest(parts: [u8]) -> Vec<u8> {
     move m.out
 }
 
-test "a file that asks for a watermark is not played without one" {
+test "a bare program cannot play a file until the compiler checks its manifest" {
     assert boxes(with_manifest([0, 1, 0]), 0.0) == square(20.0)
     assert boxes(with_manifest([0, 1, 0, 2, 3, 1, 0, 0]), 0.0) == square(20.0)
     assert boxes(with_manifest([0, 1, 0, 2, 3, 1, 1, 0]), 0.0).is_empty()
+}
+
+test "Rive gives a still host a machine but leaves a timeline without one" {
+    let m = Maker.new()
+    m.add(23, [], [], [])
+    for _ in 0..2 { m.add(1, [], [(7, 100.0), (8, 50.0)], []) }
+    m.add(53, [], [], [])
+    let f = read(m.out)?
+    f.marked = .Some(1)
+    assert f.watermark_for(0) == .Some(1)
+    assert f.watermark_for(1) == .None
+    let n = moving(1)
+    n.add(1, [], [(7, 100.0), (8, 50.0)], [])
+    n.add(53, [], [], [])
+    let g = read(n.out)?
+    g.marked = .Some(1)
+    assert g.watermark_for(0) == .None
 }
 
 test "watermark transitions compare the authored width, height and aspect ratio" {
@@ -209,7 +226,7 @@ test "watermark transitions compare the authored width, height and aspect ratio"
         let f = read(m.out)?
         assert f.asks.len() == 1
         assert f.asks[0].other == expected && f.asks[0].value == expected
-        assert parts_for(m.out) & 4 != 0
+        assert parts_for(m.out) & 4 == 0
         assert program(m.out) is .Some((_, .Some(_)))
     }
 }

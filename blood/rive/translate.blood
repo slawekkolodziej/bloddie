@@ -158,7 +158,11 @@ pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (pro
 pub fn File.watermark_for(f: File, host: u32) -> Option<u32> {
     let .Some(board) = f.marked else { return .None }
     if host == board || host >= f.boards.len() || board >= f.boards.len() { return .None }
-    if f.first_machine(host) == NONE || f.first_machine(board) == NONE { return .None }
+    // Artboard::onAddedDirty gives a still board an empty machine. A timeline alone gets none.
+    for i in [host, board] {
+        let b = f.boards[i]
+        if b.machines.len == 0 && b.anims.len != 0 { return .None }
+    }
     .Some(board)
 }
 
@@ -183,7 +187,7 @@ priv fn build_board(f: File, board: u32, anims: [u32], machine: u32, keep: bool,
     let all: Vec<u32> = []
     for i in anims { if i < f.anims.len() { if w.clips.lookup(i) is .None { w.clips.insert(i, all.len().to_u32()) }; all.push(i) } }
     if machine != NONE { gather(mut w, f, a, f.machines[machine], mut all)? }
-    if f.whole == board { for (_, anim) in f.slides { w.plays(anim, mut all) }; for (_, x, y) in f.sticks { w.plays(x, mut all); w.plays(y, mut all) } }
+    if f.whole == board && (!f.slides.is_empty() || !f.sticks.is_empty()) { nested_clips(mut w, f, mut all) }
     for i in all {
         let s = f.anims[i].tracks
         for t in s.at..s.at + s.len {
@@ -224,11 +228,8 @@ priv fn completed(move w: Work, f: File, board: u32, all: Vec<u32>, machine: u32
     if f.whole == board && !f.sticks.is_empty() { steer(mut w, f, a, all)? }
     places(mut w, f, a, [])?
     let clips = set_in(w, f, root, CLIPS) != 0
-    if clips && host is .Some(_) {
-        let zero = w.zero
-        let path = box(mut w, zero, zero, wide, high, [zero; 4])
-        w.b.draw(prog.CLIP, [path, w.seats[0], 0])
-    } else if clips { w.b.draw(prog.FRAME, [wide, high]) }
+    if clips && host is .Some(_) { clip_mark(mut w, wide, high) }
+    else if clips { w.b.draw(prog.FRAME, [wide, high]) }
     background(mut w, f, root, wide, high)?
     pictures(mut w, f, a, 0)?
     if clips { w.b.draw(prog.UNCLIP, []) }
@@ -240,6 +241,13 @@ priv fn completed(move w: Work, f: File, board: u32, all: Vec<u32>, machine: u32
     if empty { w.b.p.clips.push(prog.Clip { fps: 60.0, start: 0.0, end: 60.0, speed: 1.0, loops: .Once, steps: false, channels: prog.Span { at: 0, len: 0 } }) }
     let Work { b, .. } = move w
     (b.finish(), t)
+}
+
+@inline(never)
+priv fn clip_mark(mut w: Work, wide: u32, high: u32) {
+    let zero = w.zero
+    let path = box(mut w, zero, zero, wide, high, [zero; 4])
+    w.b.draw(prog.CLIP, [path, w.seats[0], 0])
 }
 
 /// Fit the watermark once in host coordinates, before the page applies its own fit.
@@ -356,6 +364,12 @@ priv fn seat(mut w: Work, f: File, i: u32) {
 /// The way from the artboard of a node to the picture, and that from the node itself.
 priv fn seat_of(w: Work, i: u32) -> u32 { w.seats[w.level_of[i - w.first]] }
 priv fn whole(mut w: Work, i: u32) -> u32 { let m = seat_of(w, i); w.b.times(m, w.mats[i - w.first]) }
+
+@inline(never)
+priv fn nested_clips(mut w: Work, f: File, mut all: Vec<u32>) {
+    for (_, anim) in f.slides { w.plays(anim, mut all) }
+    for (_, x, y) in f.sticks { w.plays(x, mut all); w.plays(y, mut all) }
+}
 
 /// Animations whose time is a number of a node: they are shown before anything else is worked out.
 @inline(never)

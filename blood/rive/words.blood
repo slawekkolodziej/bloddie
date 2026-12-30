@@ -44,7 +44,6 @@ pub fn parts_for(data: [u8]) -> u32 {
     let (f, _) = parse(data, []) catch { _ => return 0 }
     let all: u32 = if f.refs.is_empty() { 0 } else { 4 }
     if f.watermark_for(0) is .Some(_) { all |= 16 }
-    for q in f.asks { if q.kind != 0 { all |= 4 } }
     for n in f.nodes {
         if n.class == .Text { all |= 1 }
         if n.class == .Box || n.type is 451 | 452 | 559 { all |= 2 }

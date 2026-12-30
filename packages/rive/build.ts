@@ -102,7 +102,7 @@ if (live) {
   if (!process.argv.includes('--js')) await promisify(execFile)('sh', ['scripts/build-translator.sh', outdir], { cwd: here('../..') })
 } else if (!process.argv.includes('--js')) await Promise.all(Object.entries(wasm).map(([name, [parts]]) => promisify(execFile)(here('../../scripts/build-reel-wasm.sh'), [`${outdir}/${name}.wasm`, ...parts])))
 
-const limits: Record<string, number> = { ...(live ? { 'riv.js': 6, 'riv-worker.js': 13, 'riv.wasm': 103, 'riv-watermark.wasm': 1.5, 'riv-text.wasm': 38.5, 'riv-layouts.wasm': 24, 'riv-data.wasm': 11, 'riv-nested.wasm': 11.25 } : { 'page.js': 6.6, 'gate.js': 1.4, 'acts.js': 9.2, 'acts-images.js': 10.5, 'canvas.js': 10.2 }), ...Object.fromEntries(Object.entries(wasm).map(([name, [, limit]]) => [`${name}.wasm`, limit])) }
+const limits: Record<string, number> = { ...(live ? { 'riv.js': 6, 'riv-worker.js': 13, 'riv.wasm': 103.05, 'riv-watermark.wasm': 1.5, 'riv-text.wasm': 38.5, 'riv-layouts.wasm': 24, 'riv-data.wasm': 11, 'riv-nested.wasm': 11.5 } : { 'page.js': 6.6, 'gate.js': 1.4, 'acts.js': 9.2, 'acts-images.js': 10.5, 'canvas.js': 10.2 }), ...Object.fromEntries(Object.entries(wasm).map(([name, [, limit]]) => [`${name}.wasm`, limit])) }
 let over = false
 for (const [name, limit] of Object.entries(limits)) {
   if (!existsSync(`${outdir}/${name}`)) continue

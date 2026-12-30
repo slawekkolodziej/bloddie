@@ -90,6 +90,7 @@ A paid-plan export has no watermark.
 The HTML still shows the host artboard before playback. With reduced motion, you can keep that still.
 When playback starts, the watermark plays in full. CSS alone cannot play these files.
 Like Rive, the player skips the watermark if its artboard is missing, is the host itself or has no machine.
+Rive gives a still artboard a state machine automatically.
 If the watermark uses unsupported features, the player refuses the file.
 
 ## What plays

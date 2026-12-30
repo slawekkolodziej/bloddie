@@ -1,5 +1,5 @@
 # The files of `bloddie/riv`, as modules.txt has them for the engine: name, largest size in KB of gzip, functions.
-core   103 rive.parse
+core   103.05 rive.parse
 
 # Fonts, and texts as shapes. `rive.parts_for` says when a file needs this or one of the others.
 riv-text 38.5 rive.text rive.measured
@@ -11,5 +11,5 @@ riv-layouts 24 rive.File.arrange rive.flows
 riv-data 11 rive.tie rive.gifts rive.about_data rive.change rive.settle_data
 
 # Artboards inside of others, and joysticks.
-riv-nested 11.25 rive.File.joined_up rive.steer rive.slides
-riv-watermark 1.5 compile_rive_compile.attach compile_rive_compile.before rive.backdrop
+riv-nested 11.5 rive.File.joined_up rive.steer rive.slides rive.nested_clips
+riv-watermark 1.5 compile_rive_compile.attach compile_rive_compile.before rive.backdrop rive.clip_mark
