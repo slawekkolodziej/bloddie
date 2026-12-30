@@ -6,7 +6,7 @@ namespace dlist
 
 /// Path booleans, all modifiers but trims, repeaters, mask expansion, 3D layers, cameras and auto-orient.
 pub const SHAPES: u32 = 1
-/// Common effects, layer styles, blurs and the blend modes that need floats.
+/// Common effects, layer styles, blurs and color blend modes.
 pub const FX: u32 = 2
 /// Text layers.
 pub const TEXT: u32 = 4

@@ -24,6 +24,24 @@ priv const SELECTOR: [Row; 11] = [
 ]
 
 @cold
+priv fn parse_fonts(mut l: Loader, v: u32) {
+    let i = items(l, v)
+    while i != 0 {
+        if is_object(l, i) { listed_font(mut l, i) }
+        i = after(l, v, i)
+    }
+}
+
+@cold
+priv fn parse_glyphs(mut l: Loader, v: u32) {
+    let i = items(l, v)
+    while i != 0 {
+        if is_object(l, i) { glyph(mut l, i) }
+        i = after(l, v, i)
+    }
+}
+
+@cold
 priv fn listed_font(mut l: Loader, v: u32) {
     if l.c.fonts.len() == MAX_FONTS { return }
     let font = model.Font {
@@ -127,7 +145,14 @@ priv fn text_layer(mut l: Loader, v: u32, masks: u32) -> u32 {
         doc.at = document(mut l, 0)
         doc.dims = 1
     }
-    let animators = list(mut l, get(l, v, 'a'), .Animator)
+    let at = l.c.animators.len()
+    let a = get(l, v, 'a')
+    let i = items(l, a)
+    while i != 0 {
+        if is_object(l, i) { animator(mut l, i) }
+        i = after(l, a, i)
+    }
+    let animators = model.Span { at: at.to_u32(), len: (l.c.animators.len() - at).to_u32() }
     read(mut l, get(l, v, 'm'), ANCHOR)
     let grouping = l.n[0].to_u32()
     let alignment = l.p[1]
@@ -146,7 +171,14 @@ priv fn text_layer(mut l: Loader, v: u32, masks: u32) -> u32 {
 
 @cold @overflow(wrap)
 priv fn animator(mut l: Loader, v: u32) {
-    let more = list(mut l, get(l, v, 's'), .Selector)
+    let at = l.c.selectors.len()
+    let s = get(l, v, 's')
+    let i = items(l, s)
+    while i != 0 {
+        if is_object(l, i) { selector(mut l, i) }
+        i = after(l, s, i)
+    }
+    let more = model.Span { at: at.to_u32(), len: (l.c.selectors.len() - at).to_u32() }
     if more.len == 0 { selector(mut l, 0) } else { more.len -= 1 }
     let first = l.c.selectors[more.at]
     more.at += 1

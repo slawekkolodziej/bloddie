@@ -35,6 +35,18 @@ priv fn param(mut l: Loader, v: u32) {
     put(mut l.c.params, param)
 }
 
+/// Parses a layer's `sy` array. Lives in the `fx` module.
+@cold @overflow(wrap)
+priv fn parse_styles(mut l: Loader, v: u32) -> model.Span {
+    let at = l.c.styles.len()
+    let i = items(l, v)
+    while i != 0 {
+        if is_object(l, i) { style(mut l, i) }
+        i = after(l, v, i)
+    }
+    model.Span { at: at.to_u32(), len: (l.c.styles.len() - at).to_u32() }
+}
+
 /// Every property of a layer style becomes a parameter named after its key. The number of color
 /// stops of a gradient (`{"p": stops, "k": ramp}`) becomes its `kind`.
 @cold @overflow(wrap)

@@ -47,11 +47,16 @@ pub fn Slots.worn(s: Slots) -> Vec<u8> { if s.worn == 0 { [] } else { copy(s.the
 /// changes. Images, fonts and layers keep their indices.
 @cold
 pub fn Slots.set(mut s: Slots, mut comp: model.Comp, slot: [u8], json: [u8]) -> bool fails { Error } {
+    s.set_with(mut comp, slot, json, ALL_PARSE)?
+}
+
+@cold
+pub fn Slots.set_with(mut s: Slots, mut comp: model.Comp, slot: [u8], json: [u8], have: u32) -> bool fails { Error } {
     // Exactly one object, so that it cannot break out of the one in `reload`.
     let end: u32 = if json.len() > 0 { parse_tree(json)?[0].at } else { 0 }
     let i = use_of(s, slot)
     if i == s.uses.len() { return false }
-    reload(s, mut comp, s.worn, i, json[0..end])?
+    reload(s, mut comp, s.worn, i, json[0..end], have)?
     s.given[i] = copy(json[0..end])
     true
 }
@@ -60,10 +65,15 @@ pub fn Slots.set(mut s: Slots, mut comp: model.Comp, slot: [u8], json: [u8]) -> 
 /// is such a theme. On failure nothing changes.
 @cold @overflow(wrap)
 pub fn Slots.wear(mut s: Slots, mut comp: model.Comp, theme: [u8]) -> bool fails { Error } {
+    s.wear_with(mut comp, theme, ALL_PARSE)?
+}
+
+@cold @overflow(wrap)
+pub fn Slots.wear_with(mut s: Slots, mut comp: model.Comp, theme: [u8], have: u32) -> bool fails { Error } {
     let i = s.themes.len()
     while i > 0 && !s.themes.is((i - 1).to_u32(), theme) { i -= 1 }
     if i == 0 && !theme.is_empty() { return false }
-    if i != s.worn { reload(s, mut comp, i, std.u64.MAX, [])? }
+    if i != s.worn { reload(s, mut comp, i, std.u64.MAX, [], have)? }
     s.worn = i
     true
 }
@@ -78,7 +88,7 @@ priv fn use_of(s: Slots, id: [u8]) -> u64 {
 /// Loads the source again with the overrides as its first member, which `Loader.given` finds: those of
 /// theme `worn`, and `json` for the slot `changed`.
 @cold @overflow(wrap)
-priv fn reload(s: Slots, mut comp: model.Comp, worn: u64, changed: u64, json: [u8]) fails { Error } {
+priv fn reload(s: Slots, mut comp: model.Comp, worn: u64, changed: u64, json: [u8], have: u32) fails { Error } {
     let out: Vec<u8> = []
     append(mut out, "{\"~given~\":{")
     if worn > 0 { append(mut out, s.rules[worn - 1]) }
@@ -97,6 +107,7 @@ priv fn reload(s: Slots, mut comp: model.Comp, worn: u64, changed: u64, json: [u
     let start = out.len()
     append(mut out, s.src.view_of()[rest..])
     let l = new_loader(out)?
+    l.have = have
     if s.host_from == 0 {
         l.host_from = start.to_u32()
         l.host_shift = (rest - start).to_u32()

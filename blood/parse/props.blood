@@ -108,7 +108,7 @@ priv fn animatable(mut l: Loader, k: u32, kind: Kind) -> model.Prop {
 priv fn value(mut l: Loader, v: u32, kind: Kind, mut dims: u32) -> u32 {
     if kind == .Path || kind == .Doc {
         dims = 1
-        return if kind == .Path { bezier(mut l, items(l, v)) } else { document(mut l, items(l, v)) }
+        return if kind == .Path { bezier(mut l, items(l, v)) } else if l.have & PARSE_TEXT != 0 { document(mut l, items(l, v)) } else { 0 }
     }
     let at = l.c.nums.len().to_u32()
     let n = numbers(mut l, v, if dims > 0 { dims } else { max_dims(kind) })

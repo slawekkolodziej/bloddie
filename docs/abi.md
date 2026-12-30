@@ -30,14 +30,14 @@ The host keeps its own frame numbers and events.
 - `h` is the handle of the engine (`u64`, a `BigInt` in JavaScript). `id` is an animation.
 - Create typed array views again after any call that can allocate, because `memory.grow` detaches them.
 - On failure, every function returns a negative `i32`: `-1` bad handle or id, `-2` not a Lottie file, `-4` limits exceeded, `-5` bad
-  argument, `-6` needs the module that unpacks archives.
+  argument, `-6` needs the module that unpacks archives, `-(64 | mask)` needs the parser modules in `mask`.
 
 | Export | What it does |
 |---|---|
 | `bl_engine_new() -> u64` | Creates the engine. One per worker. |
-| `bl_have(h, modules: u32) -> i32` | Tells the engine that these modules have loaded. They are added to earlier ones. |
+| `bl_have(h, modules: u32) -> i32` | Tells the engine that these modules have loaded. They are added to earlier ones. With bit 31 set, instead marks failed parser modules to skip on the next `bl_load`. |
 | `bl_needs(h, id) -> i32` | Returns the modules that are needed to draw this animation completely. Ask after `bl_load`, `bl_slot` and `bl_theme`. |
-| `bl_load(h, data: [u8]) -> i32` | Parses JSON or a `.lottie` archive and returns the id. You can free the bytes afterwards. On `-6`, add the module `zip` and call it again. |
+| `bl_load(h, data: [u8]) -> i32` | Parses JSON or a `.lottie` archive and returns the id. You can free the bytes afterwards. On `-6`, add the module `zip` and call it again. On `-(64 \| mask)`, add the modules in `mask` (or skip failed ones with bit 31 of `bl_have`) and call it again. |
 | `bl_unload(h, id) -> i32` | Frees the animation. Ids are reused. |
 | `bl_info(h, id, mut out: [f32]) -> i32` | Writes `width, height, fps, in, out, images, markers, fonts, warnings, themes`. Then it writes how a `.lottie` archive wants to be played: `autoplay, loops, speed, bounce, background`. The host decides whether to follow that. `bounce` is 2 more if the archive starts with a state machine. `background` is a `u32`, `0xRRGGBBAA`. For any other file, these five are `0, 1, 1, 0, 0`. |
 | `bl_string(h, id, kind, index, mut out: [u8], mut nums: [f32]) -> i32` | Returns the byte length of a string, and copies the string if it fits. Kinds: 0 image source (`nums` = width, height, and two `u32`: see below), 1 marker name (`start, duration`), 2 font family (`weight, ascent`), 3 warning, 4 font style, 5 font source, 6 theme |

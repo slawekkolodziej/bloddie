@@ -38,20 +38,25 @@ pub struct Anim {
     pub width: u32
     pub height: u32
     pub mat: geom.Mat
+    /// Parser modules installed when loaded, and any that were still missing.
+    pub have: u32
+    pub missing: u32
     /// Something other than the frame changed: view, image or slot.
     pub dirty: bool
     /// The frame on the canvas.
     pub drawn: f32
 }
 
-pub fn Anim.load(data: [u8]) -> Anim fails { parse.Error } {
-    let parse.Loaded { comp, warnings, assets, slots, settings, .. } = move parse.load(data)?
+pub fn Anim.load(data: [u8]) -> Anim fails { parse.Error } { Anim.load_with(data, parse.ALL_PARSE)? }
+
+pub fn Anim.load_with(data: [u8], have: u32) -> Anim fails { parse.Error } {
+    let parse.Loaded { comp, warnings, assets, slots, settings, missing, .. } = move parse.load_with(data, have)?
     let player = playback.Player.new(comp.in_point, comp.out_point, comp.fps)
     let images = Vec.filled<Shown>(comp.images.len(), Shown.new())
     Anim {
         comp: move comp, slots: move slots, warnings: move warnings, assets: move assets, player, settings
         surface: raster.Surface.new(), images: move images, album: Album.new(), letters: [], script: expr.Script.new()
-        width: 0, height: 0, mat: geom.IDENTITY, dirty: true, drawn: 0.0
+        width: 0, height: 0, mat: geom.IDENTITY, have, missing, dirty: true, drawn: 0.0
     }
 }
 

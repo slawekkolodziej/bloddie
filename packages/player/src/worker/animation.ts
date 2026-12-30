@@ -177,11 +177,13 @@ export class Animation implements Paced {
     if (MAIN) engine = await engine.reader(this.url)
     const data = await bytes
     if (!alive()) return false
-    const handle = (this.handle = await engine.load(data))
+    const pre: [string[], number] = [[], 0]
+    const handle = (this.handle = await engine.load(data, pre))
     const { images, ...info } = engine.info(handle)
+    if (ENGINE) info.warnings.push(...pre[0])
     this.#asked = engine.needs(handle)
     const loading = images && (MAIN && typeof handle !== 'number' ? (engine as any).images : loadImages())
-    info.warnings.push(...(await engine.extend(this.#asked)))
+    info.warnings.push(...(await engine.extend(this.#asked & ~pre[1])))
     if (loading) {
       const show = (it: typeof import('./images.ts')) => it.show(this, engine, handle, images, data, alive)
       info.warnings.push(...(await loading.then(show, (error: Error) => [`images.js could not be loaded: ${error.message}`])))

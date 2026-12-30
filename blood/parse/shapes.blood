@@ -68,7 +68,21 @@ priv fn shape(mut l: Loader, v: u32) {
         read(mut l, v, TRIM)
         // `m` 2 is "individually": all paths trimmed as if they were one.
         add(mut l, v, .Trim { start: l.p[0], end: l.p[1], offset: l.p[2], each: l.n[3] != 2.0 })
-    } else if ty == TY_REPEATER {
+    } else if ty == TY_REPEATER || ty == TY_ZIGZAG || ty == TY_ROUND || ty == TY_PUCKER || ty == TY_TWIST || ty == TY_OFFSET || ty == TY_MERGE {
+        if ty == TY_MERGE && num(l, get(l, v, K_MM), 1.0).to_u32() < 2 {
+            add(mut l, v, .Merge { mode: .Merge })
+        } else if l.have & PARSE_SHAPES != 0 {
+            parse_shape_extra(mut l, v, ty)
+        } else {
+            l.missing |= PARSE_SHAPES
+        }
+    } else if ty != TY_TRANSFORM && ty != TY_NONE { warn(mut l, WARN_UNKNOWN_SHAPE) }
+}
+
+/// Modifiers, repeaters, zigzags and boolean merges. Lives in the `shapes` module.
+@cold @overflow(wrap)
+priv fn parse_shape_extra(mut l: Loader, v: u32, ty: u32) {
+    if ty == TY_REPEATER {
         let tr = get(l, v, K_TR)
         let transform = transform(mut l, tr)
         read(mut l, tr, REPEATED)
@@ -76,13 +90,13 @@ priv fn shape(mut l: Loader, v: u32) {
         let end_opacity = l.p[1]
         read(mut l, v, REPEATER)
         add(mut l, v, .Repeater { copies: l.p[0], offset: l.p[1], above: l.n[2] != 2.0, transform, start_opacity, end_opacity })
-    } else if ty == TY_ZIGZAG {
+        return
+    }
+    if ty == TY_ZIGZAG {
         read(mut l, v, ZIGZAG)
         add(mut l, v, .Zigzag { size: l.p[0], ridges: l.p[1], smooth: num_at(l, l.p[2].at) == 2.0 })
-    } else if ty != TY_TRANSFORM && ty != TY_NONE { modifier(mut l, v, ty) }
-}
-
-priv fn modifier(mut l: Loader, v: u32, ty: u32) {
+        return
+    }
     read(mut l, v, MODIFIER)
     if ty == TY_ROUND { add(mut l, v, .Round { radius: l.p[0] }) } else if ty == TY_PUCKER { add(mut l, v, .Pucker { amount: l.p[1] }) } else if ty == TY_TWIST {
         add(mut l, v, .Twist { angle: l.p[1], center: l.p[2] })
@@ -90,7 +104,7 @@ priv fn modifier(mut l: Loader, v: u32, ty: u32) {
         add(mut l, v, .Merge { mode: match l.n[3].to_u32() { 2 => .Add, 3 => .Subtract, 4 => .Intersect, 5 => .Exclude, _ => .Merge } })
     } else if ty == TY_OFFSET {
         add(mut l, v, .Offset { amount: l.p[1], join: join(l.n[4]), miter: either(l.p[6], l.p[5]) })
-    } else { warn(mut l, WARN_UNKNOWN_SHAPE) }
+    }
 }
 
 /// Every kind comes here on its own. Picking one with a big `if` expression makes LLVM take all of

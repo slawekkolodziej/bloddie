@@ -25,11 +25,13 @@ pub struct Part {
     priv shared: u64
     /// The modules the host has loaded; see `dlist.SHAPES`.
     priv modules: u32
+    /// One-shot failed parse modules to skip on the next `bl_load`.
+    priv skip: u32
     priv anim: Option<Box<Anim>>
     priv buffers: Option<Box<Shared>>
 }
 
-priv fn Part.empty() -> Part { Part { anims: [], shared: 0, modules: 0, anim: .None, buffers: .None } }
+priv fn Part.empty() -> Part { Part { anims: [], shared: 0, modules: 0, skip: 0, anim: .None, buffers: .None } }
 
 /// A part that is checked out. Linear, so the compiler sees to it that every way out of a call gives
 /// it back.
@@ -94,13 +96,23 @@ priv fn engine_open() -> u64 {
     store(move part)
 }
 
-/// Adds to the modules the host has loaded, and answers them all.
+/// Adds to the modules the host has loaded, and answers them all. Setting bit 31 instead marks
+/// failed parse modules to skip on the next `bl_load`.
 priv fn add_modules(h: u64, more: u32) -> Option<u32> {
     let .Some(held) = check_out(h) else { return .None }
-    held.part.modules |= more
+    if more & 0x8000_0000 != 0 { held.part.skip = more & 0x7FFF_FFFF } else { held.part.modules |= more }
     let all = held.part.modules
     put_back(move held)
     .Some(all)
+}
+
+/// Reads the loaded modules and consumes the one-shot skip mask for `bl_load`.
+priv fn take_parse_state(h: u64) -> (u32, u32) {
+    let .Some(held) = check_out(h) else { return (0, 0) }
+    let state = (held.part.modules, held.part.skip)
+    held.part.skip = 0
+    put_back(move held)
+    state
 }
 
 /// Whether a module is there.

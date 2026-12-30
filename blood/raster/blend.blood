@@ -103,19 +103,17 @@ priv fn blend_px(mode: dlist.Blend, dst: u32, src: u32) -> u32 {
             let lift = std.simd.f32x4.select(cb <= all_4(0.25), curve, std.simd.f32x4.sqrt(cb))
             cb + (twice - one) * std.simd.f32x4.select(twice <= one, cb * (one - cb), lift - cb)
         }
-        _ => if mode.is_rare() { mix_rare(mode, cb, cs) } else { cs }
+        _ => mix_rare(mode, cb, cs)
     }
     // With 1 for the mixed alpha, the formula gives the alpha as well.
     pack(s * all_4(1.0 - da) + d * all_4(1.0 - sa) + with_alpha(mixed, 1.0) * all_4(sa * da))
 }
 
-/// `B(cb, cs)` for the modes that `is_rare` is about.
-@inline(never)
+/// `B(cb, cs)` for the remaining modes.
 @overflow(wrap)
 priv fn mix_rare(mode: dlist.Blend, cb: simd<f32, 4>, cs: simd<f32, 4>) -> simd<f32, 4> {
     let one = all_4(1.0)
     let zero = all_4(0.0)
-    let twice = cs + cs
     match mode {
         // A zero divisor gives infinity, which `min` turns into 1; only 0/0 needs its own case.
         .ColorDodge => std.simd.f32x4.select(cb > zero, std.simd.f32x4.min(cb / (one - cs), one), zero)

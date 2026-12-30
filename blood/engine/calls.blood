@@ -19,7 +19,10 @@ pub fn have(h: u64, modules: u32) -> i32 { if add_modules(h, modules) is .Some(_
 
 pub fn load(h: u64, data: [u8]) -> i32 {
     if parse.is_packed(data) && !has_module(h, dlist.ZIP) { return NEEDS_ZIP }
-    let anim = try { Anim.load(data)? } catch { e => return error_code(e) }
+    let (have, skip) = take_parse_state(h)
+    let anim = try { Anim.load_with(data, have)? } catch { e => return error_code(e) }
+    let need = anim.missing & ~skip
+    if need != 0 { return -(64 | need).to_i32() }
     anim_add(h, move anim)
 }
 
@@ -34,8 +37,9 @@ pub fn error_code(e: parse.Error) -> i32 {
 pub fn needs(h: u64, id: u32) -> i32 {
     let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
     defer put_back_anim(move held)
-    let c = held.anim.view().comp
-    let parts = eval.needs(c)
+    let a = held.anim.view()
+    let c = a.comp
+    let parts = eval.needs(c) | a.missing
     if eval.LINKED { return drawing_parts(c, parts).to_i32() }
     parts.to_i32()
 }
@@ -171,15 +175,17 @@ priv fn draw_frame(mut a: Anim, mut s: Shared, fresh: bool, mut px: [u8], mut ar
 
 /// A slot nothing refers to is a mistake worth hearing about, hence `BAD_ARGUMENT`.
 pub fn slot(h: u64, id: u32, name: [u8], json: [u8]) -> i32 {
+    let have = add_modules(h, 0) ?? 0
     let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
     defer put_back_anim(move held)
     let a = held.anim.view_of_mut()
+    a[0].have = have
     set_slot(mut a[0], name, json)
 }
 
 priv fn set_slot(mut a: Anim, name: [u8], json: [u8]) -> i32 {
     a.change()
-    match (try a.slots.set(mut a.comp, name, json)) {
+    match (try a.slots.set_with(mut a.comp, name, json, a.have)) {
         .Ok(used) => if used { 0 } else { BAD_ARGUMENT },
         .Err(e) => error_code(e),
     }
@@ -187,9 +193,11 @@ priv fn set_slot(mut a: Anim, name: [u8], json: [u8]) -> i32 {
 
 /// Puts on a theme of the archive, or takes it off with "".
 pub fn theme(h: u64, id: u32, name: [u8]) -> i32 {
+    let have = add_modules(h, 0) ?? 0
     let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
     defer put_back_anim(move held)
     let a = held.anim.view_of_mut()
+    a[0].have = have
     if a[0].slots.themes.len() == 0 { return if name.is_empty() { 0 } else { BAD_ARGUMENT } }
     wear(mut a[0], name)
 }
@@ -198,7 +206,7 @@ pub fn theme(h: u64, id: u32, name: [u8]) -> i32 {
 @inline(never)
 priv fn wear(mut a: Anim, name: [u8]) -> i32 {
     a.change()
-    match (try a.slots.wear(mut a.comp, name)) {
+    match (try a.slots.wear_with(mut a.comp, name, a.have)) {
         .Ok(known) => if known { 0 } else { BAD_ARGUMENT },
         .Err(e) => error_code(e),
     }

@@ -15,9 +15,18 @@ priv const WARN_LARGE_SLOTS: u32 = 6
 priv const HEADS: u32 = 4096
 priv const MAX_PROBES: u32 = 64
 
+/// Module bits that guard optional parts of the parser; kept identical to `dlist.SHAPES/FX/TEXT`.
+pub const PARSE_SHAPES: u32 = 1
+pub const PARSE_FX: u32 = 2
+pub const PARSE_TEXT: u32 = 4
+pub const ALL_PARSE: u32 = 0xFFFF_FFFF
+
 priv struct Loader {
     src: [u8]
     nodes: Vec<Node>
+    /// Which parser modules are installed, and which were seen in the file while missing.
+    have: u32
+    missing: u32
     /// The part of `src` from here on is what the host gave, and `host_shift` turns a position in it
     /// into the host's. `NONE` when nothing of it is, as with archives.
     host_from: u32
@@ -71,7 +80,7 @@ priv const ZERO: model.Prop = model.Prop { at: 0, keys: model.Span { at: 0, len:
 @cold @overflow(wrap)
 priv fn new_loader(src: [u8]) -> Loader fails { Error } {
     let l = Loader {
-        src, nodes: parse_tree(src)?, host_from: model.NONE, host_shift: 0, c: model.Comp.new(), p: [ZERO; 16], n: [0.0; 16], x: [0.0; 1200], warned: 0, heads: [0; 4096], chain: [0]
+        src, nodes: parse_tree(src)?, have: ALL_PARSE, missing: 0, host_from: model.NONE, host_shift: 0, c: model.Comp.new(), p: [ZERO; 16], n: [0.0; 16], x: [0.0; 1200], warned: 0, heads: [0; 4096], chain: [0]
         defs: [], slots: 0, given: 0, slot_nodes: 0, slot_work: 0, slot_uses: [], keys: [], colors: 0, bent: 0, bends: 0, shapes: [], dash_offset: NOTHING, inds: []
         layer_params: [], version: 0, converted: false
     }
@@ -141,7 +150,7 @@ priv fn read(mut l: Loader, v: u32, rows: [Row]) {
 
 /// A list of things that each fill one entry of a pool in `Comp`.
 @derive(Copy, Eq)
-priv enum Item { Layer, Shape, Mask, Effect, Param, Style, Animator, Selector, Dash, Asset, Font, Glyph, Marker }
+priv enum Item { Layer, Shape, Mask, Effect, Param, Dash, Asset, Marker }
 
 /// Reads every object in list `v` and answers the pool entries they became.
 @inline(never) @overflow(wrap)
@@ -157,13 +166,8 @@ priv fn list(mut l: Loader, v: u32, what: Item) -> model.Span {
                 .Mask => mask(mut l, i)
                 .Effect => effect(mut l, i)
                 .Param => param(mut l, i)
-                .Style => style(mut l, i)
-                .Animator => animator(mut l, i)
-                .Selector => selector(mut l, i)
                 .Dash => dash(mut l, i)
                 .Asset => asset(mut l, i)
-                .Font => listed_font(mut l, i)
-                .Glyph => glyph(mut l, i)
                 .Marker => marker(mut l, i)
             }
         }
@@ -187,9 +191,6 @@ priv fn count(l: Loader, what: Item) -> u64 {
         .Mask => l.c.masks.len()
         .Effect => l.c.effects.len()
         .Param => l.c.params.len()
-        .Style => l.c.styles.len()
-        .Animator => l.c.animators.len()
-        .Selector => l.c.selectors.len()
         .Dash => l.c.dashes.len()
         _ => 0
     }

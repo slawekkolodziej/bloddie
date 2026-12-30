@@ -175,7 +175,7 @@ export class Engine extends Memory<Exports> {
     })
   }
 
-  async load(data: Uint8Array): Promise<number> {
+  async load(data: Uint8Array, pre?: [string[], number]): Promise<number> {
     if (!this.#h) {
       if ('tn_load' in this.x) await this.#add('original')
       if (!this.#h) {
@@ -188,6 +188,17 @@ export class Engine extends Memory<Exports> {
     if (id === NEEDS_ZIP) {
       const [missing] = await this.extend(ZIP)
       if (missing) throw new Error(missing)
+      id = load()
+    }
+    if (id <= -64) {
+      const need = -id & ~64
+      const failed = await this.extend(need)
+      if (pre) {
+        pre[0].push(...failed)
+        pre[1] = need
+      }
+      const missing = need & ~this.modules
+      if (missing) check(this.x.bl_have(this.#h, (missing | 0x8000_0000) >>> 0))
       id = load()
     }
     return check(id)

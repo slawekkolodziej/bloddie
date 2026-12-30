@@ -30,7 +30,7 @@ priv fn mask_needs(expand: f32, feather: f32) -> u32 {
 test "plain content needs no module" {
     assert needs_with() { mut _c, mut _l => () } == 0
     assert needs_with() { mut c, mut l => l.masks = mk_masks(mut c, [mk_mask(mut c, .Add, 10.0, 20.0)]) } == 0
-    assert needs_with() { mut _c, mut l => l.blend = 1 } == 0
+    assert needs_with() { mut _c, mut l => l.blend = 16 } == 0
 }
 
 test "only merges that cut paths need the shapes module" {

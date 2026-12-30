@@ -21,6 +21,8 @@ pub struct Loaded {
     pub active: u32
     pub slots: Slots
     pub settings: Settings
+    /// Parser modules the file needed that were not installed during load.
+    pub missing: u32
 }
 
 /// How an archive wants its animation played. What it does not say, and plain JSON never does, is as
@@ -40,19 +42,25 @@ pub struct Settings {
 }
 
 /// Loads Lottie JSON, a `.lottie` archive (its initial animation) or a gzipped or zipped JSON file.
-pub fn load(data: [u8]) -> Loaded fails { Error } { load_animation(data, b"")? }
+pub fn load(data: [u8]) -> Loaded fails { Error } { load_animation_with(data, b"", ALL_PARSE)? }
+
+/// `load`, guarded by `have` (`PARSE_SHAPES | PARSE_FX | PARSE_TEXT`).
+pub fn load_with(data: [u8], have: u32) -> Loaded fails { Error } { load_animation_with(data, b"", have)? }
 
 /// `load`, choosing one of `Loaded.animations`.
-pub fn load_animation(data: [u8], id: [u8]) -> Loaded fails { Error } {
-    if is_packed(data) { load_packed(data, id)? } else { load_json(data, 0)? }
+pub fn load_animation(data: [u8], id: [u8]) -> Loaded fails { Error } { load_animation_with(data, id, ALL_PARSE)? }
+
+/// `load_animation`, guarded by `have`.
+pub fn load_animation_with(data: [u8], id: [u8], have: u32) -> Loaded fails { Error } {
+    if is_packed(data) { load_packed(data, id, have)? } else { load_json(data, 0, have)? }
 }
 
 /// All of the unpacking code is reached from here.
 @inline(never)
-priv fn load_packed(data: [u8], id: [u8]) -> Loaded fails { Error } {
-    if is_zip(data) { return load_archive(data, id)? }
+priv fn load_packed(data: [u8], id: [u8], have: u32) -> Loaded fails { Error } {
+    if is_zip(data) { return load_archive(data, id, have)? }
     let json = gunzip(data)?
-    load_json(json, model.NONE)?
+    load_json(json, model.NONE, have)?
 }
 
 /// Frame numbers stay small enough that adding one frame makes a difference in an `f32`.
@@ -60,11 +68,12 @@ priv const MAX_FRAME: f32 = 1e6
 
 /// `host_from` is 0 if the host has `src`, and `NONE` if it does not.
 @cold @overflow(wrap)
-priv fn load_json(src: [u8], host_from: u32) -> Loaded fails { Error } {
+priv fn load_json(src: [u8], host_from: u32, have: u32) -> Loaded fails { Error } {
     let l = new_loader(src)?
+    l.have = have
     l.host_from = host_from
     map_file(mut l)?
-    let r = Loaded { comp: model.Comp.new(), warnings: warnings(l), assets: [], animations: model.Strings.new(), active: 0, slots: new_slots(mut l), settings: Settings { autoplay: false, loops: 1, speed: 1.0, bounce: false, background: 0 } }
+    let r = Loaded { comp: model.Comp.new(), warnings: warnings(l), assets: [], animations: model.Strings.new(), active: 0, slots: new_slots(mut l), settings: Settings { autoplay: false, loops: 1, speed: 1.0, bounce: false, background: 0 }, missing: l.missing }
     // Taking `l` apart instead would drop its other fields one by one.
     std.mem.swap(mut r.comp, mut l.c)
     r
@@ -94,11 +103,11 @@ priv fn map_file(mut l: Loader) fails { Error } {
     l.c.out_point = clamp(l.n[4], -MAX_FRAME, MAX_FRAME)
     if !(l.c.out_point > l.c.in_point) { l.c.out_point = l.c.in_point + 1.0 }
 
-    let _ = list(mut l, get(l, get(l, ROOT, K_FONTS), K_LIST), .Font)
+    if l.have & PARSE_TEXT != 0 { parse_fonts(mut l, get(l, get(l, ROOT, K_FONTS), K_LIST)) }
     put(mut l.c.comps, model.CompRef { layers: NOTHING.keys, name: name(mut l, ROOT, K_NM) })
     asset_list(mut l, get(l, ROOT, K_ASSETS))
     layer_list(mut l, 0, layers)
-    let _ = list(mut l, get(l, ROOT, K_CHARS), .Glyph)
+    if l.have & PARSE_TEXT != 0 { parse_glyphs(mut l, get(l, ROOT, K_CHARS)) }
     let _ = list(mut l, get(l, ROOT, K_MARKERS), .Marker)
     read(mut l, get(l, ROOT, K_MB), SHUTTER)
     l.c.shutter = [l.n[0], l.n[1], l.n[2], l.n[3]]

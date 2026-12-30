@@ -129,7 +129,7 @@ priv fn layer(mut l: Loader, v: u32) {
         matte_source: n[9] != 0.0
         masks
         effects: list(mut l, get(l, v, K_EF), .Effect)
-        styles: list(mut l, get(l, v, K_SY), .Style)
+        styles: parse_styles(mut l, get(l, v, K_SY))
         ind: n[10]
     }
     put(mut l.c.layers, layer)
@@ -156,7 +156,11 @@ priv fn layer_kind(mut l: Loader, v: u32, masks: u32) -> model.LayerKind {
     if ty == 1.0 { return .Solid { width: l.n[3], height: l.n[4], color: hex_color(raw(l, get(l, v, K_SC))) } }
     if ty == 3.0 { return .Null }
     if ty == 4.0 { return .Shape { items: shape_items(mut l, get(l, v, K_SHAPES)) } }
-    if ty == 5.0 { return .Text { text: text_layer(mut l, get(l, v, 't'), masks) } }
+    if ty == 5.0 {
+        if l.have & PARSE_TEXT != 0 { return .Text { text: text_layer(mut l, get(l, v, 't'), masks) } }
+        l.missing |= PARSE_TEXT
+        return .Other
+    }
     if ty == 13.0 { return .Camera { perspective: l.p[5] } }
     .Other
 }
