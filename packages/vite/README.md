@@ -94,7 +94,7 @@ The build chooses what plays your imports, and the report tells you why:
 
 - **CSS** and a script that controls it, if CSS can show all imports of your app. This is about 8 KB for a small animation. Props, events, refs and `play()` work as usual.
 - **Compiled files** if CSS can't show one of them, or if your app has another player anyway.
-- **The full engine** if your app needs it.
+- **The full engine** for files that cannot compile or that you ask to play with `render=engine`.
 
 In development, imports always use the engine.
 
@@ -109,10 +109,10 @@ To force what plays an animation, add `render` to the import:
 | `./hero.json?bloddie&render=engine` | The full engine. Also for your own canvas: `new Player(canvas, { src: hero.src })`. |
 
 - If you force CSS or a compiled file and that is not possible, the build stops and tells you why.
-- **All imports of an app share one player.** One import with `render=engine`, `import 'bloddie'` or `import 'bloddie/element'` is enough, and all imports use the engine. If another import forces a compiled file, the build stops. CSS works with both.
+- You can play original and compiled files together. They share one worker, one WebAssembly memory and one renderer.
 - The engine handles a script that sets a new `src` and the URL of a `.json` or `.lottie` file in your code.
 - To select a [state machine](../player#use-a-state-machine), import `./cell.lottie?bloddie&state-machine=red`. Add `&sound` to include its soundtrack.
-- `hero.src` is the URL of the original file. You can also give it to other players or to `fetch()`.
+- With `?bloddie` alone, `hero.src` is the URL of the original file. You can also give it to other players or to `fetch()`.
 - In **server components** of React, `&render=css` needs no JavaScript. Import all others in a file with `'use client'`.
 - With `render=css` and without `autoplay`, an animation shows its first frame and never moves.
 - To use a URL as `src`, see [the player's README](../player#with-a-plugin).
@@ -182,10 +182,10 @@ The report of the build gives you the reason. These are the usual ones:
 - The build can't read a sound you asked for. Check the path and the file type.
 - A [state machine](../player#use-a-state-machine) blends between states, shows another animation of the file or needs more than solid colors in a theme. The report says which. To play without the machine, add `state-machine="false"`.
 - A script starts a state machine by name at runtime. To compile it, choose the machine on the tag or in the import. Your script can still set inputs and fire events.
-- A script sets a new `src`, reads `info.warnings`, creates a `<bloddie-player>`, or imports `bloddie`.
+- A script reads the warnings from parsing this file (`info.warnings`).
 - The `src` of a tag is not a file in your project.
 
-If one animation needs the full engine, all others on the page use it too, except the CSS ones. A page with two players would be larger. The report tells you the file and the line: `not compiled: main.js needs the engine for a new src (swap.js:12)`.
+The build chooses a format for each file. If a file needs the engine, the report explains why. Other files can still compile. When a script changes `src`, the worker selects a reader for the new file.
 
 An animation doesn't become CSS if
 
