@@ -12,6 +12,18 @@ Step 4 starts writing. Step 5 counts picture checks. Steps 6 and 7 count CSS fra
 Step 8 gives the number of transform spans seen in the first `total` samples.
 Counts restart on another pass. The host estimates the share and reports completion after saving the result.
 
+For `.riv` files, `rc_info` writes a ninth float if there is room. It is 1 when a watermark plays first.
+`rc_parts` bit 16 asks for `riv-sound.wasm` when sound is enabled. Bit 32 asks for `riv-watermark.wasm`.
+The marked program reports `watermark=1 core=0`. Tick bit 1024 signals watermark events. Read them with `tn_machine` operation 8.
+The score uses `-1 - event` for these triggers. Host events start at zero.
+Use an `acts-*-mark` raster player even when `rc_choose` returns 0 for a loop.
+
+In the program header, bit 31 of the machine table length at byte 44 marks a pre-roll.
+The low 31 bits give the host table length in bytes, zero for a loop.
+After that table, round up to four bytes. A second program with its own machine follows, before the host streams.
+`tn_tick` bit 512 means the watermark owns this frame. Supply monotonic worker times and don't prepare frames ahead.
+The host keeps its own frame numbers and events.
+
 `engine.wasm` has no imports. JavaScript copies bytes into it with `blood_alloc(len, align)` and `blood_free(ptr, len)`.
 
 - A Blood slice parameter is two arguments, `(ptr, count)`.

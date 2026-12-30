@@ -25,6 +25,8 @@ const LIMIT = 150_000
 const kinds = { css: 0, compiled: 0, engine: 0, refused: 0, failed: 0 }
 type Sum = typeof kinds & { files: number }
 const sums: Record<string, Sum> = {}
+/** Of the compiled Lottie files, how many need a player of so many KB on a page of their own. */
+const players = new Map<number, number>()
 const why = new Map<string, number>()
 
 const temp = mkdtempSync(join(tmpdir(), 'count-')), total = all.length
@@ -36,6 +38,10 @@ function add({ format, website }: One, answer: Answer) {
     // Without what is particular to one file.
     const text = (made ? made.report.join(' ') : (answer as { problem: string }).problem).replace(/.*not compiled: /s, '').split(/[;\n]/)[0]!.replace(/["'`].*?["'`]|\S+\.\w{2,5}\b|\d+/g, '…').slice(0, 90)
     why.set(`${format}: ${text}`, (why.get(`${format}: ${text}`) ?? 0) + 1)
+  }
+  if (kind === 'compiled' && made && 'player' in made && made.player) {
+    const kb = Math.round(made.player / 1024)
+    players.set(kb, (players.get(kb) ?? 0) + 1)
   }
   for (const name of [format, ...(website ? ['website'] : [])]) {
     const sum = (sums[name] ??= { files: 0, ...kinds })
@@ -67,6 +73,6 @@ async function work(n: number) {
 all.sort((a, b) => statSync(fileOf(a.path)).size - statSync(fileOf(b.path)).size)
 await Promise.all(Array.from({ length: Number(process.argv[2] ?? 12) }, (_, n) => work(n)))
 rmSync(temp, { recursive: true, force: true })
-writeFileSync(new URL('../../site/src/data/corpus.json', import.meta.url), JSON.stringify({ date: new Date().toISOString().slice(0, 10), ...sums }, null, 2) + '\n')
+writeFileSync(new URL('../../site/src/data/corpus.json', import.meta.url), JSON.stringify({ date: new Date().toISOString().slice(0, 10), ...sums, players: Object.fromEntries([...players].sort((a, b) => a[0] - b[0])) }, null, 2) + '\n')
 console.log(sums)
 for (const [text, n] of [...why].sort((a, b) => b[1] - a[1]).slice(0, 60)) console.log(`${n}`.padStart(5), text)

@@ -15,6 +15,11 @@ priv fn word(mut out: Vec<u8>, x: u32) {
 
 priv fn Score.note(mut s: Score, f: rive.File, node: u32, time: f32, end: f32) {
     let .Some((id, copies)) = s.assets.lookup(node) else { return }
+    s.record(f, id, copies, time, end)
+}
+
+@inline(never)
+priv fn Score.record(mut s: Score, f: rive.File, id: u32, copies: u32, time: f32, end: f32) {
     if s.notes.len() >= 4096 * 8 { return }
     let i = 0u64
     while i < s.files.len() && s.files[i] != id { i += 1 }
@@ -26,7 +31,7 @@ priv fn Score.note(mut s: Score, f: rive.File, node: u32, time: f32, end: f32) {
 }
 
 @inline(never)
-priv fn score_of(f: rive.File, part: Part) -> Vec<u8> {
+priv fn score_of(f: rive.File, part: Part, intro: Option<Part>) -> Vec<u8> {
     let s = Score { files: [], notes: [], assets: Map.new(), size: 0 }
     for t in f.tags {
         if f.nodes[t.node].type != 407 { continue }
@@ -37,10 +42,15 @@ priv fn score_of(f: rive.File, part: Part) -> Vec<u8> {
         let asset = if id.to_u64() < f.assets.len() && f.assets[id].volume != NONE { id } else { NONE }
         s.assets.insert(t.node, (asset, copies))
     }
-    if s.assets.len() == 0 { return [] }
+    // Negative event numbers keep the watermark separate from host events and frames.
+    if intro is .Some(mark) {
+        for i in 0..mark.events.len() {
+            let id = mark.events[i]
+            if id < f.assets.len() && f.assets[id].volume != NONE { s.record(f, id, 1, -(i + 1).to_f32(), -1.0) }
+        }
+    }
     let rate = 60.0f32
-    if part.anim is .Some(anim) {
-        if anim == NONE { return [] }
+    if part.anim is .Some(anim) && anim != NONE {
         let a = f.anims[anim]
         rate = a.fps * geom.max(a.speed.abs(), 0.001)
         for i in a.tracks.at..a.tracks.at + a.tracks.len {
@@ -72,7 +82,7 @@ priv fn score_of(f: rive.File, part: Part) -> Vec<u8> {
 pub fn sound(h: u64) -> i32 {
     with_job(h) { mut j =>
         let .Some(part) = j.part else { return -1 }
-        let out = score_of(j.file, part)
+        let out = score_of(j.file, part, j.intro)
         answer(mut j, move out)
     }
 }

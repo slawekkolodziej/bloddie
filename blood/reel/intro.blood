@@ -1,0 +1,32 @@
+namespace reel
+
+/// Ask the worker to use only real frame times until the handoff.
+pub const PRE_ROLL: u32 = 512
+
+pub struct Intro {
+    program: prog.Program
+    runner: prog.Runner
+    table: states.Table
+    live: states.Live
+    last: Option<f64>
+    elapsed: f32
+    started: bool
+    finished: bool
+}
+
+/// The worker supplies monotonic milliseconds directly. No host speed, seek or idle credit.
+pub fn Intro.advance(mut m: Intro, now: f64) {
+    m.started = true
+    if !now.is_finite() { return }
+    let .Some(last) = m.last else { m.last = .Some(now); return }
+    if now <= last { return }
+    m.last = .Some(now)
+    let dt = (std.num.min(now - last, playback.MAX_GAP_MS) / 1000.0).to_f32()
+    m.live.step(m.table, m.program, mut m.runner, dt)
+    m.elapsed += dt
+    m.finished = (dt > 0.0 && !m.live.awake) || m.elapsed >= 10.0
+}
+
+pub fn Intro.draw(mut m: Intro, mat: geom.Mat, width: u32, height: u32, mut list: dlist.List) {
+    m.runner.run(m.program, mat, width, height, mut list)
+}

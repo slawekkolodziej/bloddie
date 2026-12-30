@@ -20,6 +20,7 @@ ask='dlist.built_mask() \& part != 0'
 changed "s/^@inline pub fn built\(part: u32\) -> bool \{.*/@inline(never) pub fn built_mask() -> u32 { BUILT }\n@inline(always) pub fn built(part: u32) -> bool { built_mask() \& part != 0 }/" "$tmp/blood/dlist/dlist.blood"
 changed 's/^@inline pub fn has\(modules: u32, part: u32\) -> bool \{.*/@inline(always) pub fn has(modules: u32, part: u32) -> bool { modules \& built_mask() \& part != 0 }/' "$tmp/blood/dlist/dlist.blood"
 changed 's/^pub const BUILT: u32 = .*/pub const BUILT: u32 = 0/' "$tmp/blood/dlist/dlist.blood"
+changed 's/^priv const INTRO: bool = .*/priv const INTRO: bool = false/' "$tmp/blood/reel/stage.blood"
 for file in reel/acting reel/stage; do changed 's/states\.BUILT/dlist.built(dlist.ACTS)/g; s/prog\.EXTRA/dlist.built(dlist.EXTRA)/g' "$tmp/blood/$file.blood"; done
 for file in states/live states/pointer; do changed 's/prog\.EXTRA/dlist.built(dlist.EXTRA)/g' "$tmp/blood/$file.blood"; done
 for file in prog/load prog/play prog/run; do changed 's/(^|[^.[:alnum:]_`])EXTRA\b/\1dlist.built(dlist.EXTRA)/g' "$tmp/blood/$file.blood"; done

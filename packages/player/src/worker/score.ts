@@ -60,17 +60,23 @@ function look(it: Followed, hidden: boolean, time: number) {
   const moved = frame - it.frame
   const turn = drawn !== it.drawn
   Object.assign(it, { frame, drawn })
-  if (ENGINE && !MAIN && animation.machine) {
+  const intro = ENGINE && !MAIN && (animation as Animation & { intro?: number }).intro
+  if (ENGINE && !MAIN && (animation.machine || intro || it.active)) {
     // A machine at rest can still have a voice playing from the last transition.
     const film = animation.handle as unknown as { triggers?: number[]; calm?: boolean }
     const active = !failed && !hidden && visible && !film.calm
     if (!active && it.active) say(port, { trigger: null })
     if (film?.triggers && (!active || it.ready)) {
-      if (active) for (const trigger of film.triggers) say(port, { trigger })
-      film.triggers.length = 0
+      let held = 0
+      if (active) for (const trigger of film.triggers) {
+        if (intro && trigger >= 0) film.triggers[held++] = trigger
+        else if (intro || trigger >= 0) say(port, { trigger })
+      }
+      film.triggers.length = held
     }
     it.active = active
-    return
+    if (animation.machine || intro) return
+    it.active = false
   }
   if (!engine || failed || hidden || !visible || !playing || blends) return stop()
   if (!turn) return
@@ -171,7 +177,7 @@ async function read(it: Followed, engine: Engine) {
     await readCompiled(animation, port, send)
     if (ENGINE && !MAIN && it.animation === animation) {
       it.ready = true
-      if (animation.machine) look(it, !it.active, performance.now())
+      if (animation.machine || it.active) look(it, !it.active, performance.now())
     }
   }
 }

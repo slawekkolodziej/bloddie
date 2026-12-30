@@ -10,13 +10,14 @@ export const loadImages = async () => images
 const script = (url: URL) => import(url.href)
 export const loadScore = (): Promise<typeof import('./score.ts')> => script(new URL('./riv-score.js', import.meta.url))
 const near = /* @__PURE__ */ new URL('./riv.wasm', import.meta.url)
-/** For files with texts (1), layouts (2), data (4) and artboards inside of others (8). Bundlers have to find each name written out. */
+/** Text (1), layouts (2), data (4), nested artboards (8), sound (16) and the watermark (32). */
 const parts = [
   /* @__PURE__ */ new URL('./riv-text.wasm', import.meta.url),
   /* @__PURE__ */ new URL('./riv-layouts.wasm', import.meta.url),
   /* @__PURE__ */ new URL('./riv-data.wasm', import.meta.url),
   /* @__PURE__ */ new URL('./riv-nested.wasm', import.meta.url),
   /* @__PURE__ */ new URL('./riv-sound.wasm?no-inline', import.meta.url),
+  /* @__PURE__ */ new URL('./riv-watermark.wasm?no-inline', import.meta.url),
 ]
 let core: string
 export const address = (url?: string) => (core = url ?? near.href)

@@ -24,3 +24,57 @@ test "what plays once stops at its end, and not a frame before" {
         }
     }
 }
+
+test "a watermark flag without a complete machine never releases the host" {
+    let host = quiet()
+    let data = host[0..prog.HEAD].to_vec()
+    data[0] = 2
+    data.append_copy([0, 0, 0, 0, 0, 0, 0, 128])
+    data.append_copy(host[prog.HEAD..host.len()].to_vec())
+    assert Stage.new(data) is .None
+    data[0] = 3
+    data.append_copy([0, 0, 0, 0])
+    assert Stage.new(data) is .None
+}
+
+priv fn with_intro(looping: bool) -> Option<Stage> {
+    let .Some(s) = move Stage.new(quiet()) else { return .None }
+    let .Some(p) = move prog.load(quiet()) else { return .None }
+    if looping { p.clips[0].loops = .Loop }
+    let r = prog.Runner.new(p)
+    let t = states.Table.new()
+    let no = prog.Span { at: 0, len: 0 }
+    t.add(states.LAYERS, [0, 1, 0, states.NONE])
+    t.add(states.PARTS, [0, 0, states.NONE])
+    t.add_state(states.State { play: .Clip, flags: 0, speed: 1.0, input: states.NONE, parts: prog.Span { at: 0, len: 1 }, links: no, acts: no })
+    let live = states.Live.new(t, p, mut r)
+    live.step(t, p, mut r, 0.0)
+    s.intro.push(Intro { program: move p, runner: move r, table: move t, live, last: .None, elapsed: 0.0, started: false, finished: false })
+    .Some(move s)
+}
+
+test "seeks, speed and idle time cannot skip the watermark, which owns its last frame" {
+    let .Some(s) = move with_intro(false) else { assert false; return }
+    assert s.command(1, 0.0, 0.0)
+    assert s.tick(0.0) & PRE_ROLL != 0
+    assert s.command(4, 100.0, 0.0)
+    assert s.command(3, 7.0, 0.0)
+    assert s.tick(60000.0) & PRE_ROLL != 0
+    for _ in 0..50 { let _ = s.tick(60000.0) }
+    assert s.intro[0].elapsed == 0.25
+    assert s.command(0, 0.0, 0.0)
+    assert s.tick(70000.0) & (playback.PLAYING | PRE_ROLL) == PRE_ROLL
+    assert s.command(1, 0.0, 0.0)
+    for i in 0..4 { assert s.tick(80000.0 + i.to_f64() * 250.0) & PRE_ROLL != 0 }
+    assert s.frame() == 7.0
+    assert s.tick(81000.0) & PRE_ROLL == 0
+    assert s.command(2, 0.0, 0.0) && s.command(1, 0.0, 0.0)
+    assert s.tick(82000.0) & PRE_ROLL == 0
+}
+
+test "a looping watermark hands over after ten seconds" {
+    let .Some(s) = move with_intro(true) else { assert false; return }
+    assert s.command(1, 0.0, 0.0)
+    for i in 0..41 { assert s.tick(i.to_f64() * 250.0) & PRE_ROLL != 0 }
+    assert s.tick(10250.0) & PRE_ROLL == 0
+}

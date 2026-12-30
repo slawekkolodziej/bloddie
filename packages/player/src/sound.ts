@@ -230,7 +230,7 @@ export class Sound {
       this.#buffers = []
       this.#reversed = []
       for (const note of notes) {
-        if (message.events) this.#events.set(note[2], note)
+        if (message.events && note[3] === -1) this.#events.set(note[2], note)
         else if (note[1]) this.#clips.at(-1)!.push(note)
         else this.#clips.push([note])
       }
@@ -282,7 +282,7 @@ export class Sound {
   /** Begins again where the picture is now, or goes there from where it is. */
   play(goes = false) {
     if (!this.#on) this.#trigger(null)
-    if (this.#events.size) return wake()
+    if (this.#events.size && (!this.#clips.length || !this.#anchor && !this.#fader)) return wake()
     clearTimeout(this.#timer)
     if (this.#fader) {
       const { currentTime } = context!

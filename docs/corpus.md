@@ -173,6 +173,7 @@ Counted on 2026-12-29: `vite build` for a page with nothing but `<bloddie-player
   A few others can't be downloaded any more. The 863 `targeted` files are left out too: we chose them for rare features, so they would say nothing about files in real use.
 - **Rive:** all files of `rive-corpus.tsv`. There was no selection by content.
 - Holdout files are only counted.
+- One file left the holdout: somebody opened `hal-c2-ljos-ui-audio_formats` by accident on 2026-12-29. Whoever opens one marks it as open.
 - Why Lottie files need the full engine: most often an image or a font is missing, or the file has a rare effect. In about 25 files the build saw a difference.
 - Why Rive files don't work: the most common reason is scripts, in more than a third of them. Only Rive's own player can run those. Data binding and layouts come next.
 - A build compares its result with the original at up to 100 moments. So a file can be in the column *Compiled* and still look different somewhere in between.

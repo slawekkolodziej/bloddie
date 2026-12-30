@@ -178,7 +178,7 @@ If only the state machine is the problem, the build says so. You can then play t
 | Fields that people type into | no | yes | yes |
 | Sound | [embedded MP3, FLAC and WAV, if you turn sound on](../packages/rive/README.md#play-sound) | yes | yes |
 | Information for screen readers ("semantics") | no: the file plays without it, and the build doesn't tell you | yes | yes |
-| Files that ask for Rive's watermark | no | yes | yes |
+| [Rive's watermark](../packages/rive/README.md#play-a-free-plan-export) | yes, before playback | yes | yes |
 
 ## What the build makes of a feature
 

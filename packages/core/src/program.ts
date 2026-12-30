@@ -13,17 +13,19 @@ export function rivPlayer(all: Riv[], wanted: (string | undefined)[]) {
   const drawn = wanted.every((it) => it === 'canvas') && !notes.some(Boolean)
   const shape = drawn ? SHEET : Object.keys(SHAPES).find((name) => parts.every((part) => SHAPES[name]!.includes(part)))
   const core = shape && CORE[shape] && facts.every((it) => it.core === 1)
-  return { build: `${all.some(({ acts }) => acts) ? 'acts' : 'reel'}-${shape}${core ? '-core' : ''}`, notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' && !drawn ? 'another animation needs the rasterizer' : undefined)) }
+  const marked = facts.some(it => it.watermark)
+  return { build: `${marked || all.some(it => it.acts) ? 'acts' : 'reel'}-${shape}${marked ? '-mark' : core ? '-core' : ''}`, notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' && !drawn ? 'another animation needs the rasterizer' : undefined)) }
 }
 
 /** Why the browser does not draw a program. */
-const sheetProblem = (facts: Film['facts']) => (facts.image || facts.mesh ? 'it has images' : canvasProblem(facts))
+const sheetProblem = (facts: Film['facts']) => facts.watermark ? "Rive's watermark needs the rasterizer" : (facts.image || facts.mesh ? 'it has images' : canvasProblem(facts))
 
 /** Whether such a player can take a program that it was not chosen for. */
 export function rivPlays(build: string, { acts, program }: Riv) {
+  if (program!.facts.watermark && !build.endsWith('-mark')) return false
   if (build.endsWith('-core') && program!.facts.core !== 1) return false
   const [kind, name] = build.split('-') as [string, string]
-  return (!acts || kind === 'acts') && (name === SHEET ? !sheetProblem(program!.facts) : partsOf(program!.facts).every((part) => SHAPES[name]!.includes(part)))
+  return ((!acts && !program!.facts.watermark) || kind === 'acts') && (name === SHEET ? !sheetProblem(program!.facts) : partsOf(program!.facts).every((part) => SHAPES[name]!.includes(part)))
 }
 
 /**
