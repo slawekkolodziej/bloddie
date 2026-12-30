@@ -9,6 +9,8 @@ export interface Report {
   reason?: string
   /** Modules of the engine, if needed. */
   modules: number
+  /** Whether the file has sounds, also if nobody asked for them. */
+  sounds: boolean
   /** Smallest raster player for this file on a page of its own. */
   build?: string
 }

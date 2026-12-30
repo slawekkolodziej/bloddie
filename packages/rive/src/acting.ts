@@ -19,6 +19,8 @@ export interface Names {
 }
 
 export interface Acting extends Film {
+  triggers?: number[]
+  calm?: boolean
   names?: Names
   /** Takes what the machine says, four numbers at a time. */
   hear?: (said: Uint32Array) => void
@@ -33,6 +35,7 @@ export const enum Do {
   Names,
   Kind,
   Paint,
+  ReadIntro,
   Pointer = 256,
 }
 
@@ -63,6 +66,15 @@ export class Engine extends Compiled<Acting> {
       for (let n = ROOM / 4; n === ROOM / 4; ) {
         const [said, count] = this.ask(film, Do.Read)
         film.hear?.(said.subarray(0, (n = count) * 4))
+      }
+    }
+    if (COMPILED_SOUND && bits & 1024) {
+      for (let n = ROOM / 4; n === ROOM / 4; ) {
+        const [said, count] = this.ask(film, Do.ReadIntro)
+        n = count
+        for (let i = 0; i < n * 4; i += 4) {
+          if (said[i] === 5 && (film.triggers ??= []).length < 256) film.triggers.push(~said[i + 1]!)
+        }
       }
     }
     return bits & ~SAID

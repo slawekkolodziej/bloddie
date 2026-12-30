@@ -5,7 +5,8 @@ import { build } from 'vite'
 import { crossing } from './crossing.ts'
 import { PLAYERS } from './players.ts'
 
-const site = new URL('./.site/', import.meta.url)
+// The shared adapter tests serve other folders under .site/ while this suite builds.
+const site = new URL('./.site/standalone/', import.meta.url)
 const page = (body: string, head = '') => `<!doctype html><html><head><meta charset="utf-8"><title>test</title>
 <style>body { margin: 0 }</style>${head}</head><body>${body}</body></html>`
 

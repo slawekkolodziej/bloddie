@@ -48,7 +48,7 @@ test('a large canvas gets as many pixels as its player can do with, unless the p
 for (const player of PLAYERS) {
   test(`${player}: what breaks off or is refused is tried again, and the first picture stays if that does not help`, async ({ browser }) => {
     let [bad, fault, times, asked] = [/^/, '', 0, 0]
-    const host = await serve(new URL('.site/dist', import.meta.url).pathname, (file, response) => {
+    const host = await serve(new URL('.site/standalone/dist', import.meta.url).pathname, (file, response) => {
       if (!bad.test(file) || ++asked > times) return false
       const data = readFileSync(file)
       if (fault === 'refused') response.writeHead(503, { 'cache-control': 'no-store' }).end()

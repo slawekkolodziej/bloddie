@@ -9,6 +9,7 @@ export class Animation extends Any {
   override tick(now: number) {
     const bits = super.tick(now)
     this.intro = bits & 512
+    if (COMPILED_SOUND && this.intro && !this.options.sound) (this.handle as unknown as import('./acting.ts').Acting).triggers = undefined
     return bits
   }
 

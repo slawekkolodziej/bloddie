@@ -185,7 +185,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
         const selected = [...made, ...choices.auto.films()]
         const sound = !build || selected.some(({ film }) => film?.score)
         const acting = !build || selected.some(({ film }) => film?.facts.acted)
-        const files = riv ? { ...rivRuntime(RIV_FULL), acts: [] } : runtime(acting ? FULL.raster + '-acts' : FULL[backend], sound)
+        const files = riv ? { ...rivRuntime(RIV_FULL, !build || choices.rivSound()), acts: [] } : runtime(acting ? FULL.raster + '-acts' : FULL[backend], sound)
         if (films && 'films' in files) files.page = files.films
         const assets = [files.wasm, ...files.acts]
         const urls = build ? `start(${JSON.stringify(riv ? LATE_RIV : LATE)}${films ? `, ${JSON.stringify(LATE_FILMS)}` : ''})` : `import workerUrl from ${JSON.stringify(files.worker + '?url')}\n${assets.map((path, i) => `import url${i} from ${JSON.stringify(path + '?url')}`).join('\n')}\nstart({ workerUrl, wasmUrl: [${assets.map((_, i) => `url${i}`)}].join('#') })`
@@ -245,7 +245,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       if (ids.includes(`\0${CSS_APP}`)) late.set(this.environment ?? config, { [LATE_SHEETS]: JSON.stringify(await styledFor(choices, put)) })
       const rivBuild = ids.includes(`\0${RIV_APP}`) ? await choices.settleRiv() : undefined
       if (rivBuild) {
-        const { worker, wasm } = rivRuntime(rivBuild)
+        const { worker, wasm } = rivRuntime(rivBuild, choices.rivSound())
         late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_RIV.workerUrl]: put(basename(worker), readFileSync(worker)), [LATE_RIV.wasmUrl]: put(basename(wasm), asset(wasm)) })
       }
       if (!choices.shared.size) return

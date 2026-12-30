@@ -18,12 +18,14 @@ import { samples } from '../data/samples.ts'
       <p>Drop a <code>.json</code>, <code>.lottie</code>, <code>.tgs</code> or <code>.riv</code> file here. It stays in your browser.</p>
       <p>The original plays right away. Bloddie optimizes it in the background and shows the result when it is ready.</p>
       <p><label class="push pick"><input type="file" id="file" accept=".json,.lottie,.tgs,.riv,application/json" />Pick a file</label></p>
-      <label><input id="listen" type="checkbox" /> Play sound</label>
       <p class="ready">Or one of ours: {Object.entries(samples).map(([id, { name }], i) => <>{i > 0 && ', '}<a href={`#${id}`}>{name}</a></>)}.</p>
       <p id="said" role="status"></p>
     </div>
     <Stage>
       <Bloddie src={mark} render="engine" id="patient" autoplay loop role="img" aria-label="Your animation" width={700} height={420} />
+      <div id="compiling" role="progressbar" aria-label="Optimizing animation" aria-live="off" hidden>
+        <span>Optimizing…</span><i></i>
+      </div>
       <div slot="more" id="acts" hidden>
         <label>state machine<select id="machine"></select></label>
         <label>state<select id="goto"></select></label>
@@ -32,6 +34,7 @@ import { samples } from '../data/samples.ts'
       <dl slot="more">
         <div><dt>patient</dt><dd id="name">our logo, for practice</dd></div>
         <div><dt>size, length</dt><dd id="info">–</dd></div>
+        <div><dt>sound</dt><dd id="heard"><span>none</span><label hidden><input id="listen" type="checkbox" /> play it</label></dd></div>
       </dl>
     </Stage>
     <div id="build" data-sizes={JSON.stringify(playerSizes(workerOf, workerFor))} aria-live="polite">
@@ -48,9 +51,6 @@ import { samples } from '../data/samples.ts'
         <thead><tr><td></td><th scope="col">in total</th><th scope="col">vs. Bloddie</th></tr></thead>
         <tbody></tbody>
       </table>
-      <div id="compiling" role="progressbar" aria-label="Optimizing animation" aria-live="off" hidden>
-        <span>Optimizing…</span><i></i>
-      </div>
       <p id="note"></p>
       <figure id="first" hidden>
         <img alt="The first frame of your animation" />

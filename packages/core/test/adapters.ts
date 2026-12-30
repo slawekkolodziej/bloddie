@@ -269,7 +269,7 @@ function astro(pages: Pages = cases, folder = 'shared'): Adapter {
 }
 
 /** What an import says about a tag that a script writes, where no page is known. */
-const asks = ({ becomes, attributes: { render, segment, direction, still, sound } }: Item) => `?bloddie${{ css: '&render=css', compiled: '&render=raster', engine: render === 'engine' ? '&render=engine' : '', riv: '', nothing: '' }[becomes]}${sound === '' ? '&sound' : ''}${segment ? `&segment=${segment}` : ''}${direction ? `&direction=${direction}` : ''}${still ? `&still=${still}` : ''}`
+const asks = ({ becomes, attributes: { render, segment, direction, still, sound, 'state-machine': machine } }: Item) => `?bloddie${{ css: '&render=css', compiled: '&render=raster', engine: render === 'engine' ? '&render=engine' : '', riv: '', nothing: '' }[becomes]}${sound === '' ? '&sound' : ''}${machine !== undefined ? `&state-machine=${encodeURIComponent(machine)}` : ''}${segment ? `&segment=${segment}` : ''}${direction ? `&direction=${direction}` : ''}${still ? `&still=${still}` : ''}`
 
 /** esbuild knows no HTML, so here a build for a server writes the pages, and one for browsers has their scripts. */
 function esbuild(all: Pages = cases, folder = 'esbuild'): Adapter {

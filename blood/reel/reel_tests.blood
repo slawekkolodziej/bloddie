@@ -63,7 +63,7 @@ test "seeks, speed and idle time cannot skip the watermark, which owns its last 
     for _ in 0..50 { let _ = s.tick(60000.0) }
     assert s.intro[0].elapsed == 0.25
     assert s.command(0, 0.0, 0.0)
-    assert s.tick(70000.0) & playback.PLAYING == 0
+    assert s.tick(70000.0) & (playback.PLAYING | PRE_ROLL) == PRE_ROLL
     assert s.command(1, 0.0, 0.0)
     for i in 0..4 { assert s.tick(80000.0 + i.to_f64() * 250.0) & PRE_ROLL != 0 }
     assert s.frame() == 7.0

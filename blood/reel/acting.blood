@@ -10,6 +10,7 @@ pub const NAMES: u32 = 5
 pub const KIND: u32 = 6
 /// Sets a color: 256 times the input and its opacity in 255ths, and the rest of it as `0xRRGGBB`. All of it would be too much for one float.
 pub const PAINT: u32 = 7
+pub const READ_INTRO: u32 = 8
 
 /// Commands of the clock, as docs/abi.md has them.
 priv const PLAY: u32 = 1
@@ -92,11 +93,11 @@ pub fn Acting.shown(mut a: Acting, r: prog.Runner) {
 }
 
 /// Hands over what it had to say, or as much as there is room for.
-pub fn Acting.read(mut a: Acting, mut out: [u32]) -> i32 {
-    let n = std.num.min(a.live.said.len(), out.len() / 4 * 4)
-    for i in 0..n { out[i] = a.live.said[i] }
-    let rest = a.live.said.len() - n
-    for i in 0..rest { a.live.said[i] = a.live.said[n + i] }
-    a.live.said.truncate(rest)
+priv fn read_events(mut said: Vec<u32>, mut out: [u32]) -> i32 {
+    let n = std.num.min(said.len(), out.len() / 4 * 4)
+    for i in 0..n { out[i] = said[i] }
+    let rest = said.len() - n
+    for i in 0..rest { said[i] = said[n + i] }
+    said.truncate(rest)
     (n / 4).to_i32()
 }

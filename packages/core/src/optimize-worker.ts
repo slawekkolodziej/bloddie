@@ -42,7 +42,7 @@ self.onmessage = async ({ data }: MessageEvent<Job | Answer>) => {
     let report: Report
     const optimize = optimizer({
       ...isolate({}, load, false), fetch: (url, init) => fetch(url, { ...init, credentials: 'omit' }),
-      explain: (before, reason, modules) => { report = { before, reason, modules } },
+      explain: (before, reason, modules, sounds) => { report = { before, reason, modules, sounds } },
       film: facts => { report.build = buildFor(facts) },
     })
     const result = await optimize(data.source, {

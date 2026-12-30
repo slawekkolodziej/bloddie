@@ -43,10 +43,11 @@ if (!wanted.length || wanted.includes('inside')) {
   }
   const made = (name: string) => { const { channels, kbps } = sample(name); return mp3(channels, kbps) }
   let all = 0
-  const write = (name: string, animation: object, machine: object, sounds: Record<string, Buffer>) => {
+  const write = (name: string, animation: object, machine: object, sounds: Record<string, Buffer>, more: Record<string, object> = {}) => {
     const file = zip({
-      'manifest.json': JSON.stringify({ version: '2', generator: 'bloddie', animations: [{ id: name }], stateMachines: [{ id: name }] }),
+      'manifest.json': JSON.stringify({ version: '2', generator: 'bloddie', animations: [{ id: name }], stateMachines: [name, ...Object.keys(more)].map((id) => ({ id })) }),
       [`a/${name}.json`]: JSON.stringify(animation), [`s/${name}.json`]: JSON.stringify(machine),
+      ...Object.fromEntries(Object.entries(more).map(([name, it]) => [`s/${name}.json`, JSON.stringify(it)])),
       ...Object.fromEntries(Object.entries(sounds).map(([name, data]) => [`u/${name}.mp3`, data])),
     })
     writeFileSync(new URL(`${name}.lottie`, folder), file)
@@ -56,6 +57,6 @@ if (!wanted.length || wanted.includes('inside')) {
   }
   write('inside', door.inside, door.machine, Object.fromEntries(Object.entries(ends.sounds).map(([name, make]) => [name, mp3([make()], 48)])))
   write('vessel', vessel.vessel, vessel.machine, Object.fromEntries(vessel.files.map((name) => [name, made(name)])))
-  for (const who of ['red', 'white', 'germ', 'drop'] as const) write(who, four.resident(who), four.machine, { [pads[who].sample]: made(pads[who].sample) })
+  for (const who of ['red', 'white', 'germ', 'drop'] as const) write(who, four.resident(who), four.machine, { [pads[who].sample]: made(pads[who].sample) }, who === 'red' ? { alone: four.alone } : {})
   console.log(`all of the inside has ${all} bytes`)
 }

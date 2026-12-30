@@ -13,7 +13,9 @@ Step 8 gives the number of transform spans seen in the first `total` samples.
 Counts restart on another pass. The host estimates the share and reports completion after saving the result.
 
 For `.riv` files, `rc_info` writes a ninth float if there is room. It is 1 when a watermark plays first.
-`rc_parts` bit 16 asks for `riv-watermark.wasm`. The program then reports `watermark=1 core=0`.
+`rc_parts` bit 16 asks for `riv-sound.wasm` when sound is enabled. Bit 32 asks for `riv-watermark.wasm`.
+The marked program reports `watermark=1 core=0`. Tick bit 1024 signals watermark events. Read them with `tn_machine` operation 8.
+The score uses `-1 - event` for these triggers. Host events start at zero.
 Use an `acts-*-mark` raster player even when `rc_choose` returns 0 for a loop.
 
 In the program header, bit 31 of the machine table length at byte 44 marks a pre-roll.
@@ -147,6 +149,12 @@ returns `-5`. `bl_needs` never asks for `sound`.
 
 The build calls `bc_sound(data: [u8], name: [u8], mut out: [u32]) -> i32` in `precompile.wasm`.
 It uses the same functions and output as `bl_sound`, without a player handle or module downloads.
+
+After `rc_choose`, call `rc_sound(h)` and read the result with `rc_out`. Zero means no score.
+The Rive compiler uses the same header and notes. The first two words per file locate the
+recording in the `.riv` bytes. A zero length means the recording is unavailable.
+For machine events the start is the event index and the end is `-1`. Each occurrence
+starts a new voice at zero, even when another copy is playing.
 Only the compiler exports `bc_flac(data: [u8], mut out: [u8]) -> u32`. It returns the number of FLAC bytes written.
 Zero means keep the input. Pass an output buffer as large as the input, up to 16 MB.
 

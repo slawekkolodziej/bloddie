@@ -150,8 +150,14 @@ pub fn translate(f: File, board: u32, anims: [u32], keep: bool) -> prog.Program 
 
 /// The same with a machine of the artboard, whose animations follow those that are asked for.
 pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (prog.Program, states.Table) fails { Unfit } {
+    let events: Vec<u32> = []
+    with_events(f, board, anims, machine, keep, mut events)?
+}
+
+/// Keep the node of each event for the compiler. These numbers stay out of the player.
+pub fn with_events(f: File, board: u32, anims: [u32], machine: u32, keep: bool, mut events: Vec<u32>) -> (prog.Program, states.Table) fails { Unfit } {
     if f.marked is .Some(_) { fail Unfit { reason: "it needs Rive's watermark" } }
-    build_board(f, board, anims, machine, keep, .None)?
+    build_board(f, board, anims, machine, keep, .None, mut events)?
 }
 
 /// Rive attaches only a distinct, existing board with a machine. Only a host machine advances it.
@@ -168,15 +174,25 @@ pub fn File.watermark_for(f: File, host: u32) -> Option<u32> {
 
 /// Compile the manifest's machine in an independent instance, before unfolding the host.
 @inline(never)
-pub fn watermark(f: File, board: u32, host: u32) -> (prog.Program, states.Table) fails { Unfit } {
+pub fn watermark(f: File, board: u32, host: u32, mut events: Vec<u32>) -> (prog.Program, states.Table) fails { Unfit } {
     let at = f.nodes[f.boards[host].nodes.at].vals
     let size = geom.vec2(f32.from_bits(f.vals[at + BOARD_W]), f32.from_bits(f.vals[at + BOARD_H]))
     let own = f.clone()
     own.unfold(board)
-    build_board(own, board, [], own.first_machine(board), false, .Some(size))?
+    let result = build_board(own, board, [], own.first_machine(board), false, .Some(size), mut events)?
+    // Unfolded node numbers belong to this copy alone. Keep the shared asset numbers.
+    // answers already bounds events times tags for the names of this machine.
+    for node in mut events {
+        let event = node
+        node = NONE
+        for t in own.tags {
+            if t.node == event && own.nodes[event].type == 407 { node = t.value; break }
+        }
+    }
+    move result
 }
 
-priv fn build_board(f: File, board: u32, anims: [u32], machine: u32, keep: bool, host: Option<geom.Vec2>) -> (prog.Program, states.Table) fails { Unfit } {
+priv fn build_board(f: File, board: u32, anims: [u32], machine: u32, keep: bool, host: Option<geom.Vec2>, mut events: Vec<u32>) -> (prog.Program, states.Table) fails { Unfit } {
     if board >= f.boards.len() { fail Unfit { reason: "there is no such artboard" } }
     let a = f.boards[board]
     if has_inner(f, a) && f.whole != board { fail Unfit { reason: lacking([92]) } }
@@ -212,12 +228,12 @@ priv fn build_board(f: File, board: u32, anims: [u32], machine: u32, keep: bool,
         // Not in the file of whoever asks: another machine may change other things.
         let own = f.clone()
         flows(mut w, mut own, a, all)?
-        return completed(move w, own, board, all, machine, host)?
+        return completed(move w, own, board, all, machine, host, mut events)?
     }
-    completed(move w, f, board, all, machine, host)?
+    completed(move w, f, board, all, machine, host, mut events)?
 }
 
-priv fn completed(move w: Work, f: File, board: u32, all: Vec<u32>, machine: u32, host: Option<geom.Vec2>) -> (prog.Program, states.Table) fails { Unfit } {
+priv fn completed(move w: Work, f: File, board: u32, all: Vec<u32>, machine: u32, host: Option<geom.Vec2>, mut events: Vec<u32>) -> (prog.Program, states.Table) fails { Unfit } {
     let a = f.boards[board]
     let root = a.nodes.at
     let (wide, high) = (reg(mut w, f, root, BOARD_W), reg(mut w, f, root, BOARD_H))
@@ -234,7 +250,7 @@ priv fn completed(move w: Work, f: File, board: u32, all: Vec<u32>, machine: u32
     pictures(mut w, f, a, 0)?
     if clips { w.b.draw(prog.UNCLIP, []) }
     let t = states.Table.new()
-    if machine != NONE { t.cut = clips; answers(mut w, f, a, f.machines[machine], all, mut t)? }
+    if machine != NONE { t.cut = clips; answers(mut w, f, a, f.machines[machine], all, mut t, mut events)? }
     for i in all { clip(mut w, f, i)? }
     let empty = false
     for i in 0..t.count(states.PARTS) { if t.part(i).clip == all.len() { empty = true } }

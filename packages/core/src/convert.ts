@@ -136,6 +136,7 @@ export interface Film {
 export interface Riv {
   acts: boolean
   watermark?: boolean
+  warning?: string
   program?: Film
   problem?: string
 }

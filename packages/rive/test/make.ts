@@ -82,6 +82,29 @@ export const door = () => opens(Event)
 export const glow = () => riv(opening(Event).map(([type, all]): [number, Record<number, Value>?] => (type === Fill ? [type, { ...all, 40: 2 }] : [type, all])).toSpliced(7, 0, [533, { [UP]: 3, 749: f(20) }]))
 /** The same, but it is to be heard. */
 export const gate = () => opens(Sound)
+/** Both boards use event zero. The host either fires on entry or rings at frame 15. */
+export function markedBell(wav: Buffer, intro: boolean, loop: boolean) {
+  const sound: Parameters<typeof riv>[0] = [[Sound, { [UP]: 0, [NAME]: 'Bell', 408: 0 }]]
+  const ring: Parameters<typeof riv>[0] = [[Object_, { 51: 5 }], [Property, { 53: 395 }], [171, { 67: 15 }]]
+  const fire: Parameters<typeof riv>[0] = [[Fires, { 392: 5 }]]
+  return riv([
+    [23], [642], [Contents, { 212: Buffer.from([2, 3, 1, 1, 1]) }], [406], [Contents, { 212: wav }],
+    ...square(160, red).slice(1), ...sound, ...slides, ...(loop ? ring : []), ...only, ...(loop ? [] : fire),
+    ...square(160, green).slice(1), ...sound, [Animation, { 55: 'Intro', 56: 60, 57: 120 }], ...slides.slice(1), ...(intro ? ring : []), ...only,
+  ])
+}
+export const chime = (wav: Buffer) => riv([
+  [23], [406], [Contents, { 212: wav }], ...square(120, red).slice(1),
+  [Sound, { [UP]: 0, [NAME]: 'Chime', 408: 0 }], ...slides,
+  [Object_, { 51: 5 }], [Property, { 53: 395 }], [171, { 67: 15 }],
+])
+export function bell(wav: Buffer, nested = false) {
+  const door = opening(Sound).slice(1)
+  const event = door.find(([type]) => type === Sound)!
+  event[1]![408] = 0
+  const outer: Parameters<typeof riv>[0] = nested ? [[Artboard, { [WIDTH]: f(200), [HEIGHT]: f(200) }], [Inner, { [UP]: 0, 197: 1 }], [InnerMachine, { [UP]: 1, 198: 0 }]] : []
+  return riv([[23], [406, { 530: f(0.5) }], [Contents, { 212: wav }], ...outer, ...door])
+}
 /** An artboard that has nothing but the door in it, with its machine: nobody names what is inside. */
 export const inside = () => riv([[23], [Artboard, { [NAME]: 'Around', [WIDTH]: f(200), [HEIGHT]: f(200) }], [Inner, { [UP]: 0, 197: 1 }], [InnerMachine, { [UP]: 1, 198: 0 }], ...opening(Event).slice(1)])
 /** With a text along a path, which nothing here can draw yet. */

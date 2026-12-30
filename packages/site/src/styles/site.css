@@ -157,10 +157,8 @@ section { max-width: 1360px; margin: 150px auto 0; padding: 0 48px; display: gri
 .about ol li::before { content: counter(step); position: absolute; left: 0; color: var(--red); font-weight: 600 }
 .outcomes { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px 24px }
 .outcomes li { border-top: 3px solid var(--its); padding-top: 14px; display: grid; grid-template-rows: subgrid; grid-row: span 5; row-gap: 0 }
-.outcomes :is(bloddie-player, .resident) { width: 100%; height: auto; aspect-ratio: 1; max-width: 260px; justify-self: center }
-.resident { position: relative }
-.resident :is(img, iframe) { position: absolute; inset: 0; width: 100%; height: 100%; border: 0 }
-.resident iframe { color-scheme: dark }
+.outcomes bloddie-player { width: 100%; height: auto; aspect-ratio: 1; max-width: 260px; justify-self: center }
+.singer { justify-self: center; display: block; width: 100%; max-width: 260px; cursor: pointer; -webkit-tap-highlight-color: transparent }
 .outcomes h3 { font-size: 19px; line-height: 28px; font-weight: 600; margin: 14px 0 6px }
 .outcomes dl { display: block; margin: 14px 0 0 }
 .outcomes dl div { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding: 5px 0 }
@@ -363,7 +361,7 @@ footer a { cursor: pointer }
 @media (max-width: 700px) {
   /* The next one looks in from the side. */
   .outcomes { grid-template-columns: repeat(3, 86%); gap: 0 16px; margin: 0 -20px; padding: 0 20px; scroll-padding: 0 20px }
-  .outcomes :is(bloddie-player, .resident) { width: 220px }
+  .outcomes :is(bloddie-player, .singer) { width: 220px }
 }
 @media (max-width: 1100px) {
   .lying .about { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px }
@@ -494,8 +492,10 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .ward #note, .ward #first { margin: 14px 0 0; color: var(--grey); font-size: 14px; line-height: 21px }
 .ward #note { white-space: pre-line }
 .ward #note:empty { display: none }
-.ward #compiling { visibility: hidden; margin-top: 14px; font-size: 14px; line-height: 21px; font-variant-numeric: tabular-nums }
+/* Over the lower edge of the animation, so that nothing else moves. */
+.ward #compiling { visibility: hidden; position: absolute; inset: auto 0 0; z-index: 3; pointer-events: none; font-size: 14px; line-height: 21px; font-variant-numeric: tabular-nums }
 .ward #compiling.show { visibility: visible }
+.ward #compiling span { display: inline-block; padding: 2px 10px; background: var(--box) }
 .ward #compiling i { display: block; height: 4px; background: var(--box) }
 .ward #compiling i::before { content: ''; display: block; height: 100%; background: currentColor; transform-origin: left; transform: scaleX(var(--share, 0)) }
 @media (prefers-reduced-motion: no-preference) {

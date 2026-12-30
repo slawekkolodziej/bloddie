@@ -41,7 +41,10 @@ export const runtime = (build: string, sound = false) => {
 }
 
 /** The same for programs of .riv files: `acts-` or `reel-`, for files with state machines or without, and what draws them. */
-export const rivRuntime = (build: string) => ({ page: `${dist}riv/page.js`, gate: `${dist}riv/gate.js`, worker: dist + workerFor(build), wasm: `${dist}riv/${build}.wasm` })
+export const rivRuntime = (build: string, sound = false) => {
+  const script = (path: string) => dist + (sound ? path.replace(/\.js$/, '-sound.js') : path)
+  return { page: script('riv/page.js'), gate: `${dist}riv/gate.js`, worker: script(workerFor(build)), wasm: `${dist}riv/${build}.wasm` }
+}
 /** With everything, for development. */
 // Development servers can receive a marked import after the worker starts.
 export const RIV_FULL = 'acts-full-mark'
@@ -72,9 +75,10 @@ export async function compile(source: Uint8Array, cache: string, { load, paint, 
   const riv = isRiv(source)
   if (riv) rivVersion ??= hashOf(version, rivBytes())
   const listed = hashOf(JSON.stringify(files))
-  const kept = join(cache, `${hashOf(source, riv ? rivVersion! : version, ...(riv ? [JSON.stringify([colors.machine])] : [JSON.stringify([colors.slots, colors.theme, colors.sound, colors.machine])]))}.json`)
+  const kept = join(cache, `${hashOf(source, riv ? rivVersion! : version, JSON.stringify(riv ? [colors.machine, colors.sound] : [colors.slots, colors.theme, colors.sound, colors.machine]))}.json`)
   try {
     const { images, data, score, audio, facts, stiff, unacted, problem, fonts, among, riv } = JSON.parse(readFileSync(kept, 'utf8'))
+    if (riv?.program?.score) riv.program.score = Buffer.from(riv.program.score, 'base64')
     // Images in files of their own can change without the animation, and so can fonts.
     if ((among ?? listed) === listed && (await Promise.all(Object.entries(images).map(async ([path, hash]) => hashOf((await load(path)) ?? '') === hash))).every(Boolean)) {
       return { ...(problem ? { problem } : { film: { data: Buffer.from(data, 'base64'), facts, ...(score && { score: Buffer.from(score, 'base64'), audio }), ...(unacted && { unacted }), ...(stiff && { stiff }) } }), ...(fonts && { fonts }), ...(riv && { riv: { ...riv, ...(riv.program && { program: { ...riv.program, data: Buffer.from(riv.program.data, 'base64') } }) } }) }
@@ -106,7 +110,9 @@ export async function compile(source: Uint8Array, cache: string, { load, paint, 
     done = { problem: (error as Error).message, ...(riv && { riv: { acts: false, problem: (error as Error).message } }) }
   }
   const score = done.film?.score && Buffer.from(done.film.score).toString('base64')
-  keep(kept, JSON.stringify({ images, among, score, audio: done.film?.audio, fonts: done.fonts, ...(done.riv && { riv: { ...done.riv, ...(done.riv.program && { program: { ...done.riv.program, data: Buffer.from(done.riv.program.data).toString('base64') } }) } }), ...(done.film ? { data: Buffer.from(done.film.data).toString('base64'), facts: done.film.facts, stiff: done.film.stiff, unacted: done.film.unacted } : { problem: done.problem }) }))
+  const program = done.riv?.program
+  const cached = program && { ...program, data: Buffer.from(program.data).toString('base64'), score: program.score && Buffer.from(program.score).toString('base64') }
+  keep(kept, JSON.stringify({ images, among, score, audio: done.film?.audio, fonts: done.fonts, ...(done.riv && { riv: { ...done.riv, program: cached } }), ...(done.film ? { data: Buffer.from(done.film.data).toString('base64'), facts: done.film.facts, stiff: done.film.stiff, unacted: done.film.unacted } : { problem: done.problem }) }))
   return done
 }
 

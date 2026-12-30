@@ -62,16 +62,18 @@ for (const cards of document.querySelectorAll<HTMLElement>('.swipe')) {
   }, { passive: true })
 }
 
-// The one that stays a Lottie file has a page of its own.
-by('sing').onclick = () => {
-  const place = by('resident'), frame = Object.assign(document.createElement('iframe'), { src: place.dataset.src, title: 'A cell that sings' })
-  by('sing').textContent = 'loading'
-  frame.onload = () => { by('sing').parentElement!.textContent = 'Now tap it.' }
-  place.append(frame)
-}
+// The cell that sings hears a finger itself, but no keys. It nods to a beat until somebody looks away.
+const singer = by('singer'), tell = (event: string) => by('red').player?.stateMachineFireEvent(event)
+singer.onclick = ({ detail }) => { if (!detail) tell('tap') }
 
 /** Only while it is on the screen, or little happens for nobody. */
 const seen = (element: HTMLElement, is: (visible: boolean) => void) => new IntersectionObserver(([entry]) => is(entry!.isIntersecting)).observe(element)
+
+let nods = 0
+seen(singer, (is) => {
+  clearInterval(nods)
+  if (is && !still.matches) nods = setInterval(tell, 1000, 'beat') as unknown as number
+})
 
 // The heart: 60 beats a minute, and more for who scrolls. It calms down slowly.
 const pulse = by('pulse'), rate = by('rate')

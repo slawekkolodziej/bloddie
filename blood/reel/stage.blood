@@ -5,6 +5,7 @@ namespace reel
 priv const NEEDS_RENDER: u32 = 1
 /// There is something for operation 4 of [[tn_machine]].
 priv const SAID: u32 = 256
+priv const INTRO_SAID: u32 = 1024
 /// Answers of the exports, as in docs/abi.md.
 priv const BAD_ID: i32 = -1
 priv const BAD_ARGUMENT: i32 = -5
@@ -128,10 +129,11 @@ pub fn Stage.tick(mut s: Stage, now: f64) -> u32 {
     let intro = s.marked()
     if intro {
         let runs = if s.acting is .Some(m) && m.on { !m.held && !m.calm } else { s.clock.is_playing() }
-        if !runs { return if s.dirty { NEEDS_RENDER } else { 0 } }
+        if !runs { return PRE_ROLL | if s.dirty { NEEDS_RENDER } else { 0 } }
         s.dirty = true
         if s.intro[0].finished { s.intro.clear(); intro = false } else { s.intro[0].advance(now) }
     }
+    let before = if intro { PRE_ROLL | if s.intro[0].live.said.is_empty() { 0 } else { INTRO_SAID } } else { 0 }
     if s.acts() {
         let .Some(m) = move std.mem.replace(mut s.acting, .None) else { return 0 }
         // Like StateMachineInstance::advanceAndApply, settle the host without moving its clock.
@@ -143,9 +145,9 @@ pub fn Stage.tick(mut s: Stage, now: f64) -> u32 {
         if !goes && dlist.built(dlist.BACKDROP) { s.surface.rest() }
         let events = (if goes { playback.PLAYING } else { 0 }) | (if s.dirty || m.moved(s.runner) { NEEDS_RENDER } else { 0 }) | (if m.live.said.is_empty() { 0 } else { SAID })
         s.acting = .Some(move m)
-        return events | if intro { PRE_ROLL } else { 0 }
+        return events | before
     }
-    if intro { return playback.PLAYING | NEEDS_RENDER | PRE_ROLL }
+    if intro { return playback.PLAYING | NEEDS_RENDER | before }
     let events = s.clock.tick(now)
     if events & playback.COMPLETED != 0 { s.done = true }
     if dlist.built(dlist.BACKDROP) && events & playback.COMPLETED != 0 { s.surface.rest() }
@@ -201,6 +203,7 @@ pub fn Stage.names(s: Stage) -> i32 { if states.BUILT && s.acting is .Some(m) { 
 /// For [[tn_machine]].
 pub fn Stage.machine(mut s: Stage, op: u32, a: f32, b: f32, mut out: [u32]) -> i32 {
     if !states.BUILT { return BAD_ARGUMENT }
+    if op == READ_INTRO && s.marked() { return read_events(mut s.intro[0].live.said, mut out) }
     let .Some(m) = move std.mem.replace(mut s.acting, .None) else { return BAD_ARGUMENT }
     let answer = s.asked(mut m, op, a, b, mut out)
     s.acting = .Some(move m)
@@ -208,7 +211,7 @@ pub fn Stage.machine(mut s: Stage, op: u32, a: f32, b: f32, mut out: [u32]) -> i
 }
 
 priv fn Stage.asked(mut s: Stage, mut m: Acting, op: u32, a: f32, b: f32, mut out: [u32]) -> i32 {
-    if op == READ { return m.read(mut out) }
+    if op == READ { return read_events(mut m.live.said, mut out) }
     if op == NAMES {
         // Four letters in a number.
         for x in mut out { x = 0 }

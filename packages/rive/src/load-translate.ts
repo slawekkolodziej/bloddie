@@ -36,7 +36,7 @@ let told = false
 export async function instantiate(url?: string) {
   if (!told) {
     told = true
-    console.info('bloddie: For a much smaller download, compile .riv files with a build plugin or run optimize() once per file on your server.')
+    console.info('bloddie: For smaller downloads, compile .riv files with a plugin or optimize().')
   }
   const base = address(url)
   const reader = (name: string) => {
