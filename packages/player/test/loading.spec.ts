@@ -169,7 +169,7 @@ for (const how of ['by itself', 'with priority', 'by the head of the page']) {
     await page.goto(`/page?html=${encodeURIComponent(hero(`/once-${name}`, ...start))}`)
     await expect(page).toHaveTitle('ready')
     const sent: string[] = await (await page.request.get(`/sent-${name}`)).json()
-    expect(sent.sort()).toEqual(['element.js', 'engine.wasm', 'index.js', 'worker.js'])
+    expect(sent.sort()).toEqual(['element.js', 'engine.wasm', 'index.js', 'original.wasm', 'worker.js'])
     expect(files).toBe(1)
     expect(said).toEqual([])
     await context.close()
@@ -211,7 +211,7 @@ for (const [attributes, urgent] of [['', false], ['priority="low"', false], ['pr
     await expect(page).toHaveTitle('ready')
     const [asked, same] = await page.evaluate(() => [(window as any).asked, (window as any).given === Worker])
     const file = heart.replace(/.*\//, '')
-    expect(asked).toEqual(urgent ? { 'engine.wasm': 'high', 'worker.js': 'auto', [file]: 'high' } : { 'engine.wasm': 'low', [file]: 'low' })
+    expect(asked).toEqual(urgent ? { 'engine.wasm': 'high', 'original.wasm': 'high', 'worker.js': 'auto', [file]: 'high' } : { 'engine.wasm': 'low', 'original.wasm': 'low', [file]: 'low' })
     expect(same).toBe(true)
   })
 }

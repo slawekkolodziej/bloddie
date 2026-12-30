@@ -164,7 +164,8 @@ export class Animation implements Paced {
 
   async bytes(): Promise<Uint8Array> {
     const { source } = this
-    if (this.url) return (this.#file ??= acquire(this.url))
+    // A film may receive a Response. Its reader clones the stream in withImages.load.
+    if (this.url) return (this.#file ??= acquire(this.url)) as Promise<Uint8Array>
     if (typeof source === 'string') return new TextEncoder().encode(source)
     // A buffer has no buffer of its own and no offset, which stands for all of it.
     const { buffer = source, byteOffset, byteLength } = source as Uint8Array
@@ -173,16 +174,17 @@ export class Animation implements Paced {
 
   /** Parses the file in `engine`. Answers false if the animation was removed meanwhile. */
   async open(engine: Engine, bytes: Promise<Uint8Array>, alive: () => boolean): Promise<boolean> {
+    if (MAIN) engine = await engine.reader(this.url)
     const data = await bytes
     if (!alive()) return false
     const handle = (this.handle = await engine.load(data))
     const { images, ...info } = engine.info(handle)
     this.#asked = engine.needs(handle)
-    const loading = images && loadImages()
+    const loading = images && (MAIN && typeof handle !== 'number' ? (engine as any).images : loadImages())
     info.warnings.push(...(await engine.extend(this.#asked)))
     if (loading) {
-      const show = (it: Awaited<typeof loading>) => it.show(this, engine, handle, images, data, alive)
-      info.warnings.push(...(await loading.then(show, (error) => [`images.js could not be loaded: ${error.message}`])))
+      const show = (it: typeof import('./images.ts')) => it.show(this, engine, handle, images, data, alive)
+      info.warnings.push(...(await loading.then(show, (error: Error) => [`images.js could not be loaded: ${error.message}`])))
     }
     if (!alive()) return engine.unload(handle), false
     this.engine = engine
@@ -268,6 +270,7 @@ export class Animation implements Paced {
     if (!options.stateMachine) return
     // Whether something moves is up to its states.
     if (ACTS) options.autoplay = false
+    if (MAIN && typeof this.handle !== 'number') return void (this.engine as any).act(this).catch(console.warn)
     loadMachine().then(({ run }) => run(this)).catch(console.warn)
   }
 

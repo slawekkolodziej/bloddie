@@ -32,7 +32,7 @@ const BAD_ARGUMENT = -5
 const none = new Uint8Array()
 
 /** `rig` is the wasm of `blood/rig`. */
-export async function run(animation: Animation, rig: Promise<WebAssembly.Instance>) {
+export async function run(animation: Animation, rig: Promise<WebAssembly.Instance>, dispatch?: typeof act) {
   const x = (await rig).exports as unknown as Exports
   const engine = animation.engine as unknown as InstanceType<ReturnType<typeof withActs>>
   const film = animation.handle as unknown as Acted
@@ -48,7 +48,7 @@ export async function run(animation: Animation, rig: Promise<WebAssembly.Instanc
     x.blood_free(ptr, size)
     return answer
   }
-  const call = (op: number, a = 0, b = 0, name = '', value = none, out = 0, room = 0) => {
+  const call = (op: number, a = 0, b = 0, name = '', value: Uint8Array = none, out = 0, room = 0) => {
     const text = new TextEncoder().encode(name)
     return lend(text, (n) => lend(value, (v) => x.rg_call(h, op, a, b, n, text.length, v, value.length, out, room)))
   }
@@ -103,5 +103,5 @@ export async function run(animation: Animation, rig: Promise<WebAssembly.Instanc
     },
     said: () => read(READ),
   }
-  return act(animation, rules)
+  return (MAIN ? dispatch! : act)(animation, rules)
 }

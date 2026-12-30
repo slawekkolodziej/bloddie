@@ -30,8 +30,9 @@ for (const [name, { file, app, client }] of Object.entries(frameworks)) {
       await expect.poll(() => wrong.join('\n'), what).toMatch(says)
       host.close()
     }
-    // The component itself is no reason to refuse compiled imports, but the engine next to them is.
-    const failed = await make('both', `import 'bloddie/element'\n${compiled}\nexport const sources = { first: second }, size = {}`).then(() => 'it was built', (error: Error) => error.message)
-    expect(failed).toMatch(/A page can only have one player/)
+    const mixed = await serve(await make('both', `import 'bloddie/element'\n${compiled}\nexport const sources = { first: second }, size = {}`))
+    await page.goto(mixed.url)
+    await expect.poll(() => page.evaluate(() => !!document.querySelector('bloddie-player')?.player?.info)).toBe(true)
+    mixed.close()
   })
 }

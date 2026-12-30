@@ -173,10 +173,22 @@ pub fn manifest(g: Graph, rules: Vec<Rule>) -> str fails { Problem } {
             shared[i] = home[i] is .None
         }
     }
+    // Two extensions may share code that only one reader can reach. Walk from the exports
+    // with just that reader closed. A helper still reachable must stay in the shared core.
+    let live = g.reach(g.roots, Vec.filled<bool>(g.names.len(), false))
+    for k in 0..rules.len() {
+        if rules[k].name == CORE || !starts[k].any({ i => g.roots.contains(i) }) { continue }
+        let closed = Vec.filled<bool>(g.names.len(), false)
+        for i in starts[k] { closed[i] = true }
+        let outside = g.reach(g.roots, closed)
+        for i in 0..home.len() {
+            if shared[i] && live[i] && !outside[i] { home[i] = .Some(k); shared[i] = false }
+        }
+    }
     let out = ""
     for k in 0..rules.len() {
         if rules[k].name == CORE {
-            for i in starts[k] { if !core[i] { fail Problem { message: "${g.short[i]} has to be in the core, but only a module reaches it" } } }
+            for i in starts[k] { if home[i] is .Some(_) { fail Problem { message: "${g.short[i]} has to be in the core, but only a module reaches it" } } }
             continue
         }
         out.push("${rules[k].name}:\n")

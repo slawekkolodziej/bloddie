@@ -12,5 +12,6 @@ declare module 'players' {
   export const sounding: (name: string) => URL
   export const machine: (sound: boolean) => [URL, URL, URL]
   /** The level for each finished build, which is what the URL of a compiled file names. */
+  export const masks: Record<string, number>
   export const levels: Record<string, string>
 }

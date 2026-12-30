@@ -182,7 +182,7 @@ If only the state machine is the problem, the build says so. You can then play t
 
 ## What the build makes of a feature
 
-The build chooses between CSS, a compiled file and the full engine. [What these are](../packages/vite/README.md#what-the-build-does).
+The build chooses between CSS, a compiled file and the full engine for each animation. Original and compiled Lottie files can share a page. They use one worker and one renderer. [What these are](../packages/vite/README.md#what-the-build-does).
 
 | Your Lottie file has | What you get |
 |---|---|

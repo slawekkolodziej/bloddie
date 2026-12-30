@@ -6,10 +6,10 @@ import type { AstroConfig } from 'astro'
 import { AstroError } from 'astro/errors'
 import { attributesOf, TAG } from '../../core/src/attributes.ts'
 import type { Choices } from '../../core/src/choice.ts'
-import { filmUrl, fill, intoHead, mark, needsElement, noCss, played, styledFor, type Page } from '../../core/src/pages.ts'
+import { filmUrl, linkedUrl, fill, intoHead, mark, needsElement, noCss, played, styledFor, type Page } from '../../core/src/pages.ts'
 import { runtime } from '../../core/src/compiled.ts'
 import { wantsSound, type Backend } from '../../core/src/elements.ts'
-import { codeOf, conflict, slashes, withPage, type Said } from '../../core/src/scripts.ts'
+import { codeOf, slashes, withPage, type Said } from '../../core/src/scripts.ts'
 import { instead } from './instead.ts'
 import { lost } from './lost.ts'
 import { FILE } from './source.ts'
@@ -113,8 +113,6 @@ export async function finish({ config, root, folder, player, app, live, rivApp, 
     const all = await Promise.all(group.map((i) => saidBy(pages[i]!.name, pages[i]!.html)))
     const together: Said = { scripts: all.flatMap(({ scripts }) => scripts), element: all.some(({ element }) => element), engine: all.flatMap(({ engine }) => engine), compiled: all.flatMap(({ compiled }) => compiled), auto: all.flatMap(({ auto }) => auto), rivs: all.flatMap(({ rivs }) => rivs), others: all.some(({ others }) => others) }
     // Also without a tag: islands may write theirs later.
-    const problem = conflict(together)
-    if (problem) throw new AstroError(`${pages[group[0]!]!.name}: ${problem}`)
     const free = together.auto.length > 0
     if (!free && !group.some((i) => ours[i]!.includes('<bloddie-player'))) continue
     const lives = new Map(await Promise.all(together.auto.map(async it => [it, await choices.live(it.path, wantsSound(it.attributes), it.colors.machine)] as const)))
@@ -140,10 +138,11 @@ export async function finish({ config, root, folder, player, app, live, rivApp, 
     let start = ''
     if (free) {
       const compiled = await choices.auto.decide([together])
-      const problem = conflict(choices.auto.settled(together))
-      if (problem) throw new AstroError(`${pages[group[0]!]!.name}: ${problem}`)
-      if (compiled && own) for (const { path, colors } of together.auto) choices.share(path, choices.render as Backend, colors, true)
-      if (compiled && (own || !app)) {
+      if (compiled && own) for (const { path, colors } of choices.auto.films()) choices.share(path, choices.render as Backend, colors, true)
+      if (compiled && choices.auto.linked && live) {
+        const films = choices.auto.films().flatMap(({ path, film, colors }) => [urls.get(colors)!, linkedUrl(filmUrl(basename(path, extname(path)), film, put), film)])
+        start = `<script type="module" src="${url(basename(live))}" data-films="${films.join('|')}"></script>`
+      } else if (compiled && (own || !app)) {
         const player = own ? await choices.settle(codeOf(together)) : choices.app()!
         const { films: page, worker, wasm, acts } = runtime(player.build, player.sound)
         const ours = (path: string) => put(basename(path), readFileSync(path))

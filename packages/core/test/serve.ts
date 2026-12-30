@@ -49,8 +49,8 @@ export async function drip(folder: string, more = '') {
   const { url, close } = await serve(folder, (file, response) => {
     if (!/\.(js|bin)$/.test(file)) return false
     const data = readFileSync(file)
-    // Only its worker decodes images, whatever it is called.
-    if (file.endsWith('.js')) return data.includes('createImageBitmap') && (response.end(data + EYES + more), true)
+    // Install before the worker receives its canvas. The image decoder may arrive later.
+    if (file.endsWith('.js')) return data.includes('putImageData') && (response.end(data + EYES + more), true)
     let at = 0
     response.flushHeaders()
     const timer = setInterval(() => {

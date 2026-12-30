@@ -114,10 +114,10 @@ export async function run(animation: Animation, given?: Rules) {
   const engine = animation.engine!
   const { wake } = animation
   const { stateMachine } = animation.options
-  const bytes = ENGINE ? await animation.bytes() : new Uint8Array()
+  const bytes = ENGINE && !given ? await animation.bytes() : new Uint8Array()
   const file = archives.get(bytes) ?? bytes
-  const failed = ENGINE ? await engine.extend(MACHINE | ZIP) : []
-  const rules = ENGINE ? inEngine(engine, bytes) : given!
+  const failed = ENGINE && !given ? await engine.extend(MACHINE | ZIP) : []
+  const rules = ENGINE && !given ? inEngine(engine, bytes) : given!
   /** The animations of the archive that were shown, by name. That of the first one is not known. */
   const others = new Map<string, Animation>([['', animation]])
   let current = animation
@@ -189,7 +189,7 @@ export async function run(animation: Animation, given?: Rules) {
     const event = events[kind]
     if (event) return say(event[0], Object.fromEntries(event.slice(1).map((key, i) => [key, what[i]])))
     if (kind === 11) reach({ url: a, target: b, allowed: current.options.openUrls })
-    if (ENGINE && kind === 12) switchTo(a)
+    if (ENGINE && !given && kind === 12) switchTo(a)
     if (kind === 13) reach({ background: a && `#${a.toString(16).padStart(8, '0')}` })
     if (kind === 14) moves(a, b, c, float(d), float(what[4]), float(what[5]))
   }

@@ -212,7 +212,7 @@ priv fn open_shared(raw: u64, modules: u32) -> Option<HeldShared> {
         .Some(buffers) => {
             let s = buffers.view_of_mut()
             s[0].home = raw
-            s[0].evaluator.modules = modules
+            s[0].evaluator.modules = if eval.LINKED { usable_parts(modules) } else { modules }
             s[0].renderer.modules = modules
             .Some(HeldShared { lease: move lease, buffers: move buffers })
         },

@@ -34,7 +34,28 @@ pub fn error_code(e: parse.Error) -> i32 {
 pub fn needs(h: u64, id: u32) -> i32 {
     let .Some(held) = check_out_anim(h, id) else { return BAD_ID }
     defer put_back_anim(move held)
-    eval.needs(held.anim.view().comp).to_i32()
+    let c = held.anim.view().comp
+    let parts = eval.needs(c)
+    if eval.LINKED { return drawing_parts(c, parts).to_i32() }
+    parts.to_i32()
+}
+
+/// Shapes can expand masks and offset paths. Text can stroke glyphs. Warps include
+/// strokes along masks, wipes and gradient overlays. These can appear after frame zero.
+priv fn drawing_parts(c: model.Comp, parts: u32) -> u32 {
+    let result = parts
+    if c.strokes.len() > 0 || parts & (dlist.SHAPES | dlist.TEXT | dlist.WARP) != 0 { result |= dlist.LINES }
+    if c.gradients.len() > 0 || parts & dlist.WARP != 0 { result |= dlist.RAMPS }
+    result
+}
+
+/// A helper can arrive later than the module that calls it. Keep the module out
+/// of evaluation until both have arrived, including when a download failed.
+priv fn usable_parts(parts: u32) -> u32 {
+    let result = parts
+    if parts & dlist.LINES == 0 { result &= ~(dlist.SHAPES | dlist.TEXT | dlist.WARP) }
+    if parts & dlist.RAMPS == 0 { result &= ~dlist.WARP }
+    result
 }
 
 pub fn unload(h: u64, id: u32) -> i32 {

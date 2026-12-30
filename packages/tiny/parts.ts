@@ -3,6 +3,12 @@ import type { Film } from '../core/src/convert.ts'
 
 export type Part = 'PIXELS' | 'LINES' | 'RAMPS' | 'LAYERS' | 'IMAGES' | 'FX' | 'BACKDROP' | 'SLOTS' | 'MESH' | 'SOFT'
 
+/** Modules that the linked renderer needs for a tape. See bl_needs in docs/abi.md. */
+export function rendererMask(parts: Part[]) {
+  const bits: Partial<Record<Part, number>> = { LINES: 1 << 21, RAMPS: 1 << 20, FX: 2, IMAGES: 64 }
+  return parts.reduce((all, part) => all | (bits[part] ?? 0), 0)
+}
+
 /** How many of the files that are like the corpus pay for the picture of what lies still: 20 in 200 of the larger builds, 1 in 110 of the others. */
 const rich: Part[] = ['PIXELS', 'LINES', 'RAMPS', 'LAYERS', 'BACKDROP']
 

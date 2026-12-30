@@ -40,6 +40,8 @@ hot=$hot awk '
     name = $0
     sub(/\(.*/, "", name)
     if (name ~ hot) {
+      # Only the linked reader: keep its closures with their callers instead of rooting them in the core.
+      if (name ~ /(tiny\.with_stage|rig\.with_rig)\$/) sub(/noinline/, "alwaysinline")
       if (sub(/ #0 /, " #900 ")) used = 1
     } else {
       gsub(/ (alwaysinline|inlinehint)/, "")

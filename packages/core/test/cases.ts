@@ -69,14 +69,13 @@ document.querySelector('#there').innerHTML = markup(line, { id: 'line', autoplay
     script: `document.querySelector('#script')?.pause?.(); document.querySelector('.named')?.pause?.(); document.querySelector('bloddie-player#script')`,
     items: [
       item('orbit', 'css', { id: 'a' }),
-      item('line', 'engine', { id: 'line' }),
-      item('orbit', 'engine', { id: 'script' }),
-      item('orbit', 'engine', { id: 'class', class: 'other named' }),
+      item('line', 'compiled', { id: 'line' }),
+      item('orbit', 'compiled', { id: 'script' }),
+      item('orbit', 'compiled', { id: 'class', class: 'other named' }),
       item('orbit', 'engine', { id: 'asked', render: 'engine' }),
-      item('orbit', 'engine', { id: 'onclick', onclick: 'this.pause()' }),
+      item('orbit', 'compiled', { id: 'onclick', onclick: 'this.pause()' }),
     ],
   },
-  // One that needs the engine takes all others there that are not CSS. Here is none.
   compiled: { items: [item('orbit', 'css', { id: 'a' }), item('line', 'compiled', { id: 'line' }), item('blur', 'compiled', { id: 'blur', render: 'raster' })] },
   canvas: { items: [item('line', 'compiled', { id: 'line', render: 'canvas' })] },
   handler: { body: `<button onclick="document.getElementById('held').pause()">x</button>`, items: [item('orbit', 'css', { id: 'held' })] },
@@ -95,7 +94,7 @@ document.querySelector('button').onclick = () => import('lottie-web').then(({ de
     script: `import { swap } from './change.js'\ndocument.querySelector('button').onclick = () => swap(document.querySelector('#swapped'))`,
     modules: { change: `// Shows another one.\n\nexport function swap(it) {\n  // It.src = its URL.\n  it.src = './other.json'\n}` },
     body: '<button>swap</button>',
-    items: [item('line', 'engine', { id: 'swapped' })],
+    items: [item('line', 'compiled', { id: 'swapped' })],
   },
   photo: { items: [item('photo', 'css', { id: 'css' }), item('photo', 'compiled', { id: 'compiled', render: 'raster' })] },
   // Its images come one after the other.
@@ -183,7 +182,6 @@ export const go = () => { const it = document.querySelector('#inked'); it.player
 /** An app that changes a color, in code that comes later than its import. Nobody has to say so. */
 export const painted: Case = { script: `${asks('inked', 'raster')}\nimport('./paint.js').then(({ go }) => go())`, modules: { paint: paint('ink', '[0, 0.5, 0.2]') }, body: '<div id="here" style="width:200px"></div>', items: [] }
 
-const raster = `import line from './line.json?bloddie&render=raster'\nconsole.log(line)`
 /** Sites that no build may finish, and what it says. */
 const shows = (id: string, file = id, query = '') => `import { markup } from 'MARKUP'
 import ${id} from './${file}.json?bloddie${query}'
@@ -203,23 +201,11 @@ export const broken: Record<string, [Case, RegExp]> = {
   'a .riv file that nothing can play': [{ script: `import words from './words.riv?bloddie'\nconsole.log(words)`, items: [] }, /words\.riv can't be played: it has special text features, which Bloddie can't play yet\./],
   'a state machine as CSS': [{ script: `import door from './door.riv?bloddie&render=css'\nconsole.log(door)`, items: [] }, /door\.riv can't become CSS: a state machine controls it\. Remove "render=css" from its import/],
   'a script that changes more than a color': [{ ...painted, modules: { paint: paint('size', '20') } }, /inked\.json is imported as a compiled file, but a script changes its slot "size", and compiled files can only change solid colors that are not animated\. Remove "render=raster" from the import/],
-  'a compiled import, and one for the engine in a later chunk': [
-    { script: `${raster}\nimport('./later.js')`, modules: { later: `import orbit from './orbit.json?bloddie&render=engine'\nconsole.log(orbit)` }, items: [] },
-    /A page can only have one player\. .*line\.json with "render=raster", but \S*later\.js imports \S*orbit\.json, which needs the engine/,
-  ],
-  "a compiled import, and the player's own class": [
-    { script: `${raster}\nimport('./later.js')`, modules: { later: `import { Player } from 'bloddie'\nconsole.log(new Player(document.createElement('canvas'), { src: '/a.json' }))` }, items: [] },
-    /A page can only have one player\. .*line\.json with "render=raster", but \S*later\.js imports the player, which needs the engine/,
-  ],
-  'a compiled import, and one that needs the engine without having said so': [
-    { script: `${raster}\nimport odd from './odd.json?bloddie'\nconsole.log(odd)`, items: [] },
-    /A page can only have one player\. .*line\.json with "render=raster", but \S*index\.js imports \S*odd\.json, which needs the engine: \w/,
-  ],
-  'a compiled import, and a tag that needs the engine': [{ script: raster, items: [item('orbit', 'engine', { id: 'tag', render: 'engine' })] }, /A page can only have one player\. .*line\.json with "render=raster", but the animations in the HTML .*: you asked for engine/],
+
 }
 
 /** What becomes of it is up to the build, also where a script has to import it: see `asks` in adapters.ts. */
-const beside = [item('line', 'engine', { id: 'tag' })]
+const beside = [item('line', 'compiled', { id: 'tag' })]
 /** Apps whose imports do not say what plays them, by what makes a difference, and what the report has to say. */
 export const free: Record<string, { app: Case; becomes: 'css' | 'compiled' | 'engine'; ids: string[]; says: RegExp[] }> = {
   'a sound button': {
@@ -230,7 +216,7 @@ div.onclick = () => div.firstChild.player.set({ sound: true })` },
   },
   nothing: {
     app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: shows('orbit') }, items: beside }, becomes: 'compiled', ids: ['tag', 'line', 'orbit'],
-    says: [/line\.json: compiled for raster, .*; not CSS: a (line changes|tag on the page needs a player)/, /orbit\.json: compiled for raster, .*; not CSS: (\S*line\.json: a line changes|a tag on the page needs a player)/],
+    says: [/line\.json: compiled for raster, .*; not CSS: (a line changes|a tag on the page needs a player|the app has a player anyway)/, /orbit\.json: compiled for raster, .*; not CSS: (\S*line\.json: a line changes|a tag on the page needs a player|the app has a player anyway)/],
   },
   // The tag plays by itself, and a script controls the others.
   'only what CSS can show': {
@@ -275,15 +261,15 @@ document.body.append(div)` }, items: [],
   }])),
   "the player's own element in a later chunk": {
     app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: `import 'bloddie/element'\n${shows('orbit')}` }, items: beside }, becomes: 'engine', ids: ['tag', 'line', 'orbit'],
-    says: [/line\.json: engine, .*; not compiled: a script needs the engine: \S*later\.js imports the player; not CSS/],
+    says: [/line\.json: compiled for raster/],
   },
   'a file that cannot be compiled': {
     app: { script: `${shows('line')}\n${shows('odd').replace(/^.*\n/, '').replaceAll('div', 'other')}`, items: beside }, becomes: 'engine', ids: ['tag', 'line', 'odd'],
-    says: [/odd\.json: engine, .*; not compiled: \w/, /line\.json: engine, .*; not compiled: \S*odd\.json in the same app needs the engine: \w/],
+    says: [/odd\.json: engine, .*; not compiled: \w/, /line\.json: compiled for raster/],
   },
   'a tag that needs the engine': {
     app: { script: shows('line'), items: [item('orbit', 'engine', { id: 'tag', render: 'engine' })] }, becomes: 'engine', ids: ['tag', 'line'],
-    says: [/line\.json: engine, .*; not compiled: (\S*orbit\.json on the same page needs the engine: you asked for engine|a script needs the engine: \S*page\.js imports orbit\.json)/],
+    says: [/line\.json: compiled for raster/],
   },
 }
 

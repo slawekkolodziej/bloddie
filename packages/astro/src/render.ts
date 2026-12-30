@@ -46,12 +46,12 @@ export function render({ src, ...props }: Record<string, unknown>, { later, onDe
 
   if (it.elements) {
     // Without autoplay it is a picture, and nothing has to start it.
-    const no = needsEngine({ autoplay: '', ...attributes }) ?? (wantsSound(attributes) ? 'sound needs the engine' : undefined)
+    const no = needsEngine({ autoplay: '', ...attributes }) ?? (wantsSound(attributes) ? 'CSS cannot play sound' : undefined)
     if (no) throw new AstroError(`<Bloddie> on the page ${page}: ${file} is imported as CSS with "render=css", but ${no}.`, 'Remove "&render=css" from the import.')
     if (other === 'segment') throw new AstroError(...add(`&render=css&segment=${attributes.segment}`))
     return { attributes: { ...size, ...own, 'data-css': '' }, inside: content(it, attributes), player: '', early: '' }
   }
-  if (asksToCompile(asked) && wantsSound(attributes)) throw new AstroError(`<Bloddie> on the page ${page}: ${file} is imported as a compiled file with "render=${asked.render}", but sound needs the engine.`, `Remove "&render=${asked.render}" from the import, or \`sound\` from the tag.`)
+  if (asksToCompile(asked) && wantsSound(attributes) && !wantsSound(asked)) throw new AstroError(...add(`&render=${asked.render}&sound`))
   const riv = !!file && isRivFile(file)
   // One way for all modes: on demand it would be too late to ask for it here.
   if (riv && attributes['state-machine'] !== undefined && attributes['state-machine'] !== asked['state-machine']) throw new AstroError(...add(`&state-machine=${attributes['state-machine'] || 'true'}`))

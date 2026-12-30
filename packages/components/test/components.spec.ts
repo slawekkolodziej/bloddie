@@ -269,9 +269,9 @@ for (const [name, { file, app, client }] of Object.entries(frameworks)) {
     }
   })
 
-  for (const [i, [what, { sources, says }]] of Object.entries(needy).entries()) {
-    test(`${name}: an app with ${what} gets the engine for its imports, and hears why`, async ({ page }) => {
-      const { wrong } = listen(page)
+  for (const [i, [what, { sources }]] of Object.entries(needy).entries()) {
+    test(`${name}: an app with ${what} keeps compiled imports when the source changes`, async ({ page }) => {
+      const { wrong, asked } = listen(page)
       const root = fileURLToPath(new URL(`.site/${name}-needy-${i}/`, import.meta.url))
       write(root, { 'index.html': pageOf(''), [file]: app, 'client.js': client, 'sources.js': sources })
       const said: string[] = []
@@ -281,13 +281,16 @@ for (const [name, { file, app, client }] of Object.entries(frameworks)) {
       await build({ ...(await configOf(name, 'free', root)), logLevel: 'info', customLogger })
       if (before === undefined) delete process.env.NODE_ENV
       else process.env.NODE_ENV = before
-      expect(said.join('\n')).toMatch(says)
+      expect(said.join('\n')).toContain('line.json: compiled for raster')
       const host = await serve(`${root}dist/`)
       await page.goto(`${host.url}index.html`)
       await expect.poll(() => kinds(page)).toEqual([['hero', 'engine']])
       await expect.poll(() => heard(page, 'ready')).toEqual([200])
+      expect(asked.some(url => /line-.*\.bin/.test(url))).toBe(true)
       await set(page, { name: 'second' })
       await expect.poll(() => heard(page, 'ready')).toEqual([200, 400])
+      expect(asked.some(url => what === 'a URL' ? url.endsWith('/orbit.json') : /orbit-.*\.bin/.test(url))).toBe(true)
+      expect(page.workers()).toHaveLength(1)
       expect(wrong).toEqual([])
       host.close()
     })

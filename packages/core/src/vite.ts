@@ -2,7 +2,6 @@
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { keep } from './disk.ts'
-import { asset } from './asset.ts'
 import { basename, dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin, ResolvedConfig, Rolldown, ViteDevServer } from 'vite'
@@ -10,8 +9,8 @@ import { QUERY } from './attributes.ts'
 import type { Choices } from './choice.ts'
 import type { BuiltAnimation } from './markup.ts'
 import { FULL, lend, lends, RIV_FULL, rivRuntime, runtime } from './compiled.ts'
-import { filmUrl, imported, styledFor } from './pages.ts'
-import { autoImport, bringsEngine, codeOf, compiledImport, conflict, follow, slashes, type Auto } from './scripts.ts'
+import { filmUrl, linkedUrl, imported, styledFor } from './pages.ts'
+import { autoImport, bringsEngine, codeOf, compiledImport, follow, slashes, type Auto } from './scripts.ts'
 import type { Backend } from './elements.ts'
 
 export interface Imports {
@@ -107,7 +106,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const load = (id: string) => read(context, id).catch(() => ({ code: '', imports: [] }))
       const saids = await Promise.all([...starts].map((id) => follow([id], { ...graph(context, config.root, folders, choices.auto.free), read: load })))
       const compiled = await choices.auto.decide(saids)
-      if (compiled) for (const { path, colors } of saids.flatMap(({ auto }) => auto)) choices.share(path, choices.render as Backend, colors, true)
+      if (compiled) for (const { path, colors } of choices.auto.films()) choices.share(path, choices.render as Backend, colors, true)
       return compiled
     })())
 
@@ -179,6 +178,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       if (riv || id.startsWith(`\0${APP}`)) {
         const backend = (id.split('?')[1] ?? 'raster') as Backend
         const films = !riv && build && (plain ? choices.auto.free : await decide(this))
+        if (!riv && choices.auto.linked) return `import { start } from ${at(element)}\nstart(${JSON.stringify(LATE_FILMS)})`
         const requested = [...choices.shared.values()].filter(({ path, colors }) => colors.sound || path.endsWith('.lottie'))
         // A server can receive another import later. In a build an option on a silent file costs nothing.
         const made = build && !riv ? await Promise.all(requested.map(({ path, colors, free }) => free ? choices.open(path, colors) : choices.compile(path, colors))) : []
@@ -225,8 +225,6 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       for (const id of ids) {
         if (!this.getModuleInfo(id)?.isEntry) continue
         const said = choices.auto.settled(await follow([id], graph(this, config.root, folders, choices.auto.free)))
-        const problem = conflict(said)
-        if (problem) this.error(problem)
         // Left over where only finished pages can tell.
         auto.push(...said.auto)
         code.push(codeOf(said))
@@ -236,7 +234,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
         const it = this.getModuleInfo(id)?.importers.length ? autoImport(id) : undefined
         if (!it || !choices.auto.lacks(it)) continue
         if (choices.auto.styled() && (await choices.auto.join([it]))) continue
-        if (choices.auto.styled() || !(await choices.auto.compiled([{ ...it, who: '' }])).length) this.error(`A page can only have one player. ${choices.name(it.path)} needs another player, but the build found its import too late, and all others don't use the engine. Add \`import 'bloddie/element'\` to a script of your app to use the engine for all.`)
+        if (choices.auto.styled() || (!choices.auto.linked && !(await choices.auto.compiled([{ ...it, who: '' }])).length)) this.error(`The build found ${choices.name(it.path)} after choosing a player. Import it from an entry of your app, or add \`import 'bloddie/element'\` there.`)
         auto.push({ ...it, who: '' })
       }
       const more = ids.includes(`\0${APP}`) ? await choices.auto.compiled(auto) : []
@@ -246,14 +244,22 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const rivBuild = ids.includes(`\0${RIV_APP}`) ? await choices.settleRiv() : undefined
       if (rivBuild) {
         const { worker, wasm } = rivRuntime(rivBuild, choices.rivSound())
-        late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_RIV.workerUrl]: put(basename(worker), readFileSync(worker)), [LATE_RIV.wasmUrl]: put(basename(wasm), asset(wasm)) })
+        late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_RIV.workerUrl]: put(basename(worker), readFileSync(worker)), [LATE_RIV.wasmUrl]: put(basename(wasm), readFileSync(wasm)) })
       }
       if (!choices.shared.size) return
       const { backend, build, sound } = await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))
       if (!ids.includes(`\0${APP}`)) return
       const { worker, wasm, acts } = runtime(build, sound || choices.auto.films().some(({ film }) => film.score))
       // The first of the two is there already, under the name that its import has.
-      const films = await Promise.all([...choices.auto.films(), ...more].map(async ({ path, film, loud, colors }) => [put(basename(path), (await choices.live(path, loud, colors.machine)).data), filmUrl(basename(path, extname(path)), film, put)]))
+      const films = await Promise.all([...choices.auto.films(), ...more].map(async ({ path, film, loud, colors }) => {
+        const original = put(basename(path), (await choices.live(path, loud, colors.machine)).data)
+        const url = filmUrl(basename(path, extname(path)), film, put)
+        return [original, choices.auto.linked ? linkedUrl(url, film) : url]
+      }))
+      if (choices.auto.linked) {
+        late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_FILMS]: films.flat().join('|') })
+        return
+      }
       const main = put(`${build}.wasm`, readFileSync(wasm))
       const extra = acts.map((path) => '#' + put(basename(path), readFileSync(path))).join('')
       late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE.workerUrl]: put(`${backend}.js`, readFileSync(worker)), [LATE.wasmUrl]: main + extra, [LATE_FILMS]: films.flat().join('|') })

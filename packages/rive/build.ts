@@ -3,6 +3,7 @@
  * others. `--live` is `bloddie/riv`, which takes the files as they are and goes to the player's package; the others, for compiled files, go to the plugins, into core/dist/riv/.
  * `--js` leaves out the wasm.
  */
+import { shrink } from '../player/shrink.ts'
 import { execFile } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
@@ -54,7 +55,7 @@ const replace = (files: Record<string, string>): Plugin => ({
   name: 'replace',
   setup: (b) => {
     b.onResolve({ filter: /\.[jt]s$/ }, ({ importer, path }) => {
-      if (importer.endsWith('/score.ts')) return
+      if (importer.endsWith('/score.ts') || importer.endsWith('/engine.ts')) return
       const file = files[basename(path)]
       if (file === undefined || !(importer.startsWith(player) || importer.endsWith('/core/src/element.ts'))) return undefined
       return file ? { path: here(file) } : { path, namespace: 'nothing' }
@@ -94,6 +95,9 @@ await Promise.all(live
       build({ ...common, entryPoints: { page: 'src/page.ts' }, plugins: [aliased(), replace({ ...page, 'sound.js': '', 'download.ts': '../tiny/src/download.ts' })] }),
       build({ ...common, define: { ...common.define, COMPILED_SOUND: 'true' }, entryPoints: { 'page-sound': 'src/page.ts' }, plugins: [aliased(), replace({ ...page, 'sound.js': '../player/src/sound.ts', 'download.ts': '../tiny/src/download.ts' })] }),
     ])
+// Use the same second minification pass as the other compiled workers.
+if (!live) for (const name of ['acts', 'acts-images', 'canvas']) await shrink(`${outdir}/${name}.js`)
+
 /** The element of the plugins, on top of the player's. */
 function aliased(): Plugin {
   return { name: 'element', setup: (b) => b.onResolve({ filter: /^bloddie\/element$/ }, ({ importer }) => ({ path: importer.endsWith('/core/src/element.ts') ? `${player}/element.ts` : here('../core/src/element.ts') })) }

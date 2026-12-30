@@ -1,0 +1,22 @@
+/// The same machine module serves the two readers.
+namespace engine
+
+@export("rg_open")
+pub fn rg_open(data: [u8]) -> u64 { rig.rg_open(data) }
+
+@export("rg_close")
+pub fn rg_close(h: u64) { rig.rg_close(h) }
+
+@export("rg_cues")
+pub fn rg_cues(h: u64) -> i32 { rig.rg_cues(h) }
+
+@export("rg_command")
+pub fn rg_command(h: u64, cmd: u32, a: f32, b: f32) -> i32 { rig.rg_command(h, cmd, a, b) }
+
+@export("rg_call")
+pub fn rg_call(h: u64, op: u32, a: f32, b: f32, name: [u8], value: [u8], mut out: [u8]) -> i32 {
+    rig.rg_call(h, op, a, b, name, value, mut out)
+}
+
+@export("rg_tick")
+pub fn rg_tick(h: u64, now_ms: f64, mut out: [f32]) -> i32 { rig.rg_tick(h, now_ms, mut out) }

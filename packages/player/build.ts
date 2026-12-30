@@ -22,7 +22,7 @@ const common: BuildOptions = {
   minify: true,
   outdir: 'dist',
   logLevel: 'warning',
-  define: { ENGINE: 'true', ACTS: 'true', MAIN: 'true' },
+  define: { ENGINE: 'true', ACTS: 'true', MAIN: 'true', PROGRAMS: 'false' },
 }
 await Promise.all([
   // The entries stay separate files that import each other, so nothing is shipped twice.
@@ -30,6 +30,7 @@ await Promise.all([
   // The page loads these once an animation has an SVG in it, a state machine that listens, or should be heard.
   build({ ...common, entryPoints: ['src/svg.ts', 'src/interact.ts', 'src/sound.ts'] }),
   build({ ...common, entryPoints: ['src/element.ts'], external: ['./index.js'] }),
+  build({ ...common, entryPoints: { film: 'src/worker/film.ts', acts: '../tiny/src/acts.ts' }, define: { ...common.define, ENGINE: 'false' } }),
   build({ ...common, entryPoints: { worker: 'src/worker/main.ts' } }),
   // The worker loads these for files with text that needs the browser's fonts, with images, with a state machine, and with sounds.
   build({ ...common, entryPoints: { fonts: 'src/worker/fonts.ts', images: 'src/worker/images.ts', machine: 'src/worker/machine.ts', score: 'src/worker/score.ts' } }),
@@ -43,7 +44,7 @@ writeFileSync(worker, readFileSync(worker, 'utf8').replace(/\bimport\((?!\.)/g, 
 
 // Vite makes a data: URL of files under 4096 bytes. All pages would download these with the worker then, and many
 // policies forbid scripts from such URLs. Packed, a long comment takes 20 bytes.
-for (const name of ['fonts.js', 'images.js', 'machine.js', 'score.js']) {
+for (const name of ['fonts.js', 'images.js', 'machine.js', 'score.js', 'film.js', 'acts.js']) {
   const file = new URL(name, dist)
   const code = readFileSync(file, 'utf8')
   const missing = 4096 - Buffer.byteLength(code)
@@ -59,10 +60,11 @@ for (const name of readdirSync(dist).filter((name) => name.endsWith('.d.ts'))) {
   writeFileSync(file, readFileSync(file, 'utf8').replace(/(from '\.\/[\w-]+)\.ts'/g, "$1.js'"))
 }
 
-const budgets: Record<string, number> = { 'index.js': 3.2, 'element.js': 1.6, 'svg.js': 0.5, 'interact.js': 0.75, 'sound.js': 3.35, 'worker.js': 8.55, 'fonts.js': 2.25, 'images.js': 1.9, 'machine.js': 2.55, 'score.js': 1.9 }
+const budgets: Record<string, number> = { 'index.js': 3.2, 'element.js': 1.6, 'svg.js': 0.5, 'interact.js': 0.75, 'sound.js': 3.35, 'worker.js': 9.2, 'fonts.js': 2.25, 'images.js': 1.9, 'machine.js': 2.55, 'score.js': 2.4, 'film.js': 4, 'acts.js': 1 }
 // The wasm files have theirs in the list of modules.
 const modules = readFileSync(new URL('../../scripts/modules.txt', import.meta.url), 'utf8')
 for (const [, name, limit] of modules.matchAll(/^(\w+) +([\d.]+) /gm)) budgets[name === 'core' ? 'engine.wasm' : `${name}.wasm`] = Number(limit)
+for (const [, name, limit] of readFileSync(new URL('../../scripts/linked.txt', import.meta.url), 'utf8').matchAll(/^(\w+) +([\d.]+) /gm)) budgets[`${name}.wasm`] = Number(limit)
 let over = false
 for (const [name, limit] of Object.entries(budgets)) {
   const file = new URL(name, dist)

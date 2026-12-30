@@ -10,7 +10,7 @@ import type { Compilation, Compiler, Module } from '@rspack/core'
 import { choices, type BloddieOptions } from '../../core/src/choice.ts'
 import { writtenFor } from '../../core/src/auto.ts'
 import { fill, intoHead, mark, needsElement, type Page } from '../../core/src/pages.ts'
-import { autoImport, codeOf, compiledImport, conflict, follow, inline, rivImport, slashes, withPage, type Said } from '../../core/src/scripts.ts'
+import { autoImport, codeOf, compiledImport, follow, inline, rivImport, slashes, withPage, type Said } from '../../core/src/scripts.ts'
 import { isOurs, playerFolder } from '../../core/src/vite.ts'
 import { APP, AUTO, CSS_APP, SHOWN } from './app.ts'
 import { nameOf } from './output.ts'
@@ -195,8 +195,6 @@ export class BloddiePlugin {
         if (saids.some(({ auto }) => auto.length)) for (const { html, settings } of sites(compilation)) await mark([html], pageOf(compilation, html, settings, ''), quiet)
         await all.auto.decide(saids, production)
         for (const said of saids.map(all.auto.settled)) {
-          const problem = conflict(said)
-          if (problem) throw new Error(problem)
           compiled.push(...said.compiled)
           rivs.push(...said.rivs)
           code.push(codeOf(said))

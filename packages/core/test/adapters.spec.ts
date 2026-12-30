@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import sharp from 'sharp'
-import { TWO } from '../src/element.ts'
 import { adapters, photo, poster } from './adapters.ts'
 import { ALBUM, broken, canvas, cases, free, halfBroken, hot, NO_CSS, painted, stray } from './cases.ts'
 import { follow, kinds, look, middle, watch } from './page.ts'
@@ -66,17 +65,17 @@ for (const name of names) {
         test.setTimeout(90_000)
         const { wrong } = watch(page)
         await open(page, 'beside')
-        await expect.poll(() => kinds(page)).toEqual([['heard', 'engine'], ['quiet', 'engine'], ['imported', 'engine']])
+        await expect.poll(() => kinds(page)).toEqual([['heard', chooses && name !== 'esbuild' ? 'compiled' : 'engine'], ['quiet', 'engine'], ['imported', 'engine']])
         expect(await page.evaluate(() => document.body.title)).toBe('true,')
         // The photo is red in the middle. Its picture in the page is not what counts here.
         await page.addStyleTag({ content: 'bloddie-player>img{visibility:hidden!important}' })
         for (const id of ['heard', 'quiet', 'imported']) await expect.poll(async () => (await middle(page, `#${id}`)).map((it, i) => Math.abs(it - [226, 53, 43][i]!) < 12), { message: id, timeout: 20_000 }).toEqual([true, true, true])
         expect(wrong).toEqual([])
         if (mode === 'dev') return
-        const found = await page.evaluate(() => Promise.all([...document.querySelectorAll('bloddie-player')].map(async (it) => (await (await fetch(it.getAttribute('src')!)).json()).assets.map(({ p }: { p: string }) => p.slice(0, 14)))))
-        expect(found).toEqual([['data:image/avi', 'data:audio/fla'], ['data:image/avi', 'chirp.wav'], ['data:image/avi', 'data:audio/fla']])
-        if (name !== 'astro') expect(made(name).said).toContain('without the sound files next to it (add "&sound" to the import)')
-        expect(made(name).said).toMatch(/beside\.json: engine, .*, files next to it 5\d\.\d KB/)
+        const quiet = await page.locator('#quiet').evaluate(async it => (await (await fetch(it.getAttribute('src')!)).json()).assets)
+        expect(quiet[0].p).toMatch(/^data:image\/avi/)
+        expect(quiet[1].p).toBe('chirp.wav')
+        if (name !== 'esbuild') expect(await page.locator('#heard').getAttribute('src')).toContain('#sound=')
       })
 
       test('an import gives scripts the same', async ({ page }) => {
@@ -107,15 +106,20 @@ for (const name of names) {
         await page.getByRole('button').click()
         await expect.poll(() => kinds(page)).toEqual([['tag', kind], ['line', kind], ['orbit', kind]])
         await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].map((it) => it.style.visibility))).toEqual(['hidden', 'hidden', 'hidden'])
-        expect(new Set(wasm()).size).toBe(1)
-        if (mode === 'build') {
+        const linked = new Set(wasm()).size > 1
+        if (linked) {
+          const core = readFileSync(new URL('../../player/dist/engine.wasm', import.meta.url))
+          const modules = await Promise.all([...new Set(wasm())].map(async url => (await page.request.get(url)).body()))
+          expect(modules.filter(bytes => bytes.equals(core))).toHaveLength(1)
+        }
+        else expect(new Set(wasm()).size).toBe(1)
+        if (mode === 'build' && !linked) {
           // In Astro what other pages have counts, too, and one has a blur: it chooses before pages are finished. For esbuild all of them are one app.
           const file = new URL(`../dist/compiled/${['astro', 'esbuild'].includes(name) ? 'all' : 'drawings'}.wasm`, import.meta.url)
           expect((await (await page.request.get(wasm()[0]!)).body()).equals(readFileSync(file))).toBe(true)
           const scripts = await Promise.all([...new Set(asked)].filter((url) => /\.js$/.test(url)).map(async (url) => (await page.request.get(url)).text()))
           // Rspack and webpack have no way to give a script of the page to its tags.
           const players = ['vite', 'esbuild', 'bun', 'astro'].includes(name) ? 1 : 2
-          expect(scripts.filter((script) => script.includes(TWO)).length).toBe(players)
           // Nor does a component bring that of the engine.
           expect(scripts.join('').split('observedAttributes').length - 1).toBe(players)
         }
@@ -231,7 +235,7 @@ for (const name of names) {
     })
 
     // In this order: the worker, the wasm, the animation, and for the engine a module for its blur.
-    for (const [which, kind, files] of [['priority', 'engine', 4], ['urgent', 'compiled', 3]] as const) test(`${which} starts the downloads in the head, under the names that the player asks for`, async ({ page }) => {
+    for (const [which, kind, files] of [['priority', 'engine', 7], ['urgent', 'compiled', 3]] as const) test(`${which} starts the downloads in the head, under the names that the player asks for`, async ({ page }) => {
       test.skip(name === 'esbuild', 'it knows no HTML')
       const { asked, wrong } = watch(page)
       await page.goto(made(name).build + path(name, which))
@@ -265,8 +269,8 @@ for (const name of names) {
       const marks = [...names.values()].filter(name => name.startsWith('riv/') && name.endsWith('-mark.wasm'))
       const programs = [...marks, 'riv/acts-full.wasm', 'riv/acts-shapes-core.wasm', 'riv/acts-sheet.wasm', 'riv/reel-sheet.wasm'].sort()
       expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
-        'compiled/all-slots.wasm', 'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', ...(name === 'astro' ? [] : ['compiled/drawings.wasm']), 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/pictures.wasm']), 'compiled/rig.wasm', ...(name === 'esbuild' ? [] : ['compiled/shapes.wasm']),
-        'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', ...levels, 'machine.wasm', 'rare.wasm', ...programs, 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
+        'compiled/all-slots.wasm', ...(name === 'esbuild' ? [] : ['compiled/all.wasm', 'compiled/clock.wasm', 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/pictures.wasm']), 'compiled/rig.wasm', ...(name === 'esbuild' ? [] : ['compiled/shapes.wasm']),
+        'engine.wasm', 'expr.wasm', 'film.wasm', 'fx.wasm', 'gradients.wasm', 'images.wasm', ...levels, 'machine.wasm', 'original.wasm', 'outlines.wasm', 'rare.wasm', ...programs, 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
       ])
       for (const file of all.filter((file) => /\.(wasm|js|json|bin|score)$/.test(file) && !(name === 'esbuild' && file.replace('.js', '') in cases))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
       const scripts = all.filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(made(name).folder, file), 'utf8'))
@@ -301,13 +305,18 @@ for (const name of names) {
       const { folder, said } = await adapters[name]!({ page: app }, `free-${name}-${i}`).build()
       for (const it of says) expect(said).toMatch(it)
       const host = await serve(folder)
-      const { wrong, wasm } = watch(page)
+      const { wrong, wasm, asked } = watch(page)
       if (what === 'a sound button') await page.addInitScript(listen)
       await page.goto(host.url + path(name, 'page'))
       // Next to a player for everything only the files that it asks for tell more.
       const both = ids.includes('optimized')
-      const expected = ids.map((id) => [id, id === 'door' ? 'riv' : both && id === 'line' ? 'engine' : becomes])
+      const expected = ids.map((id) => [id, id === 'tag' && becomes === 'engine' && what !== 'a tag that needs the engine' ? 'compiled' : id === 'door' ? 'riv' : both && id === 'line' ? 'engine' : becomes])
       await expect.poll(() => kinds(page)).toEqual(expected)
+      // The script fetches the JSON itself. Only the player asks for the tape.
+      if (what === 'a tag that needs the engine') {
+        expect(asked.filter(url => url.endsWith('.bin'))).toHaveLength(1)
+        expect(page.workers()).toHaveLength(1)
+      }
       if (both) expect(wasm().filter((url) => /engine/.test(url))).toEqual([])
       else if (becomes === 'css') {
         expect(wasm()).toEqual([])
@@ -373,7 +382,7 @@ for (const name of names) {
         const host = await serve(watching.folder)
         const shows = async (becomes: string) => {
           await page.goto(host.url + path(name, 'page'))
-          await expect.poll(() => kinds(page)).toEqual([['tag', becomes], ['line', becomes], ['orbit', becomes]])
+          await expect.poll(() => kinds(page)).toEqual([['tag', 'compiled'], ['line', becomes], ['orbit', becomes]])
         }
         await shows('compiled')
         const later = readFileSync(`${adapter.files}later.js`, 'utf8')
@@ -450,7 +459,7 @@ for (const name of names) {
       }
     })
 
-    test('where a page would get two players, or a file cannot be compiled, nothing is built', async ({ browserName }) => {
+    test('a build stops when a file cannot use the requested format', async ({ browserName }) => {
       test.skip(browserName !== 'chromium', 'needs no browser')
       test.setTimeout(60_000)
       for (const [i, [what, [it, says]]] of Object.entries(broken).entries()) {
@@ -465,11 +474,12 @@ for (const name of names) {
       const said = made(name).said.replace('raster, 0.9 KB -> 0.8 KB', 'raster, 0.9 KB -> 0.9 KB')
       const lines = said.replaceAll('src/pages/_parts/', '').split('\n').filter((line) => /(CSS|engine|raster|canvas), /.test(line)).map((line) => line.replace(/^.*?(\w+\.json)/, '$1').replace(/(\.html)[:\d]+/, '$1'))
       const tags = [...new Set(lines)].filter((line) => !/import|\.riv|^(photo|beside|album|poster)/.test(line)).sort()
-      const other = 'orbit.json: engine, 0.7 KB, still 0.6 KB; not compiled: orbit.json on the same page needs the engine: you asked for engine; not CSS: '
+      const other = 'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, still 0.6 KB; not CSS: '
       // Without tags, the import says it all.
       if (name === 'esbuild') return expect(tags).toEqual([
         'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, still 1.5 KB; not CSS: you asked for raster',
         'line.json: compiled for canvas, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for canvas',
+        'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: the app needs a player',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for raster',
         'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',
         'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, no player',
@@ -481,18 +491,17 @@ for (const name of names) {
         'line.json: compiled for canvas, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for canvas',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: a line changes',
         ...(name === 'astro' ? ['line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: the app has a player anyway'] : []),
+        'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: the app needs a player',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for raster',
         'line.json: engine, 0.4 KB, still 0.2 KB; not CSS: you asked for engine',
-        `${other.replace('orbit.json: engine, 0.7 KB, still 0.6 KB', 'line.json: engine, 0.4 KB, still 0.2 KB')}a line changes`,
-        'line.json: engine, 0.4 KB, still 0.2 KB; not compiled: swap.js needs the engine for a new src (change.js:5); not CSS: a line changes',
         'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',
         'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, a script of 4.1 KB for all of them',
         'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, no player',
-        'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, still 0.6 KB; not CSS: you asked for raster',
-        'orbit.json: engine, 0.7 KB, still 0.6 KB; not CSS: you asked for engine',
         `${other}a script mentions "named" (mixed.js:1)`,
         `${other}a script mentions "script" (mixed.js:1)`,
         `${other}it has an event handler`,
+        'orbit.json: compiled for raster, 0.7 KB -> 0.5 KB, still 0.6 KB; not CSS: you asked for raster',
+        'orbit.json: engine, 0.7 KB, still 0.6 KB; not CSS: you asked for engine',
       ])
     })
   })

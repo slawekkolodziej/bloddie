@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { QUERY } from '../../core/src/attributes.ts'
 import { choices, type BloddieOptions, type Choices } from '../../core/src/choice.ts'
 import { FULL, lend, lends, RIV_FULL, rivRuntime, runtime } from '../../core/src/compiled.ts'
-import { imported, styledFor } from '../../core/src/pages.ts'
-import { autoImport, bringsEngine, codeOf, compiledImport, conflict, slashes, type Said } from '../../core/src/scripts.ts'
+import { imported, linkedUrl, styledFor } from '../../core/src/pages.ts'
+import { autoImport, bringsEngine, codeOf, compiledImport, slashes, type Said } from '../../core/src/scripts.ts'
 import { inject } from '../../core/src/styles.ts'
 import { isOurs, playerFolder } from '../../core/src/vite.ts'
 import { files, pointed, type Files } from './files.ts'
@@ -98,8 +98,6 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
       all.rivs.clear()
       const code: string[] = []
       for (const [i, said] of saids.map(all.auto.settled).entries()) {
-        const problem = conflict(said)
-        if (problem) throw new Error(problem)
         for (const { path, backend, colors } of said.compiled) all.share(path, backend, colors, true)
         said.rivs.forEach(all.shareRiv)
         code.push(sites[i] ? await sites[i].mark(said) : codeOf(said))
@@ -132,6 +130,11 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
       const extra = kind === 'riv' ? '' : files.acts.map((path) => ` + '#' + new URL(level${levels.push(out.addFile(path)) - 1}, ${base}).href`).join('')
       const more = levels.map((id, i) => `import level${i} from ${JSON.stringify(id)}\n`).join('')
       const attach = scores.map(({ i, id }, j) => `import score${j} from ${JSON.stringify(id)}\nfilms[${2 * i + 1}] += '#sound=' + new URL(score${j}, ${base}).href\n`).join('')
+      if (kind === 'compiled' && all.auto.linked) {
+        const files = known.flat().map((id, i) => `import file${i} from ${JSON.stringify(id)}\n`).join('')
+        const urls = known.flat().map((_, i) => `new URL(file${i}, ${base}).href` + (i % 2 ? ` + '${linkedUrl('', films[i >> 1]!.film)}'` : ''))
+        return { contents: `import { start } from ${JSON.stringify(element)}\n${files}const films=[${urls}]\n${attach}start(films.join('|'))`, loader: 'js', resolveDir: root }
+      }
       return { contents: more + start(films.length ? files.films : page, [out.addFile(worker), out.addFile(wasm), ...known.flat()], `{ workerUrl, wasmUrl: ${lent}${extra} }${films.length ? `, films.join('|')` : ''}`).replace('\nstart(', `\n${attach}start(`), loader: 'js', resolveDir: root }
     }
 

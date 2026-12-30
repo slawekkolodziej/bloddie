@@ -166,13 +166,6 @@ const KNOWS = /(?<!\/)bloddie|node_modules\/bloddie/i
 export const ownScripts = ({ scripts }: Pick<Said, 'scripts'>) => scripts.filter(({ library, code }) => !library || KNOWS.test(code))
 export const codeOf = (said: Pick<Said, 'scripts'>) => ownScripts(said).map(({ code }) => code).join('\n')
 
-/** Why some scripts cannot be on one page. */
-export function conflict({ engine, compiled }: Said) {
-  if (!engine.length || !compiled.length) return
-  return `A page can only have one player. ${compiled[0]!.who}, but ${engine[0]}, which needs the engine. ` +
-    `Compiled imports load their player by themselves, so remove imports of the player. If you need the engine, remove "render=${compiled[0]!.backend}" instead.`
-}
-
 /**
  * What in a script may be about this animation, and where: any player at all (but `bloddie-player#hero` is only that one),
  * or a string or selector with its id or class. A package has to look for it: words such as "type" are in many.

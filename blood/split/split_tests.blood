@@ -45,6 +45,14 @@ test "what a table refers to stays in the core" {
     assert split_by("a 9 app.rare\ncore 9 app.closure app.shared")?.starts_with("a:\n")
 }
 
+test "a reader owns what it shares with its extensions, but not with another reader" {
+    let rules = "reader 9 app.main\nextra 9 app.rare"
+    assert split_by(rules)?.starts_with("reader:\nblood$$app_app.main$$00\nblood$$app_app.hot$$01\nblood$$app_app.shared$$03\n")
+    let second = "(module\n (export \"other\" (func $$blood$$app_app.odd$$06))\n${WAT[7..]}"
+    let both = manifest(read_graph(second), read_rules("$rules\nother 9 app.odd\ncore 9 app.deep")?)?
+    assert !both.contains("app.deep")
+}
+
 priv fn complaint(rules: str) -> str { try { split_by(rules)?; "" } catch { Problem { message } => message.clone() } }
 
 test "mistakes in the rules are reported" {

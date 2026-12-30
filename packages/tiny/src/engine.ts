@@ -4,16 +4,13 @@
  * and slots.ts colors that change.
  */
 import type { AnimationInfo } from '../../player/src/types.ts'
-import { check, EngineError, FULL, LostError } from '../../player/src/worker/engine.ts'
+import { check, EngineError, FULL, LostError, Memory, type Heap } from '../../player/src/worker/engine.ts'
 import { headOf, moreOf } from './head.ts'
 
 export { EngineError, FULL, LostError, Text, Tick } from '../../player/src/worker/engine.ts'
 
 /** Those of blood/tiny/abi.blood. */
-export interface Exports {
-  memory: WebAssembly.Memory
-  blood_alloc(len: number, align: number): number
-  blood_free(ptr: number, len: number): void
+export interface Exports extends Heap {
   tn_load(ptr: number, len: number): bigint
   tn_unload(h: bigint): void
   tn_image(h: bigint, index: number, w: number, height: number, rgba: number, len: number): number
@@ -23,8 +20,6 @@ export interface Exports {
   tn_render(h: bigint, fresh: number, px: number, len: number, rect: number, n: number): number
 }
 
-/** Bytes for the numbers of an answer. */
-const SCRATCH = 32
 const NO_COMMAND = 99
 
 /** What to write for all that only the engine can do. The worker cannot know whether it is a tag or an import, so this says both. */
@@ -38,38 +33,13 @@ export interface Film {
   said: Set<string>
 }
 
-export class Engine<F extends Film = Film> {
-  readonly rect = new Int32Array(4)
-  frame = 0
-  loops = 0
+export class Engine<F extends Film = Film> extends Memory<Exports> {
   // Compiled animations lack nothing, and wait for nothing but images.
   readonly waits: boolean = false
   readonly modules = 0
   readonly needs = () => 0
   readonly extend = async () => []
   readonly lacks = () => false
-  protected x: Exports
-  protected scratch: number
-
-  constructor(exports: Exports) {
-    this.x = exports
-    this.scratch = this.alloc(SCRATCH)
-  }
-
-  /** The current memory. Growing it detaches older views, so never keep the result across calls. */
-  get bytes() {
-    return new Uint8Array(this.x.memory.buffer)
-  }
-
-  alloc(size: number): number {
-    const ptr = this.x.blood_alloc(size, 16) >>> 0
-    if (!ptr) throw new WebAssembly.RuntimeError(FULL)
-    return ptr
-  }
-
-  free(ptr: number, size: number) {
-    this.x.blood_free(ptr, size)
-  }
 
   async load(packed: Uint8Array): Promise<F> {
     const stream = new Response(packed as BlobPart as BodyInit).body!.pipeThrough(new DecompressionStream('deflate-raw'))
@@ -147,19 +117,5 @@ export class Engine<F extends Film = Film> {
     const changed = check(this.x.tn_render(h, +fresh, px, size, this.scratch, 4))
     this.rect.set(new Int32Array(this.x.memory.buffer, this.scratch, 4))
     return !!changed
-  }
-
-  /** The first numbers of the last answer. */
-  protected numbers(count: number) {
-    return new Float32Array(this.x.memory.buffer, this.scratch, count).slice()
-  }
-
-  protected lend<T>(data: Uint8Array | Uint8ClampedArray, use: (ptr: number) => T): T {
-    const size = data.length || 1
-    const ptr = this.alloc(size)
-    this.bytes.set(data, ptr)
-    const result = use(ptr)
-    this.free(ptr, size)
-    return result
   }
 }

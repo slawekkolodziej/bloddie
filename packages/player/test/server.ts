@@ -225,7 +225,7 @@ export function serve(port: number) {
     if (once?.includes('~') && spoil(once, rest.join('/'), readFileSync(file), response)) return
     // As a host should do it for names with a hash in them.
     if (folder === 'site' && rest.includes('assets')) response.setHeader('cache-control', 'max-age=31536000')
-    const isModule = !file.endsWith('engine.wasm')
+    const isModule = !/(engine|original)\.wasm$/.test(file)
     if (folder === 'broken' && isModule) {
       response.statusCode = 503
       return response.end()
@@ -236,13 +236,14 @@ export function serve(port: number) {
       return response.end()
     }
     if ((folder === 'slow' && isModule) || (folder === 'late' && !isModule)) return void setTimeout(() => createReadStream(file).pipe(response), SLOW_MS)
-    if (folder === 'mixed' && !isModule) {
-      // The last byte belongs to the name of the build: a core that some cache kept from another one.
+    if (folder === 'mixed' && file.endsWith('shapes.wasm')) {
+      // Change the namespace of an optional module that some cache kept from another build.
       const data = readFileSync(file)
-      data[data.length - 1]! ^= 1
+      const name = WebAssembly.Module.imports(new WebAssembly.Module(data))[0]!.module
+      data[data.indexOf(name)]! ^= 1
       return response.end(data)
     }
-    if (folder === 'little' && !isModule) {
+    if (folder === 'little' && file.endsWith('engine.wasm')) {
       // At most 256 MB of memory instead of 768: these are the maximum in its declaration, 4096 and 12288 pages.
       const data = readFileSync(file)
       data[data.indexOf(Buffer.from([1, 17, 0x80, 0x60])) + 3] = 0x20

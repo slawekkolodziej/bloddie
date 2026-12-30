@@ -320,11 +320,8 @@ What it cannot see gives an error once, with what to write instead. The worker s
   pages come after its scripts, so all imports of its pages count.
 - **One script for tags and imports.** Vite and Astro make a chunk of what starts the player, and tags use that. Rspack and webpack cannot add a chunk that entries share
   once their modules are known, so there it is loaded twice, 4.5 KB.
-- **Two players stop the build**: each entry and page is followed through all its imports, also those that load later, for the engine and for compiled files.
-- **`?bloddie` alone** used the engine at first, because nobody can know what scripts do with an import. But both players can do almost everything, and the code shows the rest: an import of
-  the player, a tag that a script creates, a state machine, a new `src`, a slot or theme that changes more than colors, and the URL of another `.json` or `.lottie` file. If one of these is
-  anywhere in the app, all such imports use the engine. The same happens if a file can't be compiled, or if a tag on the same page needs the engine. The report gives the reason. A wrong
-  guess only costs bytes: the URL may be for something else.
+- **Original and compiled files can share a page.** [Decision 0015](0015-one-core.md) replaces the page-wide fallback.
+  The build tries each file separately. If a script needs the original reader, the worker can load it alongside the compiled reader.
 - **`src` is always the original file.** The build of a server can't know what the build for browsers decides. This way both write the same HTML, and lottie-web or `fetch()` get the file they
   expect. The player for compiled files gets a table from original to compiled files (`packages/tiny/src/known.ts`). It costs 0.15 KB, only in such apps. Both files are in the output, and
   browsers load one of them.
@@ -347,8 +344,7 @@ What it cannot see gives an error once, with what to write instead. The worker s
 - **CSS for imports always comes with a control** (`packages/tiny/src/sheet.ts`, next section). At first the build never chose CSS for an import, because it can't know whether a component gets a
   handler, a ref or another speed later. Now all of these work, so the build doesn't have to know. It chooses CSS if CSS can show all imports of the app, and nothing else in it needs a player. The
   build of a server writes the same as for the other players. If an import asks for CSS with `render=css`, it gets CSS without the control. If CSS can't play that file, the build stops.
-- **Pages that a server puts together** can only be checked in the browser. If such a page has two players, the animations of the second one show an error in the console and stay a
-  picture. This check doesn't find `new Player()` from `bloddie`, because that player knows nothing about compiled files.
+- **Pages that a server puts together** can choose a reader when they open each file. In Astro the browser checks the tags before starting a finished player.
 
 ## Controlled CSS
 

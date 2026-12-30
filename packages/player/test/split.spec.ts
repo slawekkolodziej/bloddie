@@ -11,7 +11,7 @@ const SIDE = 160
 /** Without what came to the list after its first batch, which is too much for tests that run all the time, and without caches. */
 function corpusFiles() {
   const rows = readFileSync(new URL('../../../scripts/corpus.tsv', import.meta.url), 'utf8').split('\n').slice(1).map((row) => row.split('\t'))
-  const later = new Set(rows.filter((columns) => columns.length > 11 && columns[11] !== '1').map(([path]) => path))
+  const later = new Set(rows.filter((columns) => columns[10] || (columns.length > 11 && columns[11] !== '1')).map(([path]) => path))
   return readdirSync(corpus, { recursive: true, encoding: 'utf8' }).filter((name) => /\.(json|lottie)$/.test(name) && !name.startsWith('.') && !later.has(name))
 }
 const compile = (name: string) => new WebAssembly.Module(readFileSync(new URL(`../dist/${name}.wasm`, import.meta.url)))
@@ -77,8 +77,8 @@ test('files draw the same with only the modules they ask for as with everything'
   expect(different).toEqual([])
   expect(files.length).toBeGreaterThan(500)
   // Only pages ask for these, never a file.
-  const { sound, machine, ...rest } = used
-  expect([sound, machine]).toEqual([0, 0])
+  const { sound, machine, film, none, ...rest } = used
+  expect([sound, machine, film]).toEqual([0, 0, 0])
   for (const count of Object.values(rest)) expect(count).toBeGreaterThan(0)
 })
 
@@ -86,6 +86,7 @@ test('without the modules every file still draws, only with less in it', async (
   test.skip(browserName !== 'chromium', 'runs without a browser, so once is enough')
   test.setTimeout(180_000)
   const core = compile('engine')
+  const original = compile('original')
   const offline = async () => {
     throw new Error('offline')
   }
@@ -95,7 +96,12 @@ test('without the modules every file still draws, only with less in it', async (
   let lacking = 0
   for (const name of corpusFiles()) {
     // One instance per file: a trap in one must not be blamed on the next.
-    const engine = new Engine({ exports: new WebAssembly.Instance(core).exports as unknown as Exports, extend: offline })
+    const { exports } = new WebAssembly.Instance(core)
+    const build = new TextDecoder().decode(WebAssembly.Module.customSections(core, 'build')[0])
+    const engine = new Engine({ exports: exports as unknown as Exports, extend: async part => {
+      if (part !== 'original') return offline()
+      new WebAssembly.Instance(original, { [build]: exports })
+    } })
     let id: number
     try {
       id = await engine.load(readFileSync(new URL(name, corpus)))
@@ -113,7 +119,7 @@ test('without the modules every file still draws, only with less in it', async (
 
 test('a trap costs one animation, not the engine', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'runs without a browser, so once is enough')
-  const engine = split(compile('engine'), {} as Record<Part, WebAssembly.Module>, [])
+  const engine = split(compile('engine'), { original: compile('original') } as Record<Part, WebAssembly.Module>, [])
   const data = new TextEncoder().encode(JSON.stringify(file()))
   const other = await engine.load(data)
   const before = draw(engine, await engine.load(data))

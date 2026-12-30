@@ -272,11 +272,21 @@ moment, whatever they cost. A frame may take nearly a whole refresh, or longer n
 
 ## Modules
 
+The [linked build](abi.md#link-both-readers) gives both readers one renderer, one allocator and one memory.
+The original reader parses and evaluates Lottie. The compiled reader walks the tape. Each hands the renderer
+a `dlist.List` in that memory. No frame crosses a JavaScript boundary as a display list.
+The build keeps functions that both readers call in `engine.wasm`. It moves strokes and gradients into separate
+modules that either reader can use. See [the split rules](../scripts/linked.txt).
+Pages that only play compiled files keep the finished builds and [base with patches](decisions/0012-patches.md).
+The worker loads `film.js` and `film.wasm` for compiled files on mixed pages. A new `src` selects its own reader.
+
 One Blood build is cut into a core, `engine.wasm`, and modules that only some files need. After loading a file, the engine says which
 modules the file needs ([abi.md](abi.md#modules)). The worker downloads them in parallel and shows the first frame when they have arrived.
 
 - **[`scripts/modules.txt`](../scripts/modules.txt) has the rules.** For each module it lists the functions through which the module is
-  entered. `blood/split` walks the call graph and moves everything that only these functions reach. Shared code stays in the core. The
+  entered. `blood/split` walks the call graph and moves everything that only these functions reach.
+  If a reader and its extensions share a helper, the build tries closing all entry points to that reader.
+  If no other export or table entry reaches the helper, it goes with the reader. Both readers can call the same core functions. The
   build fails if an entry doesn't exist any more, or if a function that must be fast for every file ends up outside the core.
 - **To add a module,** add a line there and run `scripts/modules.sh`. It generates the bits and URLs for Blood and the worker. Then return
   the module's bit in `eval.needs`, and check this bit before every call into the module. A module under about 2 KB is not worth a request.
@@ -374,7 +384,7 @@ It is even faster to start the downloads in the `<head>`, before any stylesheet 
 ```html
 <script>
   bloddieEarly = { worker: fetch('/dist/worker.js').then((response) => response.arrayBuffer()) }
-  for (const url of ['/dist/engine.wasm', '/hero.json'])
+  for (const url of ['/dist/engine.wasm', '/dist/original.wasm', '/hero.json'])
     bloddieEarly[new URL(url, document.baseURI)] = fetch(url)
 </script>
 ```
@@ -530,25 +540,31 @@ Files are untrusted, so there are limits:
 
 ## Size budget (gzip)
 
-| Always loaded | Size |
+| Shared worker and page | Limit |
 |---|---|
-| Main-thread entry | 3.14 KB |
-| Worker | 8.54 KB |
-| Core | 76.40 KB |
+| Main-thread entry | 3.2 KB |
+| Worker | 9.2 KB |
+| Core | 33 KB |
 
-These include 0.1, 0.2 and 0.25 KB of hooks for state machines. Pages without a state machine pay for them too, but pages with only compiled files don't.
+The first animation also needs a reader. A page with only compiled files can use a finished build instead.
 
-| Loaded on demand | Size | For |
+| Loaded on demand | Limit | For |
 |---|---|---|
-| `fonts.js` | 2 KB | text without embedded glyphs, in the worker |
+| `original.wasm` | 41 KB | JSON and dotLottie files |
+| `film.wasm` | 8.5 KB | compiled Lottie files |
+| `film.js` | 4 KB | opening compiled files in the shared worker |
+| `acts.js` | 1 KB | compiled rules for a state machine |
+| `outlines.wasm` | 4.9 KB | strokes and outlines |
+| `gradients.wasm` | 1.65 KB | gradients |
+| `fonts.js` | 2.25 KB | text without embedded glyphs, in the worker |
 | `images.js` | 1.9 KB | files with images, in the worker |
-| `machine.js` | 2.6 KB | a state machine that is used, in the worker |
-| `score.js` | 1.9 KB | sound, in the worker |
+| `machine.js` | 2.55 KB | a state machine that is used, in the worker |
+| `score.js` | 2.4 KB | sound, in the worker |
 | `sound.js` | 3.1 KB | sound, in the page |
 | `svg.js` | 0.5 KB | an SVG among the images, in the page |
 | `interact.js` | 0.75 KB | a state machine that listens to the pointer, in the page |
 
-Modules have their limits next to their names in `scripts/modules.txt`, about 5% above their size. Raise a limit on purpose, or split the module in two. `pnpm build` prints all
+Modules have their limits next to their names in `scripts/modules.txt` and `scripts/linked.txt`. Raise a limit on purpose, or split the module in two. `pnpm build` prints all
 sizes, also with brotli. The engine doesn't use `std.json`, because its exact float tables alone are 33 KB.
 
 ## Limits

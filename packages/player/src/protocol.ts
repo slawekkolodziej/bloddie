@@ -4,6 +4,9 @@ import type { AnimationInfo, MachineEvents, PlayerOptions, Stats } from './types
 
 export type { MachineEvents }
 
+/** A raw .bin can need every renderer module. Originals have no film mask. */
+export const filmMask = (url: string) => url.match(/#film=(\d+)/)?.[1] || (/\.bin([?#]|$)/.test(url) && -1)
+
 export const enum Op {
   Init,
   Page,

@@ -22,12 +22,6 @@ import { about, escaped, ownScripts, placeOf, slashes, type About, type Said } f
 /** A file for them, packed as they read it, or why there is none, and what fonts it needs that did not come with it. */
 export type Compiled = ({ film: Film; problem?: undefined } | { film?: undefined; problem: string }) & { fonts?: FontUse[]; riv?: Riv }
 
-/** Between the name of a file and its reason, for all others there. */
-export const OTHER = ' on the same page needs the engine: '
-
-/** What all animations of a page are played with that are not CSS. */
-export type Plan = { backend: Backend; build: string; compiled: Compiled[]; notes: (string | undefined)[] } | { backend: 'engine'; compiled: Compiled[]; reasons: string[] }
-
 const dist = slashes(fileURLToPath(new URL('../dist/', import.meta.url)))
 /** What controls CSS, the page's side of the player and its element, also with a place for what auto.ts decides, a worker for each backend, and the wasm of each build. */
 export const runtime = (build: string, sound = false) => {
@@ -258,24 +252,25 @@ function isAnother(code: string, at: number, attributes?: Attributes) {
 const MAKES = /<bloddie-player|\b(?:\w*(?:createElement\w*|createBlock|createVNode|jsxs?|jsxDEV)|h)\)?\(\s*["'`]bloddie-player["'`]/
 
 /** Why the scripts of a page need the live player for these elements. */
-export function scriptNeeds({ scripts, engine }: Pick<Said, 'scripts' | 'engine'>, all: Attributes[]) {
-  // One of the script's own would be a second one on the page.
-  if (engine.length) return `a script needs the engine: ${engine[0]}`
-  for (const it of scripts) {
+export function scriptNeeds({ scripts, engine }: Pick<Said, 'scripts' | 'engine'>, all: Attributes[], fileOnly = false) {
+  // Creating another tag or changing src requires both readers, but the current file can compile.
+  if (!fileOnly && engine.length) return `a script needs the engine: ${engine[0]}`
+  if (!fileOnly) for (const it of scripts) {
     const made = MAKES.exec(it.code)
     if (made) return needs({ ...it, who: it.name }, 'because it creates a <bloddie-player>', made.index, 'bloddie-player')
   }
   for (const attributes of all) {
     for (const it of about(scripts, attributes)) {
-      const why = liveNeed(it, attributes)
+      const why = liveNeed(it, attributes, undefined, fileOnly)
       if (why) return why
     }
   }
 }
 
 /** Why a script needs the live player for an animation, or for any if there are no attributes to tell. */
-function liveNeed(it: About, attributes?: Attributes, plain = attributes?.src?.endsWith('.json')) {
+function liveNeed(it: About, attributes?: Attributes, plain = attributes?.src?.endsWith('.json'), fileOnly = false) {
   for (const [rule, what] of LIVE) {
+    if (fileOnly && what === 'a new src') continue
     // For what is compiled there are none to read.
     if (!attributes && what === 'info.warnings') continue
     // Such a file has none, so this is about another animation.
@@ -301,13 +296,13 @@ function urlIn(code: string) {
 }
 
 /** Why an app needs the live player for what it imports without a word about that. Nobody can tell what its code means, so all of it counts. */
-export function appNeeds(said: Said) {
-  const why = scriptNeeds(said, [])
+export function appNeeds(said: Said, file?: string) {
+  const why = !file && scriptNeeds(said, [])
   if (why) return why
   for (const script of ownScripts(said)) {
     const it = { ...script, who: script.name }
-    const url = urlIn(it.code)
-    const live = url ? needs(it, 'for a URL that may be an animation', url.index, url.text) : liveNeed(it, undefined, said.rivs.length > 0 && said.auto.every(({ path }) => path.endsWith('.json')))
+    const url = !file && urlIn(it.code)
+    const live = url ? needs(it, 'for a URL that may be an animation', url.index, url.text) : liveNeed(it, undefined, file ? file.endsWith('.json') : said.rivs.length > 0 && said.auto.every(({ path }) => path.endsWith('.json')), !!file)
     if (live) return live
   }
 }
@@ -319,32 +314,22 @@ export function attributesNeed(attributes: Attributes) {
   return live && `its event handlers need the engine for ${live}`
 }
 
-interface Page {
-  /** What the plugin is told to use for elements that do not say. */
-  render: Render
-  /** Why the page needs the engine anyway, whatever is in its files. */
-  needs: string | undefined
-}
-
-/**
- * Decides for all animations of a page together, because two players would cost more than either: where one needs the
- * engine, all get it, and where one needs the rasterizer, no canvas is worth its download.
- */
-export async function plan(all: { name: string; attributes: Attributes; compile(): Promise<Compiled> }[], { render, needs }: Page): Promise<Plan> {
+/** Decide per file. Only the files with tapes take part in selecting a finished build. */
+export async function plan(all: { attributes: Attributes; compile(): Promise<Compiled> }[], render: Render) {
   const compiled: Compiled[] = []
-  const engine = (who: number, why: string): Plan => ({ backend: 'engine', compiled, reasons: all.map((_, i) => (i === who || who < 0 ? why : `${all[who]!.name}${OTHER}${why}`)) })
-  if (needs) return engine(-1, needs)
-  // All that is quick first.
-  for (const [i, { attributes }] of all.entries()) {
-    const why = attributesNeed(attributes) ?? (render === 'engine' && !asksToCompile(attributes) ? 'the option "render" is "engine"' : undefined)
-    if (why) return engine(i, why)
-  }
-  for (const [i, { compile }] of all.entries()) {
-    const it = await compile()
+  const films: Film[] = [], wanted: Backend[] = []
+  for (const { attributes, compile } of all) {
+    const reason = attributesNeed(attributes) ?? (render === 'engine' && !asksToCompile(attributes) ? 'the option "render" is "engine"' : undefined)
+    const it = reason ? { problem: reason } : await compile()
     compiled.push(it)
-    if (!it.film) return engine(i, it.problem)
+    if (it.film) {
+      films.push(it.film)
+      wanted.push((asksToCompile(attributes) ? attributes.render : render) as Backend)
+    }
   }
-  return { ...together(compiled.map(({ film }) => film!), all.map(({ attributes }) => (asksToCompile(attributes) ? attributes.render : render) as Backend)), compiled }
+  const result = together(films, wanted)
+  let i = 0
+  return { ...result, compiled, notes: compiled.map(it => it.film ? result.notes[i++] : undefined) }
 }
 
 /** One player for some files: where one needs the rasterizer, all get it. */

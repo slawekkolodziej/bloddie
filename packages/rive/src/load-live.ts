@@ -1,6 +1,6 @@
 /** For `bloddie/riv`: its wasm is next to it. */
 import { compile } from '../../player/src/download.ts'
-import { compiled, once } from '../../player/src/worker/load.ts'
+import { compiled, once } from '../../player/src/worker/files.ts'
 
 import * as images from '../../tiny/src/images.ts'
 

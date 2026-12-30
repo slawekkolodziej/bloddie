@@ -218,7 +218,7 @@ test('islands whose imports do not say what plays them get what their page needs
   }
   const { root, said } = await built('plain', Object.fromEntries(Object.entries(pages).map(([name, [text]]) => [name, text])), {}, plain)
   expect(said).toMatch(/orbit\.json: compiled for raster/)
-  expect(said).toMatch(/line\.json: engine, .*; not compiled: \S*line\.json on the same page needs the engine: you asked for engine/)
+  expect(said).toMatch(/line\.json: compiled for raster/)
   const open = async (folder: string, name: string, becomes: [string, string][]) => {
     const host = await serve(folder)
     const { wrong, wasm } = watch(tab)
@@ -270,10 +270,10 @@ test('in development the engine plays islands, too', async ({ page: tab }) => {
   await server.stop()
 })
 
-test('a page whose component needs the engine and whose island does not is not built', async ({ browserName }) => {
+test('a page whose component needs the engine and whose island does not is built', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'needs no browser')
   const { config } = await make('react-both', { index: withIslands.replace('id="line"', 'id="line" theme="dark"') }, {}, islands)
-  await expect(listen(() => build(config))).rejects.toThrow(/A page can only have one player\. .*with "render=raster", but the animations in the HTML .*: it has no theme "dark"/)
+  await listen(() => build(config))
 })
 
 test('a page made on demand that changes colors gets a player for it', async ({ page: tab }) => {
@@ -317,7 +317,7 @@ import line from './anim/line.json?bloddie'
     expect(html).not.toMatch(/data-bloddie|<!--/)
     await tab.goto(`${url}/?id=mine`)
     await expect.poll(() => kinds(tab)).toEqual([['mine', 'engine'], ['css', 'css'], ['orbit', 'engine']])
-    expect(new Set(wasm()).size).toBe(1)
+    expect(wasm().filter(url => /original[-.]/.test(url))).toHaveLength(1)
     const before = wasm().length
     await tab.goto(`${url}/compiled`)
     await expect.poll(() => kinds(tab)).toEqual([['orbit', 'compiled']])
@@ -325,11 +325,11 @@ import line from './anim/line.json?bloddie'
     await tab.goto(`${url}/island`)
     await expect.poll(() => kinds(tab)).toEqual([['later', 'engine']])
     expect(wrong).toEqual([])
-    // One of them has to stay a picture, and the console says why.
     await tab.goto(`${url}/both`)
-    await expect.poll(async () => (await kinds(tab)).map(([, kind]) => kind).sort()).toEqual([expect.stringMatching(/compiled|engine/), 'nothing'])
-    await expect.poll(() => wrong.join()).toContain('this one has compiled animations and others that need the engine')
-    await expect.poll(() => tab.evaluate(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].map((it) => it.style.visibility).sort())).toEqual(['', 'hidden'])
+    await expect.poll(() => kinds(tab)).toEqual([['orbit', 'compiled'], ['line', 'engine']])
+    expect(tab.workers()).toHaveLength(1)
+    await expect.poll(() => tab.evaluate(() => [...document.querySelectorAll<HTMLElement>('bloddie-player>img')].map((it) => it.style.visibility))).toEqual(['hidden', 'hidden'])
+    expect(wrong).toEqual([])
   })
 })
 

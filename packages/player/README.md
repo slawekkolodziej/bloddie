@@ -181,7 +181,7 @@ Do you still need a URL as `src`? Then add this line once, in code that runs in 
 import 'bloddie/element'
 ```
 
-With this line, all imports use the full engine. A page can only have one player. If an import forces a compiled file (`render=raster`), the build stops with an error.
+You can play original and compiled files together. They share one worker, one WebAssembly memory and one renderer.
 
 ## Change colors
 
@@ -288,7 +288,7 @@ Vite 8, webpack and pages without a bundler need no setup. For Vite 6 and 7, use
 export default { optimizeDeps: { exclude: ['bloddie'] } }
 ```
 
-If you host the files yourself, keep all files of `dist/` together. The player loads some of them only when an animation needs them. If one is missing, the animation plays without that feature, and `info.warnings` says so.
+If you host the files yourself, keep all files of `dist/` together. The player loads some of them only when an animation needs them. Keep `engine.wasm` and its readers next to the worker. If a reader is missing, its file cannot open. When an optional drawing module is missing, the player reports the omitted feature in `info.warnings`.
 
 If the worker or the engine has another URL, set it before the first animation loads:
 

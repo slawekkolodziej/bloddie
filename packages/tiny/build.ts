@@ -12,7 +12,7 @@ import { build, type BuildOptions, type Plugin } from 'esbuild'
 import { CORE, SHAPES, SHEET } from '../rive/parts.ts'
 import { workerFor } from '../core/src/program.ts'
 import { shrink } from '../player/shrink.ts'
-import { BUILDS, workerOf } from './parts.ts'
+import { BUILDS, rendererMask, workerOf } from './parts.ts'
 import { fileOf, levelOf, LEVELS, wholeOf, workerOf as workerOfLevel } from './levels.ts'
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
@@ -42,7 +42,7 @@ const replace = (files: Record<string, string>): Plugin => ({
   setup: (build) =>
     build.onResolve({ filter: /\.ts$/ }, ({ importer, path }) => {
       const name = files[basename(path)]
-      return name && !importer.endsWith('/score.ts') && (importer.startsWith(player) || importer === here('test/draw.ts')) ? { path: here(`src/${name}`) } : undefined
+      return name && !importer.endsWith('/score.ts') && !importer.endsWith('/engine.ts') && (importer.startsWith(player) || importer === here('test/draw.ts')) ? { path: here(`src/${name}`) } : undefined
     }),
 })
 /** For the pages, and with `test/draw.ts` for whoever wants to see single frames. */
@@ -101,7 +101,8 @@ const sounding = assets.filter(([, worker]) => worker!.startsWith('riv/')).map((
   `"${name}":()=>new URL('./plugins/${worker!.replace('.js', '-sound.js')}', import.meta.url)`)
 const patches = Object.keys(LEVELS).map((name) => `"${name}":()=>new URL('./plugins/levels/${fileOf(name)}', import.meta.url)`)
 const levels = Object.fromEntries([...Object.keys(BUILDS), ...variants].flatMap((build) => (levelOf(build) ? [[build, levelOf(build)]] : [])))
-const machine = `export const machine=sound=>[sound?new URL('./plugins/compiled/raster-acts-sound.js',import.meta.url):new URL('./plugins/compiled/raster-acts.js',import.meta.url),new URL('./plugins/compiled/acts.js',import.meta.url),new URL('./plugins/compiled/rig.wasm',import.meta.url)];`
+const masks = Object.fromEntries(Object.entries(BUILDS).map(([name, parts]) => [name, rendererMask(parts)]))
+const machine = `export const masks=${JSON.stringify(masks)};export const machine=sound=>[sound?new URL('./plugins/compiled/raster-acts-sound.js',import.meta.url):new URL('./plugins/compiled/raster-acts.js',import.meta.url),new URL('./plugins/compiled/acts.js',import.meta.url),new URL('./plugins/compiled/rig.wasm',import.meta.url)];`
 await build({
   ...common, outdir: here('../player/dist'), entryPoints: { optimized: 'src/optimized-element.ts' }, external,
   define: { ENGINE: 'true', ACTS: 'true', MAIN: 'false', 'globalThis.customElements': 'undefined', customElements: 'undefined' }, alias: { 'bloddie/element': `${player}/element.ts` },

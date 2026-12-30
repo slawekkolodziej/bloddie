@@ -1,9 +1,9 @@
 /** The load.ts of builds with images, whose worker has that part in it, and plays animations while they arrive. */
 import { get } from '../../player/src/download.ts'
-import { once, take } from '../../player/src/worker/load.ts'
+import { once, take } from '../../player/src/worker/files.ts'
 import * as images from './images.ts'
 
-export { expect, give, once } from '../../player/src/worker/load.ts'
+export { expect, give, once } from '../../player/src/worker/files.ts'
 export { foresee, instantiate, loadFonts, loadMachine, loadScore, parts } from './load.ts'
 export const loadImages = async () => images
 

@@ -83,8 +83,8 @@ To force what plays an animation, add `render` to the import:
 | `./hero.json?bloddie&render=engine` | The full engine. |
 
 - If you force CSS or a compiled file and that is not possible, the build stops and tells you why.
-- A page can only have one player. If an import forces a compiled file and another animation on the page needs the full engine, the build stops.
-- On pages rendered on demand, the build can't check this. Look for errors in the browser console.
+- You can use original and compiled files on the same page. They share a worker and a renderer.
+- On pages rendered on demand, the browser checks which files the server put on the page.
 - If you use `segment`, `direction` or `still`, also write them into the import: `./hero.json?bloddie&segment=10,60`.
 - If the sounds of an animation are files next to it, add `&sound` to the import.
 

@@ -110,7 +110,7 @@ function look(it: Followed, hidden: boolean, time: number) {
 const skipped = (error: Error) => console.warn(`bloddie: Sound was skipped: ${error.message}`)
 
 async function readCompiled({ url: source, handle }: Animation, port: MessagePort, send: (file: number, data: ArrayBuffer) => void) {
-  if (ENGINE) {
+  if (ENGINE && !MAIN) {
     type Recordings = { plan: ArrayBuffer; files: Uint8Array[] }
     const film = handle as unknown as { recordings?: Recordings | (() => Promise<Recordings | undefined>) }
     if (film.recordings) {
@@ -155,7 +155,7 @@ async function read(it: Followed, engine: Engine) {
     if (it.animation === animation) say(port, { file, data }, [data])
   }
   // Keep the archive reader and the engine ABI out of compiled workers.
-  if (MAIN) {
+  if (MAIN && typeof animation.handle === 'number') {
     const file = await animation.bytes()
     const packed = file[0] === 80 || file[0] === 31
     // What is missing then has been said there.
@@ -175,7 +175,7 @@ async function read(it: Followed, engine: Engine) {
     }
   } else {
     await readCompiled(animation, port, send)
-    if (ENGINE && it.animation === animation) {
+    if (ENGINE && !MAIN && it.animation === animation) {
       it.ready = true
       if (animation.machine || it.active) look(it, !it.active, performance.now())
     }
@@ -201,7 +201,7 @@ function notes(port: MessagePort, buffer: ArrayBuffer) {
     const at = 12 + files * 16 + i * 32
     const [file, joined] = new Uint32Array(buffer, at, 2) as unknown as [number, number]
     const values = new Float32Array(buffer, at + 8, 6)
-    if (!MAIN && (file >= files || (joined && !i) || !values.every(Number.isFinite) || !(rate > 0) || !Number.isFinite(rate))) throw new Error('invalid note')
+    if (file >= files || (joined && !i) || !values.every(Number.isFinite) || !(rate > 0) || !Number.isFinite(rate)) throw new Error('invalid note')
     return [file, !!joined, ...(values as unknown as [number, number, number, number, number, number])]
   })
   say(port, { rate, notes, ...(ENGINE && !MAIN && notes[0]?.[3] === -1 && { events: true }) })

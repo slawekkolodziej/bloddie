@@ -9,7 +9,7 @@ export type Parts = (readonly [name: string, bytes: number])[]
 export function playerSizes(workerOf: (build: string) => string, workerFor: (build: string) => string) {
   const dist = new URL('.', import.meta.resolve('bloddie/optimized'))
   const size = (...names: string[]) => names.reduce((sum, name) => sum + gzipSync(readFileSync(new URL(name, dist)), { level: 9 }).length, 0)
-  const parts = (page: string[], worker: string, wasm: string): Parts => [['page script', size(...page)], ['worker script', size(worker)], ['engine', size(wasm)]]
+  const parts = (page: string[], worker: string, wasm: string): Parts => [['page script', size(...page)], ['worker script', size(worker)], ['engine', wasm === 'engine.wasm' ? size(wasm, 'original.wasm') : size(wasm)]]
   const wasmIn = (folder: string) => readdirSync(new URL(folder, dist)).filter(name => name.endsWith('.wasm')).map(name => name.slice(0, -5))
   const players: Record<string, Parts> = { engine: parts(['index.js', 'element.js'], 'worker.js', 'engine.wasm') }
   for (const build of wasmIn('plugins/compiled/')) for (const suffix of ['', '-sound']) {
@@ -28,6 +28,6 @@ export function playerSizes(workerOf: (build: string) => string, workerFor: (bui
   const modules = Object.entries(names).map(([file, name]) => [name, size(`${file}.wasm`, ...scripts[file] ?? [])] as const)
   // A preview loads these and the engine of the player that a build would take.
   const preview = parts(['riv.js'], 'riv-worker.js', 'riv.wasm').map(([name, bytes]) => [name === 'engine' ? 'translator' : name, bytes] as const)
-  const previewModules = ['text', 'layouts', 'data', 'nested', 'sound'].map(name => [name === 'nested' ? 'nested artboards' : name, size(`riv-${name}.wasm`, ...(name === 'sound' ? ['sound.js', 'riv-score.js'] : []))] as const)
+  const previewModules = ['text', 'layouts', 'data', 'nested', 'sound', 'watermark'].map(name => [name === 'nested' ? 'nested artboards' : name, size(`riv-${name}.wasm`, ...(name === 'sound' ? ['sound.js', 'riv-score.js'] : []))] as const)
   return { players, modules, preview, previewModules, zip: ZIP, sound: SOUND, rich: FX | WARP | EXPR | RARE }
 }
