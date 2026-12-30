@@ -374,7 +374,11 @@ test('the cell that sings loads its modules when somebody gets there, and never 
   // How much of the picture is red, from the first moment until it moves.
   const place = page.locator('#singer'), shots: Buffer[] = []
   await scrollTo(place)
-  for (const end = Date.now() + 2500; Date.now() < end;) shots.push(await place.screenshot())
+  for (const end = Date.now() + 2500; Date.now() < end;) {
+    const from = Date.now(), shot = await place.screenshot()
+    // Firefox sometimes takes exactly 10 seconds for one, of any animation, and then it is empty.
+    if (Date.now() - from < 5000) shots.push(shot)
+  }
   const full = await page.evaluate((shots) => Promise.all(shots.map(async (it) => {
     const image = new Image()
     image.src = `data:image/png;base64,${it}`
@@ -579,8 +583,8 @@ test.describe('the page for own files', () => {
     const bar = await progress.boundingBox()
     expect(bar!.y + bar!.height).toBeCloseTo(before!.y + before!.height, 0)
     await progress.evaluate(it => { it.setAttribute('hidden', ''); it.classList.remove('show') })
-    await page.locator('#listen').check()
     await page.locator('#file').setInputFiles({ name: 'bell.riv', mimeType: 'application/octet-stream', buffer: bell(chirp(1)) })
+    await page.locator('#listen').check({ timeout: 30_000 })
     await expect(page.locator('#result')).toHaveAttribute('src', /\.acts-[\w-]+\.bin#sound=blob:/, { timeout: 30_000 })
     await expect(page.locator('#score')).toHaveAttribute('download', /\.score$/)
   })
@@ -594,7 +598,7 @@ test.describe('the page for own files', () => {
     await page.locator('#machine').selectOption('red')
     await page.locator('#listen').check({ timeout: 60_000 })
     await expect(page.locator('#built')).toBeChecked({ timeout: 60_000 })
-    await expect(page.locator('#score')).toHaveAttribute('download', /\.score$/)
+    await expect(page.locator('#score')).toHaveAttribute('download', /\.score$/, { timeout: 60_000 })
     await expect(page.locator('#result')).toHaveAttribute('src', /-acts\.bin#sound=blob:/, { timeout: 30_000 })
     await expect(page.locator('#recipe')).toContainText('loop sound')
     await expect.poll(() => page.locator('#result').evaluate((it: any) => it.player?.info?.settings?.stateMachine)).toBe('red')

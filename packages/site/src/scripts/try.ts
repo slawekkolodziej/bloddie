@@ -391,10 +391,17 @@ function heard(has?: boolean) {
   choice.hidden = !has
 }
 
+let admitted: File | undefined
 /** `pick`: the same file with another state machine, or in another state. */
 async function admit(file: File, pick?: Pick) {
   job?.abort()
   score.hidden = true
+  // The same file again, with its sound or without.
+  if (file !== admitted) {
+    heard()
+    listen.checked = false
+  }
+  admitted = file
   listen.onchange = () => void admit(file, pick)
   const { signal } = job = new AbortController()
   acting = pick?.machine
@@ -409,8 +416,6 @@ async function admit(file: File, pick?: Pick) {
     machines = counted = undefined
     known = new Map()
     by('acts').hidden = true
-    heard()
-    listen.checked = false
     panel()
     said.textContent = ''
   }
