@@ -304,13 +304,18 @@ for (const name of names) {
       const { folder, said } = await adapters[name]!({ page: app }, `free-${name}-${i}`).build()
       for (const it of says) expect(said).toMatch(it)
       const host = await serve(folder)
-      const { wrong, wasm } = watch(page)
+      const { wrong, wasm, asked } = watch(page)
       if (what === 'a sound button') await page.addInitScript(listen)
       await page.goto(host.url + path(name, 'page'))
       // Next to a player for everything only the files that it asks for tell more.
       const both = ids.includes('optimized')
       const expected = ids.map((id) => [id, id === 'tag' && becomes === 'engine' && what !== 'a tag that needs the engine' ? 'compiled' : id === 'door' ? 'riv' : both && id === 'line' ? 'engine' : becomes])
       await expect.poll(() => kinds(page)).toEqual(expected)
+      // The script fetches the JSON itself. Only the player asks for the tape.
+      if (what === 'a tag that needs the engine') {
+        expect(asked.filter(url => url.endsWith('.bin'))).toHaveLength(1)
+        expect(page.workers()).toHaveLength(1)
+      }
       if (both) expect(wasm().filter((url) => /engine/.test(url))).toEqual([])
       else if (becomes === 'css') {
         expect(wasm()).toEqual([])
@@ -453,7 +458,7 @@ for (const name of names) {
       }
     })
 
-    test('where a page would get two players, or a file cannot be compiled, nothing is built', async ({ browserName }) => {
+    test('a build stops when a file cannot use the requested format', async ({ browserName }) => {
       test.skip(browserName !== 'chromium', 'needs no browser')
       test.setTimeout(60_000)
       for (const [i, [what, [it, says]]] of Object.entries(broken).entries()) {
