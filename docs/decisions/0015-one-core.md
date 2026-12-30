@@ -4,6 +4,52 @@
 Load the original reader when a page opens an original. Load the film reader when it opens a compiled file.
 Both can keep playing as other modules arrive. The worker selects a reader on each load.
 
+## Measure production pages
+
+The build decides for each file. A blend or a missing font keeps that file original. A script that replaces
+`src` needs access to both readers. The initial file can still compile. A build that knows only compiled
+files can still ship a finished player. If a script adds an unknown URL at runtime, import `bloddie/element`
+so the build knows to include the original reader.
+
+These are five cold Chromium runs per case against `63a3bf9f`, with the production element, worker and wasm.
+The page requests every animation with priority, at 128 CSS pixels. It uses the files below, in order.
+Sizes include HTML and animations, in KiB gzip/Brotli. Times are median milliseconds to the first frame,
+then to two frames from every animation. The two connections use 150 and 170 ms latency respectively.
+
+|Page|Before|After|1.6 Mbit/s before → after|9 Mbit/s before → after|
+|---|---|---|---|---|
+|Compiled|38.99/35.03|38.99/35.03|821/838 → 819/835|751/767 → 751/767|
+|Original|110.29/95.62|106.84/93.53|1282/1297 → 1270/1286|934/950 → 948/964|
+|Original + 1|116.05/100.36|120.91/106.60|1304/1319 → 1252/1318|938/952 → 948/980|
+|Original + 5|122.71/105.97|123.73/109.35|1371/1386 → 1279/1351|941/957 → 1002/1034|
+|Original + 20|137.68/118.34|130.80/116.12|1606/1621 → 1660/1684|1442/1455 → 1441/1471|
+
+The original started 12 ms earlier on the slower connection and 14 ms later on the faster one. These files
+use solid fills. Files that use strokes and gradients can cost more: the two modules together cost about
+6.2 KiB gzip. One small film does not pay for its reader. With 20 films the page saved 6.88 KiB gzip.
+
+Across 539,472 bytes of wasm function bodies, no exact body appeared in two modules. Inlining and different
+function indices can hide overlap. In the minified JS, esbuild attributed 288 bytes of the film adapter and
+252 bytes of the score reader to the worker engine source. The score reader also uses 131 bytes from the
+download helper. Images, fonts and scores each include the same 235-byte data URL helper. These are source
+contributions before gzip. The machine event loop now ships once in `machine.js`.
+
+## Check the limits of the change
+
+The compiler, all ten finished wasm files including the machine runtime, and all nine wasm levels and patches
+matched the control byte for byte. So did `page.js` and `raster.js` in the compiled page above. Across all
+28 specialized JavaScript bundles, 19 differed. Two changed length by two bytes. The largest gzip increase
+was four bytes. The whole set therefore fails a byte-for-byte comparison.
+
+The linked worker can only switch readers if the page loaded that worker. `bloddie/optimized` checks for
+originals already present on the page. An original that first appears after a finished player has started
+can still require a second worker. Likewise a build with several entries can select the shared worker for
+all imports when one entry needs both readers. Standalone compiled tags keep their own build.
+
+To compare original files, run `node scripts/one-core/parity.mjs PATH` with the old `engine.whole.wasm` as `PATH`.
+It skips holdouts. It checked 22,686 frames in 7,562 open files. Six files were missing. The separate comparison
+against specialized renderers covered 20 compiled files, at three frames each. Neither comparison found a difference.
+
 ## Measure the linked build
 
 The benchmark is in commit `0abb342`. In that checkout run `RUNS=5 bash scripts/one-core/run.sh`. Add `PROTOTYPES=1` to include the earlier variants.
