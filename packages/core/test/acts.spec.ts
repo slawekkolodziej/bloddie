@@ -121,6 +121,24 @@ it.addEventListener('stateMachineStart', () => steer(it.player))` } }, 'steered'
   } finally { host.close() }
 })
 
+test('a script can choose a machine at runtime beside a compiled tag', async ({ page }) => {
+  const adapter = adapters.vite!({ choose: { items: [line], script: `import item from './choose.lottie?bloddie'
+import { markup } from 'MARKUP'
+document.body.insertAdjacentHTML('beforeend', markup(item, { id: 'switch', style: 'display:block;width:100px' }))
+${script}
+it.addEventListener('ready', () => it.player.stateMachineStart('m'), { once: true })` } }, 'choose-machine')
+  writeFileSync(`${adapter.files}choose.lottie`, archive(machine()))
+  const { folder, said } = await adapter.build()
+  expect(said).toMatch(/choose\.lottie: engine, .*a state machine/)
+  const host = await serve(folder)
+  try {
+    await page.goto(host.url + adapter.path('choose'))
+    await expect.poll(() => kinds(page)).toEqual([['line', 'compiled'], ['switch', 'engine']])
+    await expect.poll(() => page.evaluate(() => (window as any).said)).toContainEqual(['StateEntered', 'a'])
+    expect(page.workers()).toHaveLength(1)
+  } finally { host.close() }
+})
+
 test('a named import starts its machine when a blend requires the engine', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium')
   const adapter = adapters.vite!({ fallback: { items: [], script: `import item from './blend.lottie?bloddie&state-machine=m'

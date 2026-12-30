@@ -289,13 +289,13 @@ function urlIn(code: string) {
 }
 
 /** Why an app needs the live player for what it imports without a word about that. Nobody can tell what its code means, so all of it counts. */
-export function appNeeds(said: Said) {
-  const why = scriptNeeds(said, [])
+export function appNeeds(said: Said, file?: string) {
+  const why = !file && scriptNeeds(said, [])
   if (why) return why
   for (const script of ownScripts(said)) {
     const it = { ...script, who: script.name }
-    const url = urlIn(it.code)
-    const live = url ? needs(it, 'for a URL that may be an animation', url.index, url.text) : liveNeed(it, undefined, said.rivs.length > 0 && said.auto.every(({ path }) => path.endsWith('.json')))
+    const url = !file && urlIn(it.code)
+    const live = url ? needs(it, 'for a URL that may be an animation', url.index, url.text) : liveNeed(it, undefined, file ? file.endsWith('.json') : said.rivs.length > 0 && said.auto.every(({ path }) => path.endsWith('.json')), !!file)
     if (live) return live
   }
 }

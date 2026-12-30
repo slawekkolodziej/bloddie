@@ -43,10 +43,10 @@ export function autos({ render, name, get, open, unfit, letter }: Tools) {
   let originals: Auto[] = []
 
   /** Why the engine has to play a file, by what is in it and what the app does. */
-  function fileNeeds({ colors }: Auto, { film, problem }: Compiled, said: Said) {
+  function fileNeeds({ path, colors }: Auto, { film, problem }: Compiled, said: Said) {
     if (!film) return problem
     if (film.unacted) return film.unacted
-    return stiffness(film, ownScripts(said).map((it) => ({ ...it, who: it.name })), colors.theme)
+    return appNeeds(said, path) ?? stiffness(film, ownScripts(said).map((it) => ({ ...it, who: it.name })), colors.theme)
   }
 
   /** CSS is for all of them or none: a player that is there anyway plays the others, too. Answers why not, and which file is to blame. */
@@ -100,7 +100,7 @@ export function autos({ render, name, get, open, unfit, letter }: Tools) {
       const all = [...new Map(imports.map((it) => [keyOf(it), it])).values()]
       const made: typeof decided & {} = (decided = { made: new Map() })
       // While somebody works on a site it only matters that all have the same player.
-      const need = mine.map(appNeeds).find(Boolean)
+      const need = mine.map(said => appNeeds(said)).find(Boolean)
       made.sure = !!need
       const why = building || saids.some(({ compiled }) => compiled.length) ? need : LATER
       if (why === LATER) return !(made.why = why)
