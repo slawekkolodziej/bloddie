@@ -101,7 +101,12 @@ export default function bloddie(given: BloddieOptions = {}): AstroIntegration {
                   if (id === `\0${WHERE}`) return `export const folder = ${JSON.stringify(fileURLToPath(config.publicDir))}, base = ${JSON.stringify(config.base)}, building = ${building}`
                   // Astro builds the script whether a page on demand needs it or not.
                   if (id === `\0${RIV_COMPONENT}`) return rivOnServer || !building ? `import ${JSON.stringify(RIV_APP)}` : 'export {}'
-                  if (id === `\0${COMPONENT}`) return onServer ? `import ${JSON.stringify(optimizes ? 'bloddie/optimized' : APP)}` : 'export {}'
+                  if (id === `\0${COMPONENT}`) {
+                    if (!onServer) return 'export {}'
+                    if (optimizes) return `import 'bloddie/optimized'`
+                    // On demand, only the finished DOM tells us whether an original also brings the shared worker.
+                    return `if (![...document.querySelectorAll('bloddie-player[src]:not([data-css])')].some(tag => !/\\.bin([?#]|$)|^data:application\\/octet-stream/.test(tag.getAttribute('src')))) import(${JSON.stringify(APP)})`
+                  }
                 },
                 async moduleParsed({ id }) {
                   if (this.environment.name !== 'client') return
