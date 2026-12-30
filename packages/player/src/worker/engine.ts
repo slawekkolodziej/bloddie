@@ -309,6 +309,12 @@ export class Engine extends Memory<Exports> {
     const missing = parts.filter((part) => modules & ~this.modules & bit(part))
     const failed: string[] = []
     await Promise.all(missing.map((part) => this.#add(part).catch((error: Error) => failed.push(error.message))))
+    let usable = this.modules
+    for (const part of parts) {
+      const b = bit(part)
+      if ((usable & b) === b && (expand(b) & this.modules) !== expand(b)) usable &= ~b
+    }
+    if (this.#h && usable) check(this.x.bl_have(this.#h, usable))
     return failed
   }
 
@@ -317,7 +323,6 @@ export class Engine extends Memory<Exports> {
       try {
         await this.#extend(part)
         this.modules |= bit(part)
-        if (this.#h) check(this.x.bl_have(this.#h, bit(part)))
       } catch (error) {
         const message = `${part}.wasm could not be loaded: ${(error as Error).message}`
         console.warn(`bloddie: ${message}`)

@@ -93,7 +93,7 @@ test('HTML in it is drawn, scripts in it do not run and it loads nothing', async
 })
 
 test('one from another file', async ({ stand, page, baseURL }) => {
-  await page.context().route(/drawing/, (route) => route.fulfill({ contentType: 'image/svg+xml; charset=utf-8', body: svg(halves) }))
+  await page.context().route(/drawing\.svg/, (route) => route.fulfill({ contentType: 'image/svg+xml; charset=utf-8', body: svg(halves) }))
   await stand.open({ real: true })
   await stand.add({ src: one(`${baseURL}/drawing.svg`) })
   await stand.waitFor('ready')
