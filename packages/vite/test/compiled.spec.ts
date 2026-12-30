@@ -9,7 +9,7 @@ import type {} from '../../core/src/element.ts'
 import type { Attributes } from '../../core/src/elements.ts'
 import { loader } from '../../core/src/disk.ts'
 import { archive, packed } from '../../core/src/images.ts'
-import { conflict, follow, type Script } from '../../core/src/scripts.ts'
+import { follow, type Script } from '../../core/src/scripts.ts'
 import { isOurs, served } from '../../core/src/vite.ts'
 import { chirp, listen, sounding } from '../../player/test/chirp.ts'
 import { font, sign } from '../../core/test/font.ts'
@@ -279,8 +279,8 @@ test('a page has one wasm file, and none of the engine', async ({ page }) => {
 })
 
 const film = (facts: Record<string, number> = {}): Compiled => ({ film: { data: new Uint8Array(1), facts } })
-const page = (all: [Attributes, Compiled?][], render: 'raster' | 'canvas' | 'engine' = 'raster', needs?: string) =>
-  plan(all.map(([attributes, it = film()], i) => ({ name: `${i}.json`, attributes, compile: async () => it })), { render, needs })
+const page = (all: [Attributes, Compiled?][], render: 'raster' | 'canvas' | 'engine' = 'raster') =>
+  plan(all.map(([attributes, it = film()], i) => ({ name: `${i}.json`, attributes, compile: async () => it })), render)
 
 test('one player for a whole page: the smallest that can play all of it', async () => {
   expect(await page([[{}], [{}, film({ stroke: 1 })]])).toMatchObject({ backend: 'raster', build: 'lines' })
@@ -289,16 +289,12 @@ test('one player for a whole page: the smallest that can play all of it', async 
   // The rasterizer has to be there anyway.
   const both = await page([[{ render: 'canvas' }], [{ render: 'raster' }]])
   expect(both).toMatchObject({ backend: 'raster', notes: [expect.stringMatching(/another/), undefined] })
-  expect(await page([[{ render: 'canvas' }], [{}]], 'engine')).toMatchObject({ backend: 'engine' })
+  expect(await page([[{ render: 'canvas' }], [{}]], 'engine')).toMatchObject({ compiled: [{ film: expect.anything() }, { problem: expect.any(String) }] })
   // What browsers would show differently, or too slowly.
   for (const [name, much] of Object.entries({ blur: 1, cut: 1, layers: 40, area: 9, draw: 3000 })) expect(await page([[{}, film({ [name]: much })], [{}]], 'canvas')).toMatchObject({ backend: 'raster', notes: [expect.stringMatching(/^it /), expect.stringMatching(/another/)] })
   expect(await page([[{}, film({ draw: 300, clip: 9, area: 2 })]], 'canvas')).toMatchObject({ backend: 'canvas' })
-  // Where one needs the engine, all get it, and nothing is compiled for nothing.
-  for (const other of [{ render: 'engine' }, { onclick: `this.src = 'b.json'` }] satisfies Attributes[]) {
-    const never = { name: 'a.json', attributes: {}, compile: () => Promise.reject(new Error('this is slow')) }
-    expect(await plan([never, { name: 'b.json', attributes: other, compile: async () => film() }], { render: 'raster', needs: undefined })).toMatchObject({ backend: 'engine', reasons: [expect.stringMatching(/^b\.json on the same page/), expect.not.stringMatching(/^b\.json/)] })
-  }
-  expect(await page([[{}], [{}, { problem: 'it is odd' }]])).toMatchObject({ backend: 'engine', reasons: [expect.stringMatching(/1\.json.*odd/), 'it is odd'] })
+  expect(await page([[{}], [{ render: 'engine' }]])).toMatchObject({ compiled: [{ film: expect.anything() }, { problem: 'you asked for engine' }] })
+  expect(await page([[{}], [{}, { problem: 'it is odd' }]])).toMatchObject({ compiled: [{ film: expect.anything() }, { problem: 'it is odd' }] })
   expect(await page([[{ onclick: 'this.pause()' }]])).toMatchObject({ backend: 'raster' })
 })
 
@@ -325,8 +321,8 @@ test('scripts that need the live player are found', async () => {
   expect(await said('/site/d.js')).toMatchObject({ element: true, engine: ['d.js imports the player'] })
   expect(await said('C:\\site\\w.js')).toMatchObject({ element: false, engine: [expect.stringMatching(/w\.js imports the player$/)] })
   expect([isOurs('C:/x/dist/a.js', ['C:\\x\\dist\\']), isOurs('C:\\x\\dist\\a.js', ['C:/x/dist/']), served('C:/x/a.js'), served('/x/a.js')]).toEqual([true, true, '@fs/C:/x/a.js', '@fs/x/a.js'])
-  expect(conflict(await said('/site/a.js'))).toMatch(/x\.json with "render=raster", but b\.js imports the player/)
-  expect([conflict(await said('/site/c.js')), scriptNeeds(await said('/site/c.js'), hero)]).toEqual([undefined, 'a script needs the engine: c.js imports z.json'])
+  expect((await said('/site/a.js')).compiled).toHaveLength(1)
+  expect(scriptNeeds(await said('/site/c.js'), hero)).toBe('a script needs the engine: c.js imports z.json')
 })
 
 const script = (name: string, code: string, imports: Script[] = []): Script => ({ name, code, imports, library: name.startsWith('node_modules/') })

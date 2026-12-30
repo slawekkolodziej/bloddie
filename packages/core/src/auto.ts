@@ -1,8 +1,4 @@
-/**
- * What plays imports that do not say it, `?bloddie` alone: compiled files if nothing speaks against it, and else the engine. One
- * answer for a whole app, as its chunks share one player. The import itself is the same either way, so a server need not know:
- * its `src` is the real file, and the player for compiled ones knows which of them stands for it (packages/tiny/src/known.ts).
- */
+/** Automatic imports keep their original URLs. The build supplies a lookup for those that compile. */
 import { basename, extname } from 'node:path'
 import { appNeeds, cssNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors, Film } from './convert.ts'
@@ -39,11 +35,9 @@ export function writtenFor({ auto, settled = [] }: Said, building = true) {
 export interface Styled { path: string; colors: Colors; it: Prepared }
 
 export function autos({ render, name, get, open, unfit, letter }: Tools) {
-  /** What tags on a page with such an import need. */
-  let against: string | undefined
   /** Whether any of these tags needs a player at all. */
   let plays = false
-  let decided: { /** Only CSS moves them. */ styled?: Styled[]; /** Why not, and whose reason that is. */ noCss?: { why: string; path?: string }; why?: string; /** Whether the app itself says so. */ sure?: boolean; /** Whose reason that is, if it is one of the files. */ who?: string; made: Map<string, Compiled> } | undefined
+  let decided: { /** Only CSS moves them. */ styled?: Styled[]; /** Why not, and whose reason that is. */ noCss?: { why: string; path?: string }; why?: string; /** Whether the app itself says so. */ sure?: boolean; made: Map<string, Compiled> } | undefined
   const keyOf = ({ path, colors }: Pick<Auto, 'path' | 'colors'>) => JSON.stringify([path, colors.theme, colors.machine])
   // The uncompiled URL of an import depends on its query, even when a script turns sound on later.
   let originals: Auto[] = []
@@ -81,20 +75,21 @@ export function autos({ render, name, get, open, unfit, letter }: Tools) {
     free: render !== 'engine',
     /** In development: whether some import asks for a compiled file, so that these have to be some, too. */
     mixed: false,
+    linked: false,
     /** Makes it so. */
     mix() {
       this.mixed = true
     },
     /** Forgets the last build. */
     start() {
-      against = decided = undefined
-      plays = false
+      decided = undefined
+      plays = this.linked = false
     },
-    object: (why: string) => void (against ??= why),
     /** A tag on a page with such an import is not CSS. */
     play: () => void (plays = true),
     /** Decides for all entries of an app. Tells whether compiled files play, or nothing if there is nothing to decide. */
     async decide(saids: Said[], building = true): Promise<boolean | undefined> {
+      if (saids.some(({ engine, compiled }) => engine.length && compiled.length)) this.linked = true
       const mine = saids.filter(({ auto }) => auto.length)
       if (!mine.length) return void (decided = undefined)
       const imports = mine.flatMap(({ auto }) => auto)
@@ -105,22 +100,24 @@ export function autos({ render, name, get, open, unfit, letter }: Tools) {
       const all = [...new Map(imports.map((it) => [keyOf(it), it])).values()]
       const made: typeof decided & {} = (decided = { made: new Map() })
       // While somebody works on a site it only matters that all have the same player.
-      const need = against ?? mine.map(appNeeds).find(Boolean)
+      const need = mine.map(appNeeds).find(Boolean)
       made.sure = !!need
       const why = building || saids.some(({ compiled }) => compiled.length) ? need : LATER
-      if (why) return !(made.why = why)
+      if (why === LATER) return !(made.why = why)
+      if (need) this.linked = true
       const both: Said = { scripts: [...new Set(mine.flatMap(({ scripts }) => scripts))], element: false, engine: [], compiled: [], auto: [], rivs: [] }
-      const styled = await toCss(all, mine, both.scripts)
+      const styled = this.linked ? { why: 'the app needs a player' } : await toCss(all, mine, both.scripts)
       if (Array.isArray(styled)) return !(made.styled = styled)
       made.noCss = styled
       const files = await Promise.all(all.map(({ path, colors }) => open(path, colors)))
       for (const [i, it] of all.entries()) {
-        made.made.set(keyOf(it), files[i]!)
-        const why = fileNeeds(it, files[i]!, both)
-        if (why && !made.why) Object.assign(made, { why, who: it.path })
+        const file = files[i]!
+        const reason = fileNeeds(it, file, both)
+        made.made.set(keyOf(it), reason ? { problem: reason, fonts: file.fonts } : file)
+        if (reason) this.linked = true
+        letter(it.path, (file.fonts ?? []).filter(({ path }) => !reason || !path))
       }
-      // The engine has none of the fonts that were found.
-      for (const [i, { path }] of all.entries()) letter(path, (files[i]!.fonts ?? []).filter(({ path }) => !made.why || !path))
+      if (![...made.made.values()].some(it => it.film)) made.why = made.made.values().next().value?.problem
       return !made.why
     },
     decided: () => !!decided,
@@ -141,7 +138,7 @@ export function autos({ render, name, get, open, unfit, letter }: Tools) {
       const { why, styled } = decided
       if (styled) return { ...said, auto: [], settled: said.auto }
       if (why) return { ...said, auto: [], settled: said.auto, element: true, engine: [...said.engine, ...said.auto.map(({ who }) => `${who}, which needs the engine: ${why}`)] }
-      return { ...said, auto: [], settled: said.auto, compiled: [...said.compiled, ...said.auto.map(({ path, colors, who }) => ({ path, colors, who, backend: render as Backend }))] }
+      return { ...said, auto: [], settled: said.auto, compiled: [...said.compiled, ...said.auto.filter(it => decided!.made.get(keyOf(it))?.film).map(({ path, colors, who }) => ({ path, colors, who, backend: render as Backend }))] }
     },
     /** The same for a page in development, which has the engine for them if it brings that itself, or until some page has compiled files. */
     settledHere(said: Said): Said {
@@ -164,13 +161,14 @@ export function autos({ render, name, get, open, unfit, letter }: Tools) {
       return files.flatMap(({ film, ...it }) => (film ? [{ ...it, film, loud: wantsSound(it.attributes) }] : []))
     },
     /** All that are compiled, with the file that each stands for. */
-    films: () => (decided && !decided.why && !decided.styled ? originals.map((it) => ({ path: it.path, colors: it.colors, loud: wantsSound(it.attributes), film: decided!.made.get(keyOf(it))!.film! })) : []),
+    films: () => (decided && !decided.why && !decided.styled ? originals.filter(it => decided!.made.get(keyOf(it))?.film).map((it) => ({ path: it.path, colors: it.colors, loud: wantsSound(it.attributes), film: decided!.made.get(keyOf(it))!.film! })) : []),
     /** For the report: the compiled file, or why there is none. */
     of(path: string, colors: Colors): { made?: Compiled; note?: string } {
-      const { why = LATER, who, made } = decided ?? {}
+      const { why = LATER, made } = decided ?? {}
       const it = made?.get(keyOf({ path, colors }))
-      if (it && !decided!.why) return { made: it }
-      return { note: why === LATER ? `; ${why}` : `; not compiled: ${!who || who === path ? why : `${name(who)} in the same app needs the engine: ${why}`}` }
+      if (it?.film) return { made: it }
+      if (it) return { note: `; not compiled: ${it.problem}` }
+      return { note: why === LATER ? `; ${why}` : `; not compiled: ${why}` }
     },
   }
 }

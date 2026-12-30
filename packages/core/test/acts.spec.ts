@@ -34,15 +34,42 @@ const tag = (file: string, becomes: 'compiled' | 'engine', attributes = {}) => (
 const line = { file: 'line', becomes: 'compiled' as const, attributes: { id: 'line', autoplay: '', loop: '', style: 'width:200px' } }
 const pages: Record<string, Case> = {
   red: { script, items: [tag('red.lottie', 'compiled', { 'state-machine': 'red', sound: '' })] },
+  duet: { script, items: [tag('red.lottie', 'compiled', { 'state-machine': 'red', sound: '' }), tag('blend.lottie', 'engine', { id: 'blend', 'state-machine': 'm' })] },
   live: { script, items: [tag('red.lottie', 'engine', { 'state-machine': 'red', sound: '', render: 'engine' })] },
   acted: { script, items: [tag('switch.lottie', 'compiled', { 'state-machine': 'm' }), line] },
   timed: { script, items: [tag('timer.lottie', 'compiled', { 'state-machine': 'm' })] },
   link: { script, items: [tag('link.lottie', 'compiled', { 'state-machine': 'm', 'open-urls': 'example.org' })] },
   // The file says that it has one, and it is a long way down.
   far: { script, items: [line, tag('starts.lottie', 'compiled', { style: 'width:200px;display:block;margin-top:5000px' })] },
+  both: { script, items: [tag('switch.lottie', 'compiled', { 'state-machine': 'm' }), tag('blend.lottie', 'engine', { id: 'blend', 'state-machine': 'm' })] },
   // Only the engine blends.
-  blend: { script, items: [tag('blend.lottie', 'engine', { 'state-machine': 'm' }), { ...line, becomes: 'engine' }] },
+  blend: { script, items: [tag('blend.lottie', 'engine', { 'state-machine': 'm' }), line] },
 }
+
+
+test('an explicit compiled import plays beside an original from a later chunk', async ({ page }) => {
+  const adapter = adapters.vite!({ pair: {
+    items: [],
+    script: `import { markup } from 'MARKUP'
+import line from './line.json?bloddie&render=raster'
+document.body.insertAdjacentHTML('beforeend', markup(line, { id: 'line', style: 'display:block;width:100px' }))
+import('./later.js')`,
+    modules: { later: `import { markup } from 'MARKUP'
+import orbit from './orbit.json?bloddie&render=engine'
+document.body.insertAdjacentHTML('beforeend', markup(orbit, { id: 'orbit', style: 'display:block;width:100px' }))` },
+  } }, 'linked-chunk')
+  const host = await serve((await adapter.build()).folder)
+  const { wrong, asked } = watch(page)
+  try {
+    await page.goto(host.url + adapter.path('pair'))
+    await expect.poll(() => kinds(page)).toEqual([['line', 'compiled'], ['orbit', 'engine']])
+    expect(page.workers()).toHaveLength(1)
+    for (const part of ['engine', 'original', 'film']) expect(asked.filter(url => url.includes(`/${part}-`) && url.endsWith('.wasm'))).toHaveLength(1)
+    expect(wrong).toEqual([])
+  } finally {
+    host.close()
+  }
+})
 
 for (const [name, make] of Object.entries(adapters)) test(`${name}: a machine on an imported file and a tag beside a Rive program`, async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium' || name === 'webpack-html')
@@ -244,6 +271,7 @@ test('red plays the same random notes on both clocks', async ({ page, browserNam
   const compiled = await play('red')
   expect(compiled).toHaveLength(notes.length)
   expect(compiled).toEqual(live)
+  expect(await play('duet')).toEqual(live)
 })
 
 test('open-urls allows only a listed host after a click', async ({ page }) => {
@@ -303,9 +331,29 @@ test('what the machine takes is loaded when its file comes near', async ({ page,
   if (browserName !== 'firefox') expect(all.filter((name) => /^(acts|rig)/.test(name)).length).toBe(2)
 })
 
+
+test('one worker plays both machine formats through a change of src', async ({ page }) => {
+  const workers: string[] = []
+  page.on('worker', (worker) => workers.push(worker.url()))
+  const { wrong, asked } = watch(page)
+  await page.goto(`${site.url}both.html`)
+  await expect.poll(() => kinds(page)).toEqual([['switch', 'compiled'], ['blend', 'engine']])
+  await expect.poll(() => page.evaluate(() => (window as any).said)).toContainEqual(['StateEntered', 'a'])
+  await page.locator('#switch').evaluate((it: any) => it.player.stateMachineSetInput('on', true))
+  await expect.poll(() => page.evaluate(() => (window as any).said)).toContainEqual(['StateEntered', 'b'])
+  const tape = await page.locator('#switch').getAttribute('src')
+  await page.locator('#switch').evaluate((it: any) => { it.src = document.querySelector('#blend')!.getAttribute('src') })
+  await expect.poll(() => kinds(page)).toEqual([['switch', 'engine'], ['blend', 'engine']])
+  await page.locator('#switch').evaluate((it: any, src) => { it.src = src }, tape)
+  await expect.poll(() => kinds(page)).toEqual([['switch', 'compiled'], ['blend', 'engine']])
+  expect(workers).toHaveLength(1)
+  expect(asked.filter(url => /\/rig[-.].*wasm/.test(url))).toEqual([])
+  expect(wrong).toEqual([])
+})
+
 test('a machine that only the engine can run gets the engine, and the build says why', async ({ page }) => {
   await page.goto(`${site.url}blend.html`)
-  await expect.poll(() => kinds(page)).toEqual([['switch', 'engine'], ['line', 'engine']])
+  await expect.poll(() => kinds(page)).toEqual([['switch', 'engine'], ['line', 'compiled']])
   expect(said).toMatch(/blend\.lottie[^\n]*not compiled: its state machine blends from one state into the next/)
 })
 })

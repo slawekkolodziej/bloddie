@@ -127,9 +127,9 @@ test.describe('without a browser', () => {
         build.onEnd(({ errors }) => void ends.push(errors.length ? 'failed' : 'done'))
       },
     })
-    await expect(build(root, { plugins: [pages(`import 'bloddie/element'`), bloddie()] })).rejects.toThrow(/but made\.page imports the player/)
+    await build(root, { plugins: [pages(`import 'bloddie/element'`), bloddie()] })
     await build(root, { plugins: [bloddie(), pages('')] })
-    expect(ends).toEqual(['failed', 'done'])
+    expect(ends).toEqual(['done', 'done'])
   })
 
   test('says what is wrong, where it is', async () => {
@@ -137,8 +137,8 @@ test.describe('without a browser', () => {
     const errors = (entry: string) => build(root, { entryPoints: [entry] }).then(() => [], ({ cause }: { cause: esbuild.BuildFailure }) => cause.errors.map(({ text, location }) => [text.slice(0, 40), location?.file]))
     expect(await errors('main.js')).toEqual([['Could not resolve "./gone.json"', 'main.js']])
     expect(await errors('broken.js')).toEqual([[expect.stringContaining('end of file'), 'broken.js']])
-    expect(await errors('both.js')).toEqual([['A page can only have one player. both.js', expect.any(String)]])
-    for (const [entry, says] of [['main.js', /gone\.json/], ['broken.js', /end of file/], ['both.js', /both\.js imports the player/], ['both.html', /both\.js imports the player/]] as const) expect(() => bun(root, `entrypoints: ['./${entry}']`), entry).toThrow(says)
+    expect(await errors('both.js')).toEqual([])
+    for (const [entry, says] of [['main.js', /gone\.json/], ['broken.js', /end of file/]] as const) expect(() => bun(root, `entrypoints: ['./${entry}']`), entry).toThrow(says)
   })
 
   test('pages of Bun are finished, wherever they go', async () => {
