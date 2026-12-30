@@ -172,7 +172,10 @@ pub fn read_board(data: [u8], board: [u8]) -> (File, u32) fails { Error } {
         let len = if type == 106 && r.kinds[212] == 1 { r.of(212, 0).to_u64() } else { 0 }
         if type == 106 && r.manifest {
             r.manifest = false
-            if len > 0 { r.file.marked = is_marked(data[r.bytes..r.bytes + len]) }
+            if len > 0 {
+                if r.file.marked is .Some(_) { fail .Damaged }
+                r.file.marked = watermark_index(data[r.bytes..r.bytes + len])?
+            }
         }
         if is_asset(type) { r.fonts = type == 141 }
         if is_asset(type) { r.file.assets.push(Asset { at: 0, len: 0, width: 0, height: 0 }) }
@@ -195,21 +198,32 @@ pub fn read_board(data: [u8], board: [u8]) -> (File, u32) fails { Error } {
     (move file, selected)
 }
 
-/// Whether a manifest asks for Rive's own animation before the file's: parts with a number, how long they are, and the third of
-/// them has a version and a bit for that.
-priv fn is_marked(data: [u8]) -> bool {
+/// Section 2 identifies the pre-roll. Zero is a valid artboard index.
+priv fn watermark_index(data: [u8]) -> Option<u32> fails { Error } {
     let at: u64 = 0
+    let mark: Option<u32> = .None
     while at < data.len {
-        let part = number_at(data, mut at)
-        let len = number_at(data, mut at).to_u64()
+        let part = manifest_number(data, mut at)?
+        let len = manifest_number(data, mut at)?.to_u64()
+        if len > data.len - at { fail .Damaged }
         if part == 2 {
-            let from = at
-            return number_at(data, mut from) != 1 || number_at(data, mut from) & 1 != 0
+            let section = data[at..at + len]
+            let from: u64 = 0
+            if manifest_number(section, mut from)? != 1 { fail .Newer }
+            let flags = manifest_number(section, mut from)?
+            let index = manifest_number(section, mut from)?
+            if flags & 1 != 0 { mark = .Some(index) }
         }
-        if len > data.len - at { break }
         at += len
     }
-    false
+    mark
+}
+
+priv fn manifest_number(data: [u8], mut at: u64) -> u32 fails { Error } {
+    let start = at
+    let n = number_at(data, mut at)
+    if start == at || data[at - 1] >= 128 || at - start > 5 || (at - start == 5 && data[at - 1] > 15) { fail .Damaged }
+    n
 }
 @overflow(wrap)
 priv fn number_at(data: [u8], mut at: u64) -> u32 {
@@ -374,14 +388,14 @@ priv fn Reader.part(mut r: Reader, data: [u8], type: u32) -> bool {
             r.file.states[states - 1].links = s
             r.owner = .Link
         }
-        482 => {
+        482 | 497 => {
             if r.owner != .Link { return false }
             r.sides = 0
             r.file.asks.push(Ask { input: NONE, op: r.of(650, 0), value: 0.0, kind: 1, other: 0.0, to: NONE })
             let .Some(s) = grow(r.file.links[links - 1].asks, r.file.asks.len()) else { return false }
             r.file.links[links - 1].asks = s
         }
-        479 | 481 | 484 | 485 | 486 | 505 => return r.side(data, type)
+        479 | 481 | 484 | 485 | 486 | 496 | 505 => return r.side(data, type)
         68 | 70 | 71 => {
             if r.owner != .Link { return false }
             r.file.asks.push(Ask { input: r.of(155, NONE), op: if type == 68 { FIRED } else { r.of(156, 0) }, value: if type == 70 { r.num(157, 0.0) } else { 1.0 }, kind: 0, other: 0.0, to: NONE })

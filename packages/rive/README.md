@@ -80,6 +80,17 @@ For a model inside of another one, write both names: `card/price`.
 - You get an event when a number, a flag or a trigger changes, but none for colors and choices.
 - You can't set a value that a text shows, not even a number. The file only has the letters that it uses itself.
 
+## Play a free-plan export
+
+If the file asks for Rive's watermark, the player shows it once before the animation starts.
+It fits the watermark inside the artboard and fills the margins with black.
+Seeking, changing speed or choosing another state machine won't skip it.
+A paid-plan export has no watermark.
+
+The HTML still shows the host artboard before playback. With reduced motion, you can keep that still.
+When playback starts, the watermark plays in full. CSS alone cannot play these files.
+If the watermark is missing or can't play, the player refuses the file.
+
 ## What plays
 
 - Shapes, strokes, gradients, dashes, trimmed paths and clipping.
@@ -108,7 +119,6 @@ For a model inside of another one, write both names: `card/price`.
 ## What won't play
 
 - Files with scripts, 3D or games. They need Rive's own player.
-- Files that ask for Rive's watermark. Only Rive's own player shows it.
 
 [The feature table](../../docs/support.md#rive-files) compares this with Rive's own players.
 

@@ -59,20 +59,21 @@ export function convertRiv(source: Uint8Array, { still: moment, elements: segmen
   const chosen = x.rc_choose(h, machine === false ? 2 : machine ? 1 : 0, ...put(Buffer.from(machine || '')))
   if (chosen < 0) throw new Error(text())
   const acts = chosen === 1
-  const [room] = put(new Uint8Array(32))
-  x.rc_info(h, room, 8)
+  const [room] = put(new Uint8Array(36))
+  x.rc_info(h, room, 9)
+  const watermark = !!new Float32Array(x.memory.buffer, room, 9)[8]
   const [width, height, frameRate, firstFrame, lastFrame, loops, speed, bounces] = new Float32Array(x.memory.buffer, room, 8) as unknown as [number, number, number, number, number, number, number, number]
   const bounce = !!bounces
   const it: Converted = {
     still: undefined, stillProblem: undefined, elements: undefined, elementsProblem: undefined, film: undefined, filmProblem: undefined, fonts: undefined, lettered: undefined,
-    slots: false, sounds: false, modules: 0, width, height, frameRate, firstFrame, lastFrame, riv: { acts },
+    slots: false, sounds: false, modules: 0, width, height, frameRate, firstFrame, lastFrame, riv: { acts, ...(watermark && { watermark }) },
   }
 
   if (moment) {
     const [first, last] = moment.segment ?? [firstFrame, lastFrame]
     const begin = typeof moment.frame === 'number' ? moment.frame : moment.backwards ? Math.max(first, Math.min(last, lastFrame) - 1) : first
     // Only what repeats can start anywhere without skipping something.
-    const frames = acts ? [0] : [begin, ...(moment.frame === 'first' && (moment.loop || !loops) ? [0.5, 0.25, 0.75].map((part) => first + (last - first) * part) : [])]
+    const frames = acts ? [0] : watermark ? [firstFrame] : [begin, ...(moment.frame === 'first' && (moment.loop || !loops) ? [0.5, 0.25, 0.75].map((part) => first + (last - first) * part) : [])]
     for (const frame of frames) {
       const length = x.rc_picture(h, frame)
       const svg = text()

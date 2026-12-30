@@ -196,3 +196,29 @@ test "a file that asks for a watermark is not played without one" {
     assert boxes(with_manifest([0, 1, 0, 2, 3, 1, 0, 0]), 0.0) == square(20.0)
     assert boxes(with_manifest([0, 1, 0, 2, 3, 1, 1, 0]), 0.0).is_empty()
 }
+
+test "watermark transitions compare the authored width, height and aspect ratio" {
+    for (property, expected) in [(0u32, 100.0f32), (1, 50.0), (2, 2.0)] {
+        let m = moving(1)
+        for type in [53u32, 57, 62, 64, 63] { m.add(type, [], [], []) }
+        m.add(65, [(151, 3)], [], [])
+        m.add(497, [], [], [])
+        m.add(496, [(677, property)], [], [])
+        m.add(484, [], [(652, expected)], [])
+        m.add(61, [(149, 0)], [], [])
+        let f = read(m.out)?
+        assert f.asks.len() == 1
+        assert f.asks[0].other == expected && f.asks[0].value == expected
+        assert parts_for(m.out) & 4 != 0
+        assert program(m.out) is .Some((_, .Some(_)))
+    }
+}
+
+test "a watermark index is bounded by its own section and may be zero" {
+    assert watermark_index([2, 3, 1, 1, 0])? == .Some(0)
+    assert watermark_index([2, 4, 1, 1, 129, 1])? == .Some(129)
+    assert watermark_index([2, 3, 1, 0, 3])? == .None
+    assert (try watermark_index([2, 2, 1, 1, 0, 0])) is .Err(.Damaged)
+    assert (try watermark_index([2, 7, 1, 1, 128, 128, 128, 128, 16])) is .Err(.Damaged)
+    assert (try watermark_index([2, 3, 1, 1, 128])) is .Err(.Damaged)
+}

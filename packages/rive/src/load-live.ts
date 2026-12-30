@@ -7,12 +7,13 @@ import * as images from '../../tiny/src/images.ts'
 export * from './load.ts'
 export const loadImages = async () => images
 const near = /* @__PURE__ */ new URL('./riv.wasm', import.meta.url)
-/** For files with texts (1), layouts (2), data (4) and artboards inside of others (8). Bundlers have to find each name written out. */
+/** Text (1), layouts (2), data (4), nested artboards (8) and the watermark (16). */
 const parts = [
   /* @__PURE__ */ new URL('./riv-text.wasm', import.meta.url),
   /* @__PURE__ */ new URL('./riv-layouts.wasm', import.meta.url),
   /* @__PURE__ */ new URL('./riv-data.wasm', import.meta.url),
   /* @__PURE__ */ new URL('./riv-nested.wasm', import.meta.url),
+  /* @__PURE__ */ new URL('./riv-watermark.wasm', import.meta.url),
 ]
 let core: string
 export const address = (url?: string) => (core = url ?? near.href)

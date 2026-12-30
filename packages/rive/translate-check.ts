@@ -6,9 +6,9 @@ const wasm = (file: string) => new WebAssembly.Module(readFileSync(file))
 const compiler = wasm('packages/core/dist/rive-compile.wasm')
 const translator = wasm(`${out}/riv.wasm`)
 const key = new TextDecoder().decode(WebAssembly.Module.customSections(translator, 'build')[0])
-const parts = ['text', 'layouts', 'data', 'nested'].map(name => wasm(`${out}/riv-${name}.wasm`))
+const parts = ['text', 'layouts', 'data', 'nested', 'watermark'].map(name => wasm(`${out}/riv-${name}.wasm`))
 function program(module: WebAssembly.Module, data: Buffer) {
-  const x = new WebAssembly.Instance(module).exports as WebAssembly.Exports & {
+  const x = new WebAssembly.Instance(module, module === compiler ? { env: { memory: new WebAssembly.Memory({ initial: 32, maximum: 32768 }), progress() {} } } : {}).exports as WebAssembly.Exports & {
     memory: WebAssembly.Memory
     blood_alloc(n: number, align: number): number
     rc_parts(p: number, n: number): number

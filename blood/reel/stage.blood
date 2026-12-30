@@ -26,6 +26,7 @@ pub struct Stage {
     priv drawn: f32
     /// Its machine, if it has one.
     priv acting: Option<Acting>
+    priv intro: Vec<Intro>
     priv program: prog.Program
     priv runner: prog.Runner
     priv list: dlist.List
@@ -36,32 +37,52 @@ pub struct Stage {
 /// A program and, if present, its machine table.
 priv fn opened(data: [u8]) -> Option<(prog.Program, Option<states.Table>)> {
     let .Some(p) = move prog.load(data) else { return .None }
-    if !states.BUILT {
-        if !prog.EXTRA && std.bytes.load_u32_le(data, 0) >= 2 { return .None }
-        return .Some((move p, .None))
-    }
     // Between the head and the streams: a word for JavaScript, how long the table is, and the table.
     if std.bytes.load_u32_le(data, 0) < 2 { return .Some((move p, .None)) }
     let at = prog.HEAD + 8
-    let len = std.bytes.load_u32_le(data, at - 4).to_u64()
-    if at + len > data.len { return .None }
+    let word = std.bytes.load_u32_le(data, at - 4)
+    if !INTRO && word >= 0x80000000 { return .None }
+    if !states.BUILT {
+        if !prog.EXTRA { return .None }
+        return .Some((move p, .None))
+    }
+    let len = (word & 0x7FFFFFFF).to_u64()
+    if word == 0x80000000 { return .Some((move p, .None)) }
+    if at + len > prog.HEAD + std.bytes.load_u32_le(data, 0).to_u64() * 4 { return .None }
     let .Some(t) = move states.load(data[at..at + len], p) else { return .None }
     .Some((move p, .Some(move t)))
 }
 
 pub fn Stage.new(data: [u8]) -> Option<Stage> {
     let .Some((p, t)) = move opened(data) else { return .None }
+    let intro: Vec<Intro> = []
+    if INTRO && std.bytes.load_u32_le(data, 0) >= 2 {
+        let word = std.bytes.load_u32_le(data, prog.HEAD + 4)
+        if word >= 0x80000000 {
+            let end = prog.HEAD + std.bytes.load_u32_le(data, 0).to_u64() * 4
+            let at = prog.HEAD + 8 + ((word & 0x7FFFFFFF).to_u64() + 3) / 4 * 4
+            if at >= end { return .None }
+            let .Some((program, .Some(table))) = move opened(data[at..end]) else { return .None }
+            let runner = prog.Runner.new(program)
+            let live = states.Live.new(table, program, mut runner)
+            live.step(table, program, mut runner, 0.0)
+            intro.push(Intro { program, runner, live, table, last: .None, elapsed: 0.0, finished: false, started: false })
+        }
+    }
     let c = times(p)
     let r = prog.Runner.new(p)
     let acts = acting(move t, p, mut r)
     .Some(Stage {
         clock: playback.Player.new(c.1, c.2, c.0), size: geom.vec2(p.width, p.height), width: 0, height: 0, mat: geom.IDENTITY, dirty: true, done: false, drawn: 0.0
-        acting: move acts, runner: move r, program: move p, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: raster.Surface.new()
+        intro, acting: move acts, runner: move r, program: move p, list: dlist.List.new(), renderer: raster.Renderer.new(), surface: raster.Surface.new()
     })
 }
 
 /// Whether its machine plays it instead of the clock.
 priv fn Stage.acts(s: Stage) -> bool { states.BUILT && (if s.acting is .Some(a) { a.on } else { false }) }
+
+priv const INTRO: bool = states.BUILT && prog.EXTRA && !prog.SHEET
+priv fn Stage.marked(s: Stage) -> bool { INTRO && !s.intro.is_empty() }
 
 pub fn Stage.about(s: Stage) -> [f32; 5] { let (fps, first, last) = times(s.program); [s.size.x, s.size.y, fps, first, last] }
 
@@ -89,6 +110,7 @@ pub fn Stage.view(mut s: Stage, width: u32, height: u32, fit: u32, ax: f32, ay: 
 }
 
 pub fn Stage.command(mut s: Stage, cmd: u32, a: f32, b: f32) -> bool {
+    if s.marked() && (cmd == playback.PAUSE || cmd == HALT || cmd == playback.LEAVE) { s.intro[0].last = .None }
     if dlist.built(dlist.BACKDROP) && (cmd == playback.LEAVE || cmd == playback.PAUSE) { s.surface.rest() }
     // To play, stop, seek, or have another segment.
     if cmd is 1 | 2 | 3 | 6 | 10 { s.done = false }
@@ -103,14 +125,27 @@ pub fn Stage.command(mut s: Stage, cmd: u32, a: f32, b: f32) -> bool {
 }
 
 pub fn Stage.tick(mut s: Stage, now: f64) -> u32 {
+    let intro = s.marked()
+    if intro {
+        let runs = if s.acting is .Some(m) && m.on { !m.held && !m.calm } else { s.clock.is_playing() }
+        if !runs { return if s.dirty { NEEDS_RENDER } else { 0 } }
+        s.dirty = true
+        if s.intro[0].finished { s.intro.clear(); intro = false } else { s.intro[0].advance(now) }
+    }
     if s.acts() {
         let .Some(m) = move std.mem.replace(mut s.acting, .None) else { return 0 }
-        let goes = m.tick(now, s.program, mut s.runner)
+        // Like StateMachineInstance::advanceAndApply, settle the host without moving its clock.
+        let goes = if intro {
+            m.live.step(m.table, s.program, mut s.runner, 0.0)
+            m.last = now
+            true
+        } else { m.tick(now, s.program, mut s.runner) }
         if !goes && dlist.built(dlist.BACKDROP) { s.surface.rest() }
         let events = (if goes { playback.PLAYING } else { 0 }) | (if s.dirty || m.moved(s.runner) { NEEDS_RENDER } else { 0 }) | (if m.live.said.is_empty() { 0 } else { SAID })
         s.acting = .Some(move m)
-        return events
+        return events | if intro { PRE_ROLL } else { 0 }
     }
+    if intro { return playback.PLAYING | NEEDS_RENDER | PRE_ROLL }
     let events = s.clock.tick(now)
     if events & playback.COMPLETED != 0 { s.done = true }
     if dlist.built(dlist.BACKDROP) && events & playback.COMPLETED != 0 { s.surface.rest() }
@@ -124,12 +159,11 @@ pub fn Stage.render(mut s: Stage, fresh: bool, mut px: [u8], mut rect: [i32]) ->
     if rect.len() < 4 || (!prog.SHEET && px.len() != s.width.to_u64() * s.height.to_u64() * 4) { return BAD_ARGUMENT }
     s.dirty = false
     s.drawn = s.frame()
-    if acts {
-        let .Some(m) = move std.mem.replace(mut s.acting, .None) else { return 0 }
-        m.shown(s.runner)
-        s.acting = .Some(move m)
-    } else { s.runner.pose(s.program, 0, s.drawn, 1.0) }
-    s.runner.run(s.program, s.mat, s.width, s.height, mut s.list)
+    if s.marked() && s.intro[0].started {
+        s.intro[0].draw(s.mat, s.width, s.height, mut s.list)
+    } else {
+        s.host(acts)
+    }
     if prog.SHEET { return 1 }
     let d = s.renderer.render(mut s.surface, s.list, mut px, fresh)
     let area = [d.x, d.y, d.w, d.h]
@@ -137,10 +171,20 @@ pub fn Stage.render(mut s: Stage, fresh: bool, mut px: [u8], mut rect: [i32]) ->
     if d.is_empty() { 0 } else { 1 }
 }
 
+priv fn Stage.host(mut s: Stage, acts: bool) {
+    if acts {
+        let .Some(m) = move std.mem.replace(mut s.acting, .None) else { return }
+        m.shown(s.runner)
+        s.acting = .Some(move m)
+    } else { s.runner.pose(s.program, 0, if s.marked() { times(s.program).1 } else { s.drawn }, 1.0) }
+    s.runner.run(s.program, s.mat, s.width, s.height, mut s.list)
+}
+
 /// Image `i` is there.
 pub fn Stage.show_image(mut s: Stage, i: u32, w: u32, h: u32, rgba: [u8]) {
     s.surface.set_image(i, w, h, rgba)
     s.runner.show_image(i, w, h)
+    if s.marked() { for mark in mut s.intro { mark.runner.show_image(i, w, h) } }
     s.dirty = true
 }
 

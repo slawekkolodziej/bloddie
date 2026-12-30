@@ -63,7 +63,7 @@ async function translate(module: WebAssembly.Module, source: Uint8Array, machine
   const facts = Object.fromEntries([...line.matchAll(/(\w+)=(\d+)/g)].map(([, k, v]) => [k!, Number(v)]))
   const needs = partsOf(facts)
   const shape = Object.keys(SHAPES).find(name => needs.every(part => SHAPES[name]!.includes(part)))!
-  const build = `${acts ? 'acts' : 'reel'}-${shape}${CORE[shape] && facts.core ? '-core' : ''}`
+  const build = `${acts || facts.watermark ? 'acts' : 'reel'}-${shape}${CORE[shape] && facts.core ? '-core' : ''}`
   const album = [...line.matchAll(/@(\d+)=(\d+)\+(\d+)/g)].map(([, index, pos, len]) => ({
     index: Number(index), bytes: source.slice(Number(pos), Number(pos) + Number(len)),
   }))

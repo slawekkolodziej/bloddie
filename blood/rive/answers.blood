@@ -213,7 +213,7 @@ priv fn blended(mut w: Work, f: File, m: Machine, x: u32) -> u32 fails { Unfit }
 priv fn about_data(mut w: Work, f: File, z: Ask, mut t: states.Table) -> bool fails { Unfit } {
     if z.kind == 1 || z.op == NEVER { return false }
     let not = false
-    let input = w.input(f, z.input, mut not)?
+    let input = if z.input == NONE { NONE } else { w.input(f, z.input, mut not)? }
     let how = how_of(z.op)
     if z.to != NONE {
         let other = false

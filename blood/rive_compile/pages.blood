@@ -172,6 +172,10 @@ pub fn parts_of(p: prog.Program) -> str {
 /// What it takes to draw a program, as `partsOf` in packages/tiny/parts.ts knows it, and how often it has what decides whether the browser's canvas can draw it:
 /// the most of anything that one of some pictures has, evenly over the first clip of `at`. `area` is how many canvases get painted.
 pub fn facts_of(all: prog.Program, at: prog.Program) -> str {
+    "${drawing_facts(all, .None)} ${samples(at)}"
+}
+
+priv fn samples(at: prog.Program) -> str {
     let (view, w, h) = view_of(at, still.SIDE)
     let (r, l) = (prog.Runner.new(at), dlist.List.new())
     let (clip, draw, area) = (0u32, 0u32, 0.0f32)
@@ -193,15 +197,16 @@ pub fn facts_of(all: prog.Program, at: prog.Program) -> str {
         draw = std.num.max(draw, draws)
         area = geom.max(area, paint / (w * h).to_f32())
     }
-    "${drawing_facts(all)} clip=$clip draw=$draw area=$area"
+    "clip=$clip draw=$draw area=$area"
 }
 
 /// Choosing a raster player needs no sample frames.
-priv fn drawing_facts(all: prog.Program) -> str {
+priv fn drawing_facts(all: prog.Program, intro: Option<Part>) -> str {
     let parts = parts_of(all)
+    if intro is .Some(mark) { parts.push(parts_of(mark.program)) }
     let (stroke, linear, blend) = (if parts.contains("LINES") { 1u32 } else { 0u32 }, if parts.contains("RAMPS") { 1u32 } else { 0u32 }, if parts.contains("FX") { 1u32 } else { 0u32 })
     let soft = if parts.contains("SOFT") { 1u32 } else { 0u32 }
     let (image, mesh) = (if parts.contains("IMAGES") { 1u32 } else { 0u32 }, if parts.contains("MESH") { 1u32 } else { 0u32 })
-    let core = if all.core() { 1u32 } else { 0u32 }
+    let core = if intro is .None && all.core() { 1u32 } else { 0u32 }
     "stroke=$stroke linear=$linear blend=$blend image=$image mesh=$mesh soft=$soft core=$core"
 }

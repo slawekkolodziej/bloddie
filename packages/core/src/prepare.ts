@@ -39,7 +39,7 @@ export interface Prepared {
   /** Why there are none. */
   elementsProblem: string | undefined
   /** For a .riv file: whether a state machine controls it, or why nothing can. */
-  riv?: { acts: boolean; problem?: string }
+  riv?: { acts: boolean; watermark?: boolean; problem?: string }
   /** Its size, as a server sends it. */
   before: number
   report: string
@@ -77,6 +77,7 @@ export async function prepare(file: string, source: Uint8Array, moment: Moment |
   try {
     const { still, stillProblem, elements, elementsProblem, fonts: used, slots, sounds, modules, width, height, riv } = await convert(source, { ...(machine !== undefined && { machine }), ...(load && { load }), ...(fonts && { fonts }), ...(theme && { theme }), ...(moment && { still: moment }), ...(segment && { elements: segment }) })
     Object.assign(it, { fonts: (used ?? []).filter(({ path }) => path), slots, sounds, modules, width, height, elements: elements && apart(elements), elementsProblem, ...(riv && { riv }) })
+    if (riv?.watermark) it.report += ", plays Rive's watermark first (a paid-plan export has none)"
     if (!moment) return it
     let svg = still?.svg ?? ''
     const small = imagesIn(svg) > MAX_IMAGES

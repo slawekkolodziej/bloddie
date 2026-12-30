@@ -209,7 +209,7 @@ pub struct File {
     /// Nodes for inputs of the machines inside, and which those are, counted after the inputs of the outermost.
     pub feeds: Vec<(u32, u32)>
     /// Rive's runtime plays a watermark before it.
-    pub marked: bool
+    pub marked: Option<u32>
 }
 /// Where a layout puts a node: `x` and `y` come before its own place, and the rest after it.
 @derive(Copy, Eq, Show)
@@ -219,7 +219,7 @@ pub const NO_FIT: Fit = Fit { x: 0.0, y: 0.0, dx: 0.0, dy: 0.0, sx: 1.0, sy: 1.0
 pub const PROPERTY: u32 = 100_000
 
 pub fn File.empty() -> File {
-    File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], parts: [], links: [], asks: [], acts: [], inputs: [], listeners: [], crews: [], tags: [], names: [], words: Map.new(), letters: [], fonts: Map.new(), assets: [], nets: [], feels: false, minor: 0, fits: Map.new(), gone: Set.new(), odd: "", lacks: [], models: [], fields: [], things: [], facts: [], choices: [], marks: [], lists: [], items: [], refs: [], steps: [], binds: [], convs: [], members: [], tokens: [], curves: [], known: Map.new(), firsts: [], contexts: [], settled: [], whole: NONE, levels: [], players: [], slides: [], sticks: [], swapped: Set.new(), feeds: [], marked: false }
+    File { boards: [], nodes: [], orders: [], vals: [], anims: [], tracks: [], keys: [], machines: [], layers: [], states: [], parts: [], links: [], asks: [], acts: [], inputs: [], listeners: [], crews: [], tags: [], names: [], words: Map.new(), letters: [], fonts: Map.new(), assets: [], nets: [], feels: false, minor: 0, fits: Map.new(), gone: Set.new(), odd: "", lacks: [], models: [], fields: [], things: [], facts: [], choices: [], marks: [], lists: [], items: [], refs: [], steps: [], binds: [], convs: [], members: [], tokens: [], curves: [], known: Map.new(), firsts: [], contexts: [], settled: [], whole: NONE, levels: [], players: [], slides: [], sticks: [], swapped: Set.new(), feeds: [], marked: .None }
 }
 
 /// What of a machine is from the outermost artboard.

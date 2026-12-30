@@ -150,8 +150,24 @@ pub fn translate(f: File, board: u32, anims: [u32], keep: bool) -> prog.Program 
 
 /// The same with a machine of the artboard, whose animations follow those that are asked for.
 pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (prog.Program, states.Table) fails { Unfit } {
+    if f.marked is .Some(_) { fail Unfit { reason: "it needs Rive's watermark" } }
+    build_board(f, board, anims, machine, keep, .None)?
+}
+
+/// Compile the manifest's machine in an independent instance, before unfolding the host.
+@inline(never)
+pub fn watermark(f: File, board: u32, host: u32) -> (prog.Program, states.Table) fails { Unfit } {
+    if board >= f.boards.len() || host >= f.boards.len() { fail Unfit { reason: "the watermark artboard is missing" } }
+    if f.first_machine(board) == NONE { fail Unfit { reason: "its watermark has no state machine" } }
+    let at = f.nodes[f.boards[host].nodes.at].vals
+    let size = geom.vec2(f32.from_bits(f.vals[at + BOARD_W]), f32.from_bits(f.vals[at + BOARD_H]))
+    let own = f.clone()
+    own.unfold(board)
+    build_board(own, board, [], own.first_machine(board), false, .Some(size))?
+}
+
+priv fn build_board(f: File, board: u32, anims: [u32], machine: u32, keep: bool, host: Option<geom.Vec2>) -> (prog.Program, states.Table) fails { Unfit } {
     if board >= f.boards.len() { fail Unfit { reason: "there is no such artboard" } }
-    if f.marked { fail Unfit { reason: "it needs Rive's watermark, and only Rive's own runtime shows that" } }
     let a = f.boards[board]
     if has_inner(f, a) && f.whole != board { fail Unfit { reason: lacking([92]) } }
     let missing = f.missing(board)
@@ -186,22 +202,27 @@ pub fn make(f: File, board: u32, anims: [u32], machine: u32, keep: bool) -> (pro
         // Not in the file of whoever asks: another machine may change other things.
         let own = f.clone()
         flows(mut w, mut own, a, all)?
-        return completed(move w, own, board, all, machine)?
+        return completed(move w, own, board, all, machine, host)?
     }
-    completed(move w, f, board, all, machine)?
+    completed(move w, f, board, all, machine, host)?
 }
 
-priv fn completed(move w: Work, f: File, board: u32, all: Vec<u32>, machine: u32) -> (prog.Program, states.Table) fails { Unfit } {
+priv fn completed(move w: Work, f: File, board: u32, all: Vec<u32>, machine: u32, host: Option<geom.Vec2>) -> (prog.Program, states.Table) fails { Unfit } {
     let a = f.boards[board]
     let root = a.nodes.at
     let (wide, high) = (reg(mut w, f, root, BOARD_W), reg(mut w, f, root, BOARD_H))
     w.b.p.width = w.b.first(wide)
     w.b.p.height = w.b.first(high)
     if !(w.b.p.width > 0.0 && w.b.p.height > 0.0) { fail Unfit { reason: "its artboard has no size" } }
+    if host is .Some(size) { backdrop(mut w, size)? }
     if f.whole == board { steer(mut w, f, a, all)? }
     places(mut w, f, a, [])?
     let clips = set_in(w, f, root, CLIPS) != 0
-    if clips { w.b.draw(prog.FRAME, [wide, high]) }
+    if clips && host is .Some(_) {
+        let zero = w.zero
+        let path = box(mut w, zero, zero, wide, high, [zero; 4])
+        w.b.draw(prog.CLIP, [path, w.seats[0], 0])
+    } else if clips { w.b.draw(prog.FRAME, [wide, high]) }
     background(mut w, f, root, wide, high)?
     pictures(mut w, f, a, 0)?
     if clips { w.b.draw(prog.UNCLIP, []) }
@@ -213,6 +234,22 @@ priv fn completed(move w: Work, f: File, board: u32, all: Vec<u32>, machine: u32
     if empty { w.b.p.clips.push(prog.Clip { fps: 60.0, start: 0.0, end: 60.0, speed: 1.0, loops: .Once, steps: false, channels: prog.Span { at: 0, len: 0 } }) }
     let Work { b, .. } = move w
     (b.finish(), t)
+}
+
+/// Fit the watermark once in host coordinates, before the page applies its own fit.
+@inline(never)
+priv fn backdrop(mut w: Work, size: geom.Vec2) fails { Unfit } {
+    let (x, y) = (w.b.p.width, w.b.p.height)
+    let k = geom.min(size.x / x, size.y / y)
+    if !(k > 0.0 && k.is_finite()) { fail Unfit { reason: "its watermark does not fit" } }
+    w.b.p.width = size.x
+    w.b.p.height = size.y
+    let (right, bottom, black) = (w.b.number(size.x), w.b.number(size.y), w.b.constant(0xFF000000))
+    let zero = w.zero
+    let path = box(mut w, zero, zero, right, bottom, [zero; 4])
+    w.b.draw(prog.SOLID, [black, w.one])
+    w.b.draw(prog.FILL, [path, w.identity, 0, 0])
+    w.seats[0] = w.b.matrix(geom.Mat.translate((size.x - x * k) * 0.5, (size.y - y * k) * 0.5).mul(geom.Mat.scaling(k, k)))
 }
 
 /// What the file says about a number of a node before anything moves.
