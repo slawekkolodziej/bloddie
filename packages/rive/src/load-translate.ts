@@ -5,6 +5,12 @@ export * from './load-live.ts'
 
 // Literal URLs let bundlers copy the same readers the build plugins use.
 const files: Record<string, URL> = {
+  'acts-shapes-mark': new URL('./plugins/riv/acts-shapes-mark.wasm', import.meta.url),
+  'acts-lines-mark': new URL('./plugins/riv/acts-lines-mark.wasm', import.meta.url),
+  'acts-drawings-mark': new URL('./plugins/riv/acts-drawings-mark.wasm', import.meta.url),
+  'acts-pictures-mark': new URL('./plugins/riv/acts-pictures-mark.wasm', import.meta.url),
+  'acts-all-mark': new URL('./plugins/riv/acts-all-mark.wasm', import.meta.url),
+  'acts-full-mark': new URL('./plugins/riv/acts-full-mark.wasm', import.meta.url),
   'acts-shapes': new URL('./plugins/riv/acts-shapes.wasm', import.meta.url),
   'acts-shapes-core': new URL('./plugins/riv/acts-shapes-core.wasm', import.meta.url),
   'acts-lines': new URL('./plugins/riv/acts-lines.wasm', import.meta.url),

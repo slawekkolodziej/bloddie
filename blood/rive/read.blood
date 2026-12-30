@@ -137,6 +137,14 @@ pub fn read(data: [u8]) -> File fails { Error } {
 
 /// Also finds the first artboard with this name. An empty name selects the first board. NONE means the name was missing.
 pub fn read_board(data: [u8], board: [u8]) -> (File, u32) fails { Error } {
+    let (file, selected) = move parse(data, board)?
+    // Files often declare unused models. Only bindings and paths can refer to their instances.
+    if !file.refs.is_empty() { settle_data(mut file) }
+    settle_choices(mut file)
+    (move file, selected)
+}
+
+priv fn parse(data: [u8], board: [u8]) -> (File, u32) fails { Error } {
     if data.len < 8 || data[0] != 'R' || data[1] != 'I' || data[2] != 'V' || data[3] != 'E' { fail .NotRive }
     let r = Reader {
         at: 4, short: false, kinds: Vec.filled<u8>(MOST_KEYS, 0), keys: [], values: [], spots: []
@@ -194,7 +202,6 @@ pub fn read_board(data: [u8], board: [u8]) -> (File, u32) fails { Error } {
     if r.short { fail .Damaged }
     let Reader { file, .. } = move r
     connect(mut file)
-    settle_data(mut file)
     (move file, selected)
 }
 

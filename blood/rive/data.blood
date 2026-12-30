@@ -261,6 +261,7 @@ pub fn Reader.side(mut r: Reader, data: [u8], type: u32) -> bool {
 }
 
 /// Once all is read: which thing the values name that are things, and what is not in the file.
+@inline(never)
 priv fn settle_data(mut f: File) {
     let first: Vec<Vec<u32>> = []
     for _ in 0..f.models.len() { first.push([]) }
@@ -288,6 +289,9 @@ priv fn settle_data(mut f: File) {
         }
     }
     for m in first { f.firsts.push(m[0]) }
+}
+
+priv fn settle_choices(mut f: File) {
     // Choices of nodes, and all that animations make of them, are told by their names from here on.
     for i in 0..f.nodes.len() { let n = f.nodes[i]; if n.type == 616 { f.vals[n.vals + VALUE] = f.told(.Choice, f.vals[n.vals + VALUE], f.vals[n.vals + VALUE + 1]) } }
     for i in 0..f.tracks.len() {

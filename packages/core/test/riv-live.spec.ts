@@ -12,6 +12,7 @@ const tag = (id: string, src: string, more = '') => `<bloddie-player id="${id}" 
 const pages: Record<string, [script: string, body: string]> = {
   alone: [`import 'bloddie/riv'`, tag('door', './files/door.riv')],
   marked: [`import 'bloddie/riv'`, tag('mark', './files/marked.riv')],
+  skipped: [`import 'bloddie/riv'`, tag('bare', './files/bare.riv') + tag('missing', './files/missing.riv')],
   'marked-built': ['', tag('mark', './marked.riv', 'state-machine="false"')],
   preview: [`import 'bloddie/riv'`, tag('still', './files/still.riv') + tag('door', './files/door.riv')],
   // In a bundle, both run before the page is looked at once more.
@@ -55,6 +56,8 @@ test.beforeAll(async ({ browserName }) => {
   mkdirSync(`${at}public/files`, { recursive: true })
   writeFileSync(`${at}public/files/still.riv`, stillSquare())
   writeFileSync(`${at}public/files/marked.riv`, marked())
+  writeFileSync(`${at}public/files/bare.riv`, marked(false))
+  writeFileSync(`${at}public/files/missing.riv`, marked(true, 4))
   writeFileSync(`${at}marked.riv`, marked())
   for (const [name, data] of Object.entries({ photo: photo(), row: row(), bent: bent(), curtain: curtain(), door: door(), gate: gate(), glow: glow(), inside: inside(), lamp: lamp(), letter: letter(), slide: slide(), words: words(), damaged: door().subarray(0, 90) })) writeFileSync(`${at}public/files/${name}.riv`, data)
   writeFileSync(`${at}door.riv`, door())
@@ -92,6 +95,14 @@ for (const name of ['alone', 'before', 'after', 'late', 'lottie', 'built/compile
     expect(wrong.filter((text) => !/late|lottie/.test(name) || !/^bloddie:/.test(text))).toEqual([])
   })
 }
+
+test('a missing watermark board or a host without a machine needs no watermark download', async ({ page }) => {
+  const { wrong, wasm } = watch(page)
+  await page.goto(`${host.url}skipped.html`)
+  for (const id of ['#bare', '#missing']) await expect.poll(() => colorAt(page, id, 0.25)).toEqual(RED)
+  expect(wasm().some(url => /watermark|-mark/.test(url))).toBe(false)
+  expect(wrong).toEqual([])
+})
 
 test('reduced motion keeps the host still until play starts the watermark', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })

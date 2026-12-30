@@ -14,7 +14,7 @@ Counts restart on another pass. The host estimates the share and reports complet
 
 For `.riv` files, `rc_info` writes a ninth float if there is room. It is 1 when a watermark plays first.
 `rc_parts` bit 16 asks for `riv-watermark.wasm`. The program then reports `watermark=1 core=0`.
-Use an `acts` raster player even when `rc_choose` returns 0 for a loop.
+Use an `acts-*-mark` raster player even when `rc_choose` returns 0 for a loop.
 
 In the program header, bit 31 of the machine table length at byte 44 marks a pre-roll.
 The low 31 bits give the host table length in bytes, zero for a loop.

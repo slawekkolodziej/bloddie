@@ -38,7 +38,8 @@ export const runtime = (build: string, sound = false) => {
 /** The same for programs of .riv files: `acts-` or `reel-`, for files with state machines or without, and what draws them. */
 export const rivRuntime = (build: string) => ({ page: `${dist}riv/page.js`, gate: `${dist}riv/gate.js`, worker: dist + workerFor(build), wasm: `${dist}riv/${build}.wasm` })
 /** With everything, for development. */
-export const RIV_FULL = 'acts-full'
+// Development servers can receive a marked import after the worker starts.
+export const RIV_FULL = 'acts-full-mark'
 
 /** Whether a page or a build with these two players gets them as the base and patches: see docs/decisions/0012-patches.md. Not where the browser draws. */
 export const lends = (compiled: string | undefined, riv: string | undefined) => !!compiled && !!riv && !!levelOf(compiled) && !!levelOf(riv)

@@ -213,6 +213,7 @@ priv fn hold(mut w: Work, f: File, a: Board, i: u32) fails { Unfit } {
 
 /// Joysticks: each shows an animation or two at a part of their length, by where a handle is in its field. That comes before everything takes its place,
 /// so only what the handle needs is worked out for it.
+@inline(never)
 priv fn steer(mut w: Work, f: File, a: Board, anims: Vec<u32>) fails { Unfit } {
     for (s, x, y) in f.sticks {
         let (up, handle) = (f.nodes[s].up, set_in(w, f, s, HANDLE))

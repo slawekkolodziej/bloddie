@@ -82,14 +82,15 @@ For a model inside of another one, write both names: `card/price`.
 
 ## Play a free-plan export
 
-If the file asks for Rive's watermark, the player shows it once before the animation starts.
+If the file asks for Rive's watermark and the host has a state machine, the player shows it once before playback.
 It fits the watermark inside the artboard and fills the margins with black.
 Seeking, changing speed or choosing another state machine won't skip it.
 A paid-plan export has no watermark.
 
 The HTML still shows the host artboard before playback. With reduced motion, you can keep that still.
 When playback starts, the watermark plays in full. CSS alone cannot play these files.
-If the watermark is missing or can't play, the player refuses the file.
+Like Rive, the player skips the watermark if its artboard is missing, is the host itself or has no machine.
+If the watermark uses unsupported features, the player refuses the file.
 
 ## What plays
 

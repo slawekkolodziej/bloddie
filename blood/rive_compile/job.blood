@@ -50,11 +50,12 @@ priv fn with_job(h: u64, f: (mut Job) -> i32) -> i32 {
     }
 }
 
-/// The policy for both build and browser. Only release the host once its required pre-roll is ready.
+/// Only release the host once its required pre-roll is ready.
 @inline(never)
-priv fn attach(f: rive.File, index: u32, selected: u32) -> Part fails { rive.Unfit } {
-    let (program, table) = rive.watermark(f, index, selected)?
-    Part { program, table, anim: .None }
+priv fn attach(f: rive.File, index: u32, selected: u32, mut intro: Option<Part>) -> str {
+    let (program, table) = rive.watermark(f, index, selected) catch { rive.Unfit { reason } => return "it cannot play Rive's watermark: $reason" }
+    intro = .Some(Part { program, table, anim: .None })
+    ""
 }
 
 pub fn open(data: [u8], board: [u8]) -> u64 {
@@ -63,12 +64,7 @@ pub fn open(data: [u8], board: [u8]) -> u64 {
     let (file, problem) = match (move try rive.read_board(data, board)) {
         .Ok((f, selected)) => {
             if selected.to_u64() < f.boards.len() {
-                if f.marked is .Some(index) && index != selected {
-                    match move try attach(f, index, selected) {
-                        .Ok(mark) => intro = .Some(move mark)
-                        .Err(rive.Unfit { reason }) => refused = "it cannot play Rive's watermark: $reason"
-                    }
-                }
+                if f.watermark_for(selected) is .Some(index) { refused = attach(f, index, selected, mut intro) }
                 if refused.is_empty() { f.marked = .None }
                 f.unfold(selected)
             }

@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname } from 'node:path'
 import { gunzipSync, inflateRawSync } from 'node:zlib'
-import { door, glow, GREEN, RED, slide } from '../../rive/test/make.ts'
+import { door, glow, GREEN, marked, RED, slide } from '../../rive/test/make.ts'
 import { FORMAT } from '../../tiny/format.ts'
 import { markup } from '../src/markup.ts'
 import { optimize, type OptimizeOptions } from '../src/optimize.ts'
@@ -20,6 +20,7 @@ const lacking = [[{ ty: 2, ip: 0, op: 120, st: 0, refId: 'gone', ks: {} }], [{ i
 const files: Record<string, string | Uint8Array> = { 'door.riv': door(), 'red.json': file([1, 0, 0]), 'blue.json': file([0, 0, 1], ...(lacking as unknown as [object[], object[]])) }
 const how = { autoplay: true, loop: true }
 files['slide.riv'] = slide()
+files['marked.riv'] = marked()
 files['glow.riv'] = glow()
 /** With a line around it, which the smallest player cannot draw. */
 files['line.json'] = JSON.stringify({ v: '5.9.0', fr: 60, ip: 0, op: 120, w: 100, h: 100, layers: [rect([1, 0, 0], [{ ty: 'st', c: k([0, 0, 1]), o: k(100), w: k(4) }])] })
@@ -207,6 +208,13 @@ test('a .riv loop uses the same worker as a compiled Lottie animation', async ({
   const { wrong, dist } = await open(page, await tag('a', 'slide.riv'))
   await moves(page, 'a')
   expect([wrong, dist()]).toEqual([[], SMALL])
+})
+
+test('a watermark uses its own raster player without a patch', async ({ page }) => {
+  const { wrong, dist } = await open(page, await tag('a', 'marked.riv'))
+  await expect.poll(() => color(page, 'a')).toBe(GREEN.join())
+  expect(dist().filter(name => name.endsWith('.wasm'))).toEqual(['plugins/riv/acts-shapes-mark.wasm'])
+  expect(wrong).toEqual([])
 })
 
 test('a click opens the door with only its core player', async ({ page }) => {
