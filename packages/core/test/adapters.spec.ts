@@ -234,8 +234,8 @@ for (const name of names) {
       await context.close()
     })
 
-    // In this order: the worker, the wasm, the animation, and for the engine a module for its blur.
-    for (const [which, kind, files] of [['priority', 'engine', 6], ['urgent', 'compiled', 3]] as const) test(`${which} starts the downloads in the head, under the names that the player asks for`, async ({ page }) => {
+    // In this order: the worker, engine.wasm, the animation (if not inlined), and the needed wasm-split modules.
+    for (const [which, kind, files] of [['priority', 'engine', 7], ['urgent', 'compiled', 5]] as const) test(`${which} starts the downloads in the head, under the names that the player asks for`, async ({ page }) => {
       test.skip(name === 'esbuild', 'it knows no HTML')
       const { asked, wrong } = watch(page)
       await page.goto(made(name).build + path(name, which))
@@ -258,20 +258,13 @@ for (const name of names) {
     test('the player is in files of its own, each of them once and with a hash in its name', async () => {
       const all = readdirSync(made(name).folder, { recursive: true, encoding: 'utf8' })
       const wasm = all.filter((file) => file.endsWith('.wasm'))
-      const names = new Map(['../../player/dist/', '../dist/compiled/', '../dist/riv/', '../dist/levels/'].flatMap((from) => {
+      const names = new Map(['../../player/dist/', '../dist/compiled/', '../dist/riv/'].flatMap((from) => {
         const folder = new URL(from, import.meta.url)
-        return readdirSync(folder).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(file, folder)).toString('base64'), (/compiled|riv|levels/.exec(from)?.[0].concat('/') ?? '') + file] as const)
+        return readdirSync(folder).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(file, folder)).toString('base64'), (/compiled|riv/.exec(from)?.[0].concat('/') ?? '') + file] as const)
       }))
-      // optimized.js can receive any file from the server at run time. It makes its players of the base and a patch, and has two finished builds for
-      // when that fails. Where the browser draws a program, there are no patches.
-      const levels = [...names.values()].filter((name) => name.startsWith('levels/')).sort()
-      // The door is an import of the site, and has the finished build for it.
-      const marks = [...names.values()].filter(name => name.startsWith('riv/') && name.endsWith('-mark.wasm'))
-      const programs = [...marks, 'riv/acts-full.wasm', 'riv/acts-shapes-core.wasm', 'riv/acts-sheet.wasm', 'riv/reel-sheet.wasm'].sort()
-      expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
-        'compiled/all-slots.wasm', ...(name === 'esbuild' ? [] : ['compiled/all.wasm', 'compiled/clock.wasm', 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/pictures.wasm']), 'compiled/rig.wasm', ...(name === 'esbuild' ? [] : ['compiled/shapes.wasm']),
-        'engine.wasm', 'expr.wasm', 'film.wasm', 'fx.wasm', 'images.wasm', ...levels, 'machine.wasm', 'original.wasm', 'outlines.wasm', 'rare.wasm', ...programs, 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
-      ])
+      const unified = ['acts.wasm', 'drawings.wasm', 'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'lines.wasm', 'machine.wasm', 'original.wasm', 'rare.wasm', 'reel.wasm', 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm']
+      const canvasWasms = name === 'esbuild' ? ['riv/acts-sheet.wasm'] : ['compiled/clock.wasm', 'riv/acts-sheet.wasm', ...(name === 'astro' ? ['riv/reel-sheet.wasm'] : [])]
+      expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([...canvasWasms, ...unified].sort())
       for (const file of all.filter((file) => /\.(wasm|js|json|bin|score)$/.test(file) && !(name === 'esbuild' && file.replace('.js', '') in cases))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
       const scripts = all.filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(made(name).folder, file), 'utf8'))
       expect(scripts.filter((script) => script.includes('AGFzbQ') || script.includes('data:text/javascript'))).toEqual([])
@@ -284,8 +277,9 @@ for (const name of names) {
       test.setTimeout(60_000)
       const compiled = new URL('../dist/compiled/', import.meta.url)
       const players = new Map(readdirSync(compiled).map((file) => [readFileSync(new URL(file, compiled)).toString('base64'), file]))
-      const slots: typeof canvas = [[painted, ['lines-slots.wasm', 'raster-slots.js']]]
-      for (const [i, [it, expected]] of [...canvas, ...slots].entries()) {
+      // Only pure canvas imports emit compiled/clock.wasm + canvas.js; raster and slots use the unified player.
+      const cases = [[canvas[0]![0], ['canvas.js', 'clock.wasm']], [canvas[1]![0], []], [painted, []]] as const
+      for (const [i, [it, expected]] of cases.entries()) {
         const { folder } = await adapters[name]!({ page: it }, `canvas-${name}-${i}`).build()
         const files = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => /\.(js|wasm)$/.test(file))
         expect(files.flatMap((file) => players.get(readFileSync(join(folder, file)).toString('base64')) ?? []).filter((file) => file !== 'page.js').sort()).toEqual(expected)
@@ -317,16 +311,15 @@ for (const name of names) {
         expect(asked.filter(url => url.endsWith('.bin'))).toHaveLength(1)
         expect(page.workers()).toHaveLength(1)
       }
-      if (both) expect(wasm().filter((url) => /engine/.test(url))).toEqual([])
+      if (both) expect(wasm().filter((url) => /original/.test(url))).toEqual([])
       else if (becomes === 'css') {
         expect(wasm()).toEqual([])
         // A script holds it.
         expect(await page.locator('#photo').evaluate((it) => it.shadowRoot!.querySelector<HTMLElement>('div>div>div')!.style.animationPlayState)).toBe('paused')
       } else if (becomes === 'compiled') {
-        // With a .riv file in the app there are two finished builds. Or the base and a patch for each player, if the page knew of both before the
-        // first one started: then even one of them alone is the base and a patch.
-        const mixed = /\.riv\?/.test(app.script ?? '')
-        expect(ids.includes('door') ? [2, 3] : mixed && name !== 'astro' ? [2] : [1]).toContain(new Set(wasm()).size)
+        // Unified player loads engine.wasm + only the exact needed wasm-split modules (lines, reel, acts), never original.wasm.
+        expect(wasm().filter((url) => /original/.test(url))).toEqual([])
+        expect(page.workers()).toHaveLength(1)
       }
       await expect(page.locator(`div:has(>#${ids.includes('line') ? 'line' : 'orbit'})`)).toHaveAttribute('title', 'true')
       if (what === 'a sound button') {
@@ -356,12 +349,12 @@ for (const name of names) {
         const { url, close } = await adapters[name]!({ page: stray(more) }, `stray-${name}-${i}`).dev()
         try {
           await page.goto(url + path(name, 'page'))
-          // esbuild knows no development, so there it is as in every build.
+          // esbuild knows no development, and its unified player plays any stray URL on demand.
           const same = name === 'esbuild' && !more
-          await expect.poll(() => kinds(page), { timeout: 20_000 }).toEqual([['stray', same ? 'nothing' : 'engine']])
+          await expect.poll(() => kinds(page), { timeout: 20_000 }).toEqual([['stray', same ? 'compiled' : 'engine']])
           await page.waitForTimeout(1500)
-          const told = [same ? expect.stringMatching(/This player only plays compiled files, so it can't play a new src/) : expect.stringMatching(/^bloddie: \S*later plays in development, but may not play in a build\. .* add this line to your app: import 'bloddie\/element'$/)]
-          expect(wrong).toEqual(more ? [] : told)
+          const told = [expect.stringMatching(/^bloddie: \S*later plays in development, but may not play in a build\. .* add this line to your app: import 'bloddie\/element'$/)]
+          expect(wrong).toEqual(more || same ? [] : told)
         } finally {
           await page.close()
           await close()

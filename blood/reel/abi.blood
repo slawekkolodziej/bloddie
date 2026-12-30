@@ -4,34 +4,45 @@ namespace reel
 
 priv const STAGE: std.hot.BoxKey<Box<Stage>> = std.hot.box_key<Box<Stage>>()
 
+priv linear struct HeldStage {
+    lease: std.hot.BoxLease<Box<Stage>>
+    stage: Box<Stage>
+}
+
 @inline(never)
-priv fn with_stage(h: u64, f: (mut Stage) -> i32) -> i32 {
-    let .Claimed(ticket) = std.hot.try_box_ticket<Box<Stage>>(h, STAGE) else { return BAD_ID }
-    let (lease, s) = std.hot.box_open<Box<Stage>>(move ticket)
-    let stage = s.view_of_mut()
-    let answer = f(mut stage[0])
-    std.hot.box_restore<Box<Stage>>(move lease, move s)
-    answer
+priv fn check_out_stage(h: u64) -> Option<HeldStage> {
+    let .Claimed(ticket) = std.hot.try_box_ticket<Box<Stage>>(h, STAGE) else { return .None }
+    let (lease, stage) = std.hot.box_open<Box<Stage>>(move ticket)
+    .Some(HeldStage { lease: move lease, stage: move stage })
+}
+
+@inline(never)
+priv fn put_back_stage(move held: HeldStage) {
+    let HeldStage { lease, stage } = move held
+    std.hot.box_restore<Box<Stage>>(move lease, move stage)
 }
 
 priv fn good(yes: bool) -> i32 { if yes { 0 } else { BAD_ARGUMENT } }
 
-@export("tn_load")
-pub fn tn_load(data: [u8]) -> u64 {
-    let .Some(s) = move Stage.new(data) else { return 0 }
+pub fn load_with(data: [u8], modules: u32) -> u64 {
+    let .Some(s) = move Stage.new_with(data, modules) else { return 0 }
     match move std.hot.try_box_new_shared_with_key<Box<Stage>>(Box.new(move s), STAGE) { .Ok(h) => h, .Err(_) => 0 }
 }
+
+@export("tn_load")
+pub fn tn_load(data: [u8]) -> u64 { load_with(data, dlist.ALL_PARTS) }
 
 /// For files that nobody has compiled, whose head says nothing: width, height, frames per second, first and last frame. Answers how many bytes
 /// the names in its state machine have, or 0 if it has none.
 @export("tn_info")
 pub fn tn_info(h: u64, mut out: [f32]) -> i32 {
-    with_stage(h) { mut s =>
-        if out.len() < 5 { return BAD_ARGUMENT }
-        let all = s.about()
-        for i in 0..5u64 { out[i] = all[i] }
-        s.names()
-    }
+    let .Some(held) = check_out_stage(h) else { return BAD_ID }
+    defer put_back_stage(move held)
+    if out.len() < 5 { return BAD_ARGUMENT }
+    let s = held.stage.view_of_mut()
+    let all = s[0].about()
+    for i in 0..5u64 { out[i] = all[i] }
+    s[0].names()
 }
 
 @export("tn_unload")
@@ -43,50 +54,73 @@ pub fn tn_unload(h: u64) {
 
 @export("tn_image")
 pub fn tn_image(h: u64, index: u32, width: u32, height: u32, rgba: [u8]) -> i32 {
-    with_stage(h) { mut s =>
-        if dlist.built(dlist.IMAGES) { s.show_image(index, width, height, rgba) }
-        0
-    }
+    let .Some(held) = check_out_stage(h) else { return BAD_ID }
+    defer put_back_stage(move held)
+    let s = held.stage.view_of_mut()
+    if dlist.has(s[0].renderer.modules, dlist.IMAGES) { s[0].show_image(index, width, height, rgba) }
+    0
 }
 
 /// Where the picture is. `mat` gets that as the six numbers of a matrix, if there is room.
 @export("tn_view")
 pub fn tn_view(h: u64, width: u32, height: u32, fit: u32, ax: f32, ay: f32, unit: f32, mut mat: [f32]) -> i32 {
-    with_stage(h) { mut s =>
-        if !s.view(width, height, fit, ax, ay, unit) { return BAD_ARGUMENT }
-        let m = [s.mat.a, s.mat.b, s.mat.c, s.mat.d, s.mat.tx, s.mat.ty]
-        if mat.len() >= 6 { for i in 0..6u64 { mat[i] = m[i] } }
-        0
-    }
+    let .Some(held) = check_out_stage(h) else { return BAD_ID }
+    defer put_back_stage(move held)
+    let s = held.stage.view_of_mut()
+    if !s[0].view(width, height, fit, ax, ay, unit) { return BAD_ARGUMENT }
+    let m = [s[0].mat.a, s[0].mat.b, s[0].mat.c, s[0].mat.d, s[0].mat.tx, s[0].mat.ty]
+    if mat.len() >= 6 { for i in 0..6u64 { mat[i] = m[i] } }
+    0
 }
 
 @export("tn_command")
-pub fn tn_command(h: u64, cmd: u32, a: f32, b: f32) -> i32 { with_stage(h) { mut s => good(s.command(cmd, a, b)) } }
+pub fn tn_command(h: u64, cmd: u32, a: f32, b: f32) -> i32 {
+    let .Some(held) = check_out_stage(h) else { return BAD_ID }
+    defer put_back_stage(move held)
+    let s = held.stage.view_of_mut()
+    good(s[0].command(cmd, a, b))
+}
 
 /// Moves the clock. `out` gets the frame and the loops that are done.
 @export("tn_tick")
 pub fn tn_tick(h: u64, now_ms: f64, mut out: [f32]) -> i32 {
-    with_stage(h) { mut s =>
-        let events = s.tick(now_ms)
-        if out.len() >= 2 {
-            out[0] = s.frame()
-            out[1] = s.clock.loops_done().to_f32()
-        }
-        events.to_i32()
+    let .Some(held) = check_out_stage(h) else { return BAD_ID }
+    defer put_back_stage(move held)
+    let s = held.stage.view_of_mut()
+    let events = s[0].tick(now_ms)
+    if out.len() >= 2 {
+        out[0] = s[0].frame()
+        out[1] = s[0].clock.loops_done().to_f32()
     }
+    events.to_i32()
 }
 
 /// Draws into `px`, straight RGBA8 that holds the last frame unless `fresh`. `rect` gets what changed. Answers whether
 /// anything did, or whether anybody else has to draw.
 @export("tn_render")
-pub fn tn_render(h: u64, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32 { with_stage(h) { mut s => s.render(fresh != 0, mut px, mut rect) } }
+pub fn tn_render(h: u64, fresh: u32, mut px: [u8], mut rect: [i32]) -> i32 {
+    let .Some(held) = check_out_stage(h) else { return BAD_ID }
+    defer put_back_stage(move held)
+    let s = held.stage.view_of_mut()
+    s[0].render(fresh != 0, mut px, mut rect)
+}
 
 /// For where the browser draws: what the last picture is made of, as `prog.Sheet` writes it, if there is room. Answers how many words that takes.
 @export("tn_sheet")
-pub fn tn_sheet(h: u64, mut out: [u32]) -> i32 { with_stage(h) { mut s => s.sheet(mut out) } }
+pub fn tn_sheet(h: u64, mut out: [u32]) -> i32 {
+    let .Some(held) = check_out_stage(h) else { return BAD_ID }
+    defer put_back_stage(move held)
+    let s = held.stage.view_of_mut()
+    s[0].sheet(mut out)
+}
 
 /// Its state machine. `op`: 1 starts it over, so that nothing moves by itself if `a` is not 0, and answers which kinds of pointer events it needs, as bits:
 /// down, up, moves, entering and leaving. 2 stops it. 3 sets input `a` to `b`. 4 takes what it has to say, four numbers each, and answers how
 /// many of these; see `states.Live`. 5 takes what everything in it is called, for files that nobody has compiled, and 6 answers what input `a` is: 0 a flag, 1 a number, 2 a trigger, 4 a color, 5 a word, which is `rive.mark_of` it. 7 gives color `a / 256` the opacity `a % 256` and the rest of it, `b` as `0xRRGGBB`. 256 and more are pointer events at `a`, `b`, both from 0 to 1.
 @export("tn_machine")
-pub fn tn_machine(h: u64, op: u32, a: f32, b: f32, mut out: [u32]) -> i32 { with_stage(h) { mut s => s.machine(op, a, b, mut out) } }
+pub fn tn_machine(h: u64, op: u32, a: f32, b: f32, mut out: [u32]) -> i32 {
+    let .Some(held) = check_out_stage(h) else { return BAD_ID }
+    defer put_back_stage(move held)
+    let s = held.stage.view_of_mut()
+    s[0].machine(op, a, b, mut out)
+}

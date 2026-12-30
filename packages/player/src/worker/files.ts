@@ -1,6 +1,6 @@
 /** Downloads shared by the Lottie and Rive workers. */
 import { compile, get, insist } from '../download.ts'
-import { filmMask, type Given } from '../protocol.ts'
+import { filmMask, rivMask, type Given } from '../protocol.ts'
 
 export const compiled = new Map<string, Promise<WebAssembly.Module>>()
 /** What the page downloads for the worker. */
@@ -31,6 +31,40 @@ export function once<K, V>(kept: Map<K, Promise<V>>, key: K, make: () => Promise
 /** The first module may already have arrived from the page. */
 export const coreAt = (url: string) => once(compiled, url, async () => (await take('') as WebAssembly.Module | undefined) ?? compile(url))
 
+/** After so long without a byte a download is not coming any more. */
+const SILENCE_MS = 10_000
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
+
+/** Resumable stream for compiled animations with streamed images. */
+function steady(url: string, body: ReadableStream<Uint8Array>) {
+  let from: ReadableStreamDefaultReader<Uint8Array> | undefined = body.getReader()
+  let [got, skip, pause] = [0, 0, 500]
+  return new ReadableStream<Uint8Array>({
+    async pull(to) {
+      for (;;) {
+        try {
+          from ??= (await get(url)).body!.getReader()
+          const next = await Promise.race([from.read(), sleep(SILENCE_MS)])
+          if (!next) throw new TypeError()
+          if (!next.value) return to.close()
+          const rest = next.value.subarray(skip)
+          skip -= next.value.length - rest.length
+          got += rest.length
+          if (rest.length) return to.enqueue(rest)
+        } catch (error) {
+          if ((error as Error)?.constructor === Error) throw error
+          from?.cancel().catch(() => {})
+          from = undefined
+          skip = got
+          await sleep(pause)
+          pause *= 2
+        }
+      }
+    },
+    cancel: () => from?.cancel(),
+  })
+}
+
 const files = new Map<string, Promise<Uint8Array | Response>>()
 const users = new Map<string, number>()
 
@@ -38,7 +72,11 @@ const users = new Map<string, number>()
 export function acquire(url: string) {
   users.set(url, (users.get(url) ?? 0) + 1)
   return once(files, url, async () => {
-    if (MAIN && Number(filmMask(url)) & 64) return get(url)
+    if (MAIN && ((filmMask(url) ?? rivMask(url) ?? 0) & 64)) {
+      const given = (await take(url)) as BodyInit | undefined
+      const body = new Response(given ?? (await get(url)).body).body!
+      return new Response(url.startsWith('data:') ? body : steady(url, body))
+    }
     return new Uint8Array(((await take(url)) as ArrayBuffer | undefined) ?? (await (await get(url)).arrayBuffer()))
   })
 }

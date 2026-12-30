@@ -36,6 +36,7 @@ pub struct Acting {
 }
 
 /// One, or none for a file without a machine.
+@inline(never)
 pub fn acting(move t: Option<states.Table>, p: prog.Program, mut r: prog.Runner) -> Option<Acting> {
     if !states.BUILT { return .None }
     let .Some(table) = move t else { return .None }
@@ -46,6 +47,7 @@ pub fn acting(move t: Option<states.Table>, p: prog.Program, mut r: prog.Runner)
     .Some(Acting { table: move table, live: move live, on: true, calm: false, held: false, speed: 1.0, last: 0.0, moves: move moves, drawn: [] })
 }
 
+@inline(never)
 pub fn Acting.start(mut a: Acting, calm: bool, p: prog.Program, mut r: prog.Runner) -> i32 {
     r.again(p)
     a.live = states.Live.new(a.table, p, mut r)
@@ -63,12 +65,21 @@ pub fn Acting.start(mut a: Acting, calm: bool, p: prog.Program, mut r: prog.Runn
     (if press { 3 } else { 0 }) | if near { 28 } else { 0 }
 }
 
+@inline(never)
 pub fn Acting.command(mut a: Acting, cmd: u32, x: f32) {
     if cmd == playback.PAUSE || cmd == HALT { a.held = true } else if cmd == PLAY { a.held = false } else if cmd == SPEED { a.speed = x.abs() }
     a.last = 0.0
 }
 
+/// Settles the state machine at t=0 without advancing its clock (during watermark intro pre-roll).
+@inline(never)
+pub fn Acting.settle(mut a: Acting, now: f64, p: prog.Program, mut r: prog.Runner) {
+    a.live.step(a.table, p, mut r, 0.0)
+    a.last = now
+}
+
 /// Goes on to `now`. Answers whether it wants to go on after that.
+@inline(never)
 pub fn Acting.tick(mut a: Acting, now: f64, p: prog.Program, mut r: prog.Runner) -> bool {
     let passed = if a.last == 0.0 { 0.0f64 } else { std.num.min(now - a.last, playback.MAX_GAP_MS) }
     a.last = now
@@ -82,11 +93,13 @@ pub fn Acting.tick(mut a: Acting, now: f64, p: prog.Program, mut r: prog.Runner)
     a.live.awake
 }
 
+@inline(never)
 pub fn Acting.moved(a: Acting, r: prog.Runner) -> bool {
     if a.drawn.len() != a.moves.len() { return true }
     for i in 0..a.moves.len() { if r.regs[a.moves[i]] != a.drawn[i] { return true } }
     false
 }
+@inline(never)
 pub fn Acting.shown(mut a: Acting, r: prog.Runner) {
     a.drawn.clear()
     for x in a.moves { a.drawn.push(r.regs[x]) }

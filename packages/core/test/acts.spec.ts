@@ -65,7 +65,7 @@ document.body.insertAdjacentHTML('beforeend', markup(orbit, { id: 'orbit', style
     await page.goto(host.url + adapter.path('pair'))
     await expect.poll(() => kinds(page)).toEqual([['line', 'compiled'], ['orbit', 'engine']])
     expect(page.workers()).toHaveLength(1)
-    for (const part of ['engine', 'original', 'film']) expect(asked.filter(url => url.includes(`/${part}-`) && url.endsWith('.wasm'))).toHaveLength(1)
+    for (const part of ['engine', 'original', 'lines']) expect(asked.filter(url => url.includes(`/${part}-`) && url.endsWith('.wasm'))).toHaveLength(1)
     expect(wrong).toEqual([])
   } finally {
     host.close()
@@ -91,7 +91,7 @@ document.body.insertAdjacentHTML('beforeend', markup(item, { id: 'imported', sty
   try {
     await page.goto(host.url + adapter.path('mixed'))
     await expect.poll(async () => wrong.length ? wrong : kinds(page), { timeout: 8000, message: name }).toEqual([['switch', 'compiled'], ['door', 'riv'], ['imported', 'compiled']])
-    if (!['webpack', 'rspack'].includes(name)) await expect.poll(() => asked.some(url => /rig.*\.wasm/.test(url))).toBe(true)
+    if (!['webpack', 'rspack', 'rsbuild'].includes(name)) await expect.poll(() => asked.some(url => /machine.*\.wasm/.test(url))).toBe(true)
     for (const id of ['switch', 'imported']) {
       await page.locator('#' + id).evaluate((it: any) => {
         it.addEventListener('stateMachineStateEntered', (e: CustomEvent) => it.dataset.state = e.detail.state)
@@ -309,7 +309,8 @@ test('red plays the same random notes on both clocks', async ({ page, browserNam
     page.off('response', collect)
     await Promise.all(read)
     console.log(name, sizes.size, [...sizes.values()].reduce((a, b) => a + b, 0))
-    expect([...sizes.keys()].some(path => path.includes('rig-'))).toBe(name === 'red')
+    expect([...sizes.keys()].some(path => path.includes('machine-'))).toBe(true)
+    expect([...sizes.keys()].some(path => path.includes('original-'))).toBe(name !== 'red')
     expect(pitches.filter(pitch => pitch > 0).length).toBeGreaterThan(7)
     return page.evaluate(() => (window as any).starts as number[][])
   }
@@ -361,8 +362,8 @@ test('a tag with a state machine is compiled, and does what the machine says', a
   expect((await saidBy(page)).at(-1)).toEqual(['Stop'])
   const scripts = all.filter((name) => /\.(js|wasm)$/.test(name)).map((name) => name.replace(/-[\w-]{8}\./, '.'))
   // Firefox does not tell of all that a worker asks for.
-  if (browserName !== 'firefox') expect(scripts.filter((name) => /acts|rig/.test(name)).sort()).toEqual(['acts.js', 'page-acts.js', 'raster-acts.js', 'rig.wasm'])
-  expect(scripts.filter((name) => /engine|machine|worker|element/.test(name))).toEqual([])
+  if (browserName !== 'firefox') expect(scripts.filter((name) => /acts|machine|zip/.test(name)).sort()).toEqual(['acts.js', 'machine.js', 'machine.wasm', 'zip.wasm'])
+  expect(scripts.filter((name) => /original/.test(name))).toEqual([])
   expect(said).toMatch(/switch\.lottie[^\n]*compiled for raster/)
 })
 
@@ -371,10 +372,10 @@ test('what the machine takes is loaded when its file comes near', async ({ page,
   await page.goto(`${site.url}far.html`)
   await expect.poll(() => kinds(page).then((it) => it[0])).toEqual(['line', 'compiled'])
   await page.waitForTimeout(500)
-  expect(all.filter((name) => /^(acts|rig)/.test(name))).toEqual([])
+  expect(all.filter((name) => /^(acts|machine)/.test(name))).toEqual([])
   await page.locator('#switch').scrollIntoViewIfNeeded()
   await expect.poll(() => saidBy(page)).toEqual([['Start'], ['StateEntered', 'a']])
-  if (browserName !== 'firefox') expect(all.filter((name) => /^(acts|rig)/.test(name)).length).toBe(2)
+  if (browserName !== 'firefox') expect(all.filter((name) => /^(acts|machine)/.test(name)).length).toBeGreaterThanOrEqual(3)
 })
 
 

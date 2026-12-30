@@ -76,9 +76,9 @@ test('files draw the same with only the modules they ask for as with everything'
   console.log(`${files.length} files; needed`, used)
   expect(different).toEqual([])
   expect(files.length).toBeGreaterThan(500)
-  // Only pages ask for these, never a file.
-  const { sound, machine, film, none, ...rest } = used
-  expect([sound, machine, film]).toEqual([0, 0, 0])
+  // Only pages or .riv programs ask for these, never a raw Lottie file.
+  const { sound, machine, reel, acts, none, ...rest } = used
+  expect([sound, machine, reel, acts]).toEqual([0, 0, 0, 0])
   for (const count of Object.values(rest)) expect(count).toBeGreaterThan(0)
 })
 

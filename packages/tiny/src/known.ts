@@ -24,9 +24,13 @@ export function know(all: string) {
   BloddiePlayer.Player = knowing(BloddiePlayer.Player)
   // A tag, `bloddie/riv` or `bloddie/optimized` may have brought the element, and the last may still put its own player there. build.ts takes `customElements` out.
   const it = (window.customElements.get('bloddie-player') as typeof BloddiePlayer | undefined) ?? BloddiePlayer
+  ;(it as { films?: Map<string, string> }).films = films
   let Player = it.Player
   Object.defineProperty(it, 'Player', { get: () => knowing(Player), set: (other) => (Player = other) })
 }
 
-const { films: given } = globalThis.document?.querySelector<HTMLScriptElement>('script[data-films]')?.dataset ?? {}
-if (given) know(given)
+const { films: given, compiledOnly } = globalThis.document?.querySelector<HTMLScriptElement>('script[data-films]')?.dataset ?? {}
+if (given) {
+  know(given)
+  if (compiledOnly !== undefined) BloddiePlayer.compiled = true
+}

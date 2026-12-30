@@ -14,8 +14,8 @@ export class BloddiePlayer extends Player {
 
   connectedCallback() {
     // In Chromium a shadow root alone makes all animations in the element start again.
-    // The player for .riv files adds `rivs` and comes for its own. Until then, another player would take the canvas, and the picture would be gone.
-    if (this.hasAttribute('data-css') || (!(BloddiePlayer as { rivs?: unknown }).rivs && /[.-]rivb\b/.test(this.src as string))) return
+    // A browser-canvas .rivb without #riv= waits for riv/page.js. Raster .rivb#riv= plays in the unified worker right away.
+    if (this.hasAttribute('data-css') || (!(BloddiePlayer as { rivs?: unknown }).rivs && /[.-]rivb\b/.test(this.src as string) && !/#riv=/.test(this.src as string))) return
     const known = this.shadowRoot
     super.connectedCallback()
     if (!known) dress(this)

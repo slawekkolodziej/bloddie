@@ -1,6 +1,6 @@
 /** Everything players share on the main thread: the worker, the observers and the page listeners. */
 import { compile, content, get, insist } from './download.ts'
-import { filmMask, Op, type FromWorker, type Given, type Helper, type ToWorker } from './protocol.ts'
+import { filmMask, Op, rivMask, type FromWorker, type Given, type Helper, type ToWorker } from './protocol.ts'
 import type { Stats } from './types.ts'
 
 /** The player side that this module talks to. */
@@ -123,17 +123,41 @@ function bring(url: string, what: Promise<Given>) {
  */
 export function prepare(url: string | undefined, priority?: 'high' | 'low') {
   if (worker) return
-  const film = MAIN && url && filmMask(url)
+  const mask = MAIN && url ? (filmMask(url) ?? rivMask(url)) : undefined
   const early = globalThis.bloddieEarly ?? {}
   if (!coming.length) {
     const own = absolute(config.wasmUrl ?? (config.workerUrl && new URL('./engine.wasm', absolute(config.workerUrl))))
     const core = own ?? new URL('./engine.wasm', import.meta.url).href
-    bring('', compile(core, early[FINISHED && (ACTS || COMPILED_SOUND) ? scripts[0]! : core], urgent ? 'high' : 'low'))
-    if (MAIN && !film) {
-      // Nine in ten files have lines or gradients. Only a build knows that before the file is here.
-      const reader = own ? new URL('./original.wasm', own) : new URL('./original.wasm', import.meta.url)
-      const lines = own ? new URL('./outlines.wasm', own) : new URL('./outlines.wasm', import.meta.url)
-      for (const { href } of [reader, lines]) if (href === reader.href || !globalThis.bloddieEarly || early[href]) bring(href, compile(href, early[href], urgent ? 'high' : 'low'))
+    const prio = urgent ? 'high' : 'low'
+    bring('', compile(core, early[FINISHED && (ACTS || COMPILED_SOUND) ? scripts[0]! : core], prio))
+    if (MAIN) {
+      const preloadUrls = {
+        lines: /* @__PURE__ */ new URL('./lines.wasm', import.meta.url),
+        drawings: /* @__PURE__ */ new URL('./drawings.wasm', import.meta.url),
+        images: /* @__PURE__ */ new URL('./images.wasm', import.meta.url),
+        fx: /* @__PURE__ */ new URL('./fx.wasm', import.meta.url),
+        reel: /* @__PURE__ */ new URL('./reel.wasm', import.meta.url),
+        acts: /* @__PURE__ */ new URL('./acts.wasm', import.meta.url),
+        original: /* @__PURE__ */ new URL('./original.wasm', import.meta.url),
+      }
+      const at = (name: keyof typeof preloadUrls) => (own ? new URL(`./${name}.wasm`, own) : preloadUrls[name]).href
+      const want = new Set<string>()
+      for (const key of Object.keys(early)) if (key.endsWith('.wasm') && key !== core) want.add(key)
+      if (mask !== undefined) {
+        if (mask & (1 << 21)) want.add(at('lines'))
+        if (mask & ((1 << 19) | (1 << 20) | (1 << 23) | 2 | (1 << 26))) want.add(at('drawings'))
+        if (mask & (64 | (1 << 25))) want.add(at('images'))
+        if (mask & (2 | (1 << 26))) want.add(at('fx'))
+        if (mask & ((1 << 28) | (1 << 29))) want.add(at('reel'))
+        if (mask & (1 << 29)) want.add(at('acts'))
+      } else {
+        want.add(at('original'))
+        if (!globalThis.bloddieEarly) {
+          want.add(at('lines'))
+          want.add(at('drawings'))
+        }
+      }
+      for (const href of want) bring(href, compile(href, early[href], prio))
     }
     // Browsers download the script of a worker after everything else, unless it is in the HTTP cache by then. What a
     // blob imports is not that late.
@@ -146,8 +170,20 @@ export function prepare(url: string | undefined, priority?: 'high' | 'low') {
     else setTimeout(start, 100)
   }
   // The worker can start playing a film while its images are still arriving.
-  if (MAIN && +film! & 64) return
-  if (url && !coming.includes(url)) bring(url, get(url, early[url], priority).then(content))
+  if (url && !coming.includes(url)) {
+    const streamed = MAIN && mask !== undefined && !!(mask & 64)
+    if (!streamed || early[url]) {
+      bring(url, get(url, early[url], priority).then(streamed ? (r) => {
+        try {
+          const probe = new ReadableStream()
+          structuredClone(probe, { transfer: [probe] })
+          return r.body! as unknown as Given
+        } catch {
+          return r.arrayBuffer()
+        }
+      } : content))
+    }
+  }
 }
 
 function fail(cause: unknown) {
@@ -289,16 +325,6 @@ export function leave(id: number, canvas: Element) {
   byCanvas.delete(canvas)
   sizes?.unobserve(canvas)
   for (const observer of margins.values()) observer.unobserve(canvas)
-}
-
-/** Ends the worker when a larger player replaces this one. Tree-shaken out of single-worker builds. */
-export function close() {
-  worker?.terminate()
-  worker = starting = cached = undefined
-  queue = []
-  transfers = []
-  coming.length = 0
-  statsWaiters.splice(0).forEach((resolve) => resolve({ loaded: 0, playing: 0, visible: 0, scale: 1, renders: 0, drawn: 0, skipped: 0, dropped: 0, busy: 0 }))
 }
 
 export const workerFailure = () => failure

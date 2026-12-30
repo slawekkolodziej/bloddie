@@ -1,8 +1,8 @@
 import { Engine as Player, EngineError, type Acting, type Exports } from './acting.ts'
 import { Animation as Base } from './animation.ts'
-import { extend, loadScore, type instantiate } from './load-translate.ts'
+import { extend, loadScore, type instantiate, type Part } from './load-translate.ts'
 import { headOf, moreOf } from '../../tiny/src/head.ts'
-import { partsOf } from '../../tiny/parts.ts'
+import { partsOf, rendererMask } from '../../tiny/parts.ts'
 import { CORE, SHAPES } from '../parts.ts'
 export * from './acting.ts'
 
@@ -18,6 +18,20 @@ interface Translator {
   rc_program(h: bigint): number
   rc_sound(h: bigint): number
   rc_out(h: bigint, p: number, n: number): number
+}
+
+interface UnifiedReelExports extends WebAssembly.Exports {
+  memory: WebAssembly.Memory
+  blood_alloc(len: number, align: number): number
+  blood_free(ptr: number, len: number): void
+  rl_load(ptr: number, len: number, modules: number): bigint
+  rl_unload(h: bigint): void
+  rl_image(h: bigint, index: number, w: number, height: number, rgba: number, len: number): number
+  rl_view(h: bigint, w: number, height: number, fit: number, ax: number, ay: number, unit: number, mat: number, n: number): number
+  rl_command(h: bigint, cmd: number, a: number, b: number): number
+  rl_tick(h: bigint, now: number, out: number, n: number): number
+  rl_render(h: bigint, fresh: number, px: number, len: number, rect: number, n: number): number
+  rl_machine(h: bigint, op: number, a: number, b: number, out: number, n: number): number
 }
 
 // Only the module survives this call. Copy out before awaiting the player.
@@ -69,11 +83,12 @@ async function translate(module: WebAssembly.Module, source: Uint8Array, machine
   const needs = partsOf(facts)
   const shape = Object.keys(SHAPES).find(name => needs.every(part => SHAPES[name]!.includes(part)))!
   const build = `${acts || facts.watermark ? 'acts' : 'reel'}-${shape}${facts.watermark ? '-mark' : CORE[shape] && facts.core ? '-core' : ''}`
+  const need = rendererMask(needs) | (1 << 28) | ((acts || facts.watermark) ? (1 << 29) : 0)
   const album = [...line.matchAll(/@(\d+)=(\d+)\+(\d+)/g)].map(([, index, pos, len]) => ({
     index: Number(index), bytes: source.slice(Number(pos), Number(pos) + Number(len)),
   }))
   const data = bytes.slice(at + 1)
-  return { build, mask: sound ? mask : mask & ~16, album, data, warnings, loops, speed, bounce, recordings }
+  return { build, need, mask: sound ? mask : mask & ~16, album, data, warnings, loops, speed, bounce, recordings }
 }
 
 // Keep the input, never a translator instance, while waiting for set({ sound: true }).
@@ -89,11 +104,30 @@ async function score(chosen: Awaited<ReturnType<typeof choose>>, source: Uint8Ar
 type Program = Awaited<ReturnType<typeof translate>>
 class Reader extends Player {
   programs = new WeakMap<Uint8Array, Program>()
+  #load: (ptr: number, len: number, mask: number) => bigint
+
+  constructor(raw: UnifiedReelExports) {
+    super({
+      memory: raw.memory,
+      blood_alloc: raw.blood_alloc,
+      blood_free: raw.blood_free,
+      tn_load: (p, n) => raw.rl_load(p, n, 0),
+      tn_unload: (h) => raw.rl_unload(h),
+      tn_image: (h, i, w, height, rgba, len) => raw.rl_image(h, i, w, height, rgba, len),
+      tn_view: (h, w, height, fit, ax, ay, unit, mat, n) => raw.rl_view(h, w, height, fit, ax, ay, unit, mat, n),
+      tn_command: (h, cmd, a, b) => raw.rl_command(h, cmd, a, b),
+      tn_tick: (h, now, out, n) => raw.rl_tick(h, now, out, n),
+      tn_render: (h, fresh, px, len, rect, n) => raw.rl_render(h, fresh, px, len, rect, n),
+      tn_machine: (h, op, a, b, out, n) => raw.rl_machine(h, op, a, b, out, n),
+    } as Exports)
+    this.#load = (p, n, m) => raw.rl_load(p, n, m)
+  }
+
   override async load(input: Uint8Array): Promise<Acting> {
     const program = this.programs.get(input)
     if (!program) return super.load(input)
-    const { data, album, warnings, loops, speed, bounce } = program
-    const h = this.lend(data, p => this.x.tn_load(p, data.length))
+    const { data, album, warnings, loops, speed, bounce, need } = program
+    const h = this.lend(data, p => this.#load(p, data.length, need))
     if (!h) throw new EngineError('Invalid Rive program')
     const { width, height, fps: frameRate, first: firstFrame, last: lastFrame, streams } = headOf(data)
     const { machine: names } = moreOf(data.subarray(streams[4]))
@@ -110,22 +144,26 @@ class Reader extends Player {
   }
 }
 
-// Stage owns one pool. Animations use the normal compiled engine after open.
+const neededParts = (mask: number): Part[] => {
+  const list: Part[] = ['reel']
+  if (mask & (1 << 21)) list.push('lines')
+  if (mask & ((1 << 19) | (1 << 20) | (1 << 23) | 2 | (1 << 26))) list.push('drawings')
+  if (mask & (64 | (1 << 25))) list.push('images')
+  if (mask & (2 | (1 << 26))) list.push('fx')
+  if (mask & (1 << 29)) list.push('acts')
+  return list
+}
+
+// Stage owns one unified engine instance and adds wasm-split modules as files need them.
 export class Engine {
-  readers = new Map<string, Promise<Reader>>()
-  active = new Set<Reader>()
+  reader: Reader | undefined
   loader: Loader
   constructor(loader: Loader) { this.loader = loader }
-  get bytes() { return { length: [...this.active].reduce((n, r) => n + r.bytes.length, 0) } }
+  get bytes() { return { length: this.reader?.bytes.length ?? 0 } }
   async select(source: Uint8Array, machine?: boolean | string | null, sound?: boolean) {
-    const program = await translate(this.loader.module, source, machine, sound)
-    const { build } = program
-    if (!this.readers.has(build)) this.readers.set(build, this.loader.reader(build).then(module => {
-      const reader = new Reader(new WebAssembly.Instance(module).exports as unknown as Exports)
-      this.active.add(reader)
-      return reader
-    }).catch(error => { this.readers.delete(build); throw error }))
-    const reader = await this.readers.get(build)!
+    const [program, core] = await Promise.all([translate(this.loader.module, source, machine, sound), this.loader.engine()])
+    await Promise.all(neededParts(program.need).map((part) => core.extend(part)))
+    const reader = (this.reader ??= new Reader(core.exports as UnifiedReelExports))
     reader.programs.set(program.data, program)
     return { reader, data: program.data }
   }

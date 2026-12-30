@@ -5,7 +5,7 @@ priv const TINY: str = r##"{"v":"5.7.0","fr":62.5,"ip":0,"op":60,"w":100,"h":100
 /// An engine with every module loaded.
 priv fn ready() -> u64 {
     let h = engine_new()
-    assert have(h, dlist.ALL_MODULES) == 0
+    assert have(h, dlist.ALL_PARTS) == 0
     h
 }
 
@@ -23,11 +23,14 @@ test "drawing extensions follow indirect uses even before the first frame" {
         assert usable_parts(bit) == 0
         assert usable_parts(bit | dlist.LINES) == bit | dlist.LINES
     }
-    let all = dlist.WARP | dlist.RAMPS | dlist.LINES
+    let all = dlist.WARP | DRAWINGS | dlist.LINES
     assert drawing_parts(a.comp, dlist.WARP) == all
     assert usable_parts(all) == all
     assert usable_parts(dlist.WARP | dlist.LINES) == dlist.LINES
     assert usable_parts(dlist.WARP | dlist.RAMPS | dlist.IMAGES) == dlist.RAMPS | dlist.IMAGES
+    assert drawing_parts(a.comp, dlist.FX) == dlist.FX | DRAWINGS
+    assert usable_parts(dlist.FX) == 0
+    assert usable_parts(dlist.FX | DRAWINGS) == dlist.FX | DRAWINGS
 }
 
 test "ids are handed out in order and reused after unloading" {
@@ -428,7 +431,7 @@ test "styles nobody touched never show, even if their module comes after a frame
     let r: [i32; 4] = [0; 4]
     let shots: Vec<Vec<u8>> = []
     for step in 0..3 {
-        if step == 1 { assert have(h, dlist.ALL_MODULES) == 0 }
+        if step == 1 { assert have(h, dlist.ALL_PARTS) == 0 }
         for id in 0u32..3 {
             if step == 2 { assert slot(h, id, "fade", "{\"k\":50}") == 0 }
             assert view_size(h, id, 100, 100, 0, 0.5, 0.5, 1.0) == 0

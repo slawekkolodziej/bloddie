@@ -1,5 +1,5 @@
 /** Owns the engine and all animations: takes the page's messages, runs the one frame loop, answers with events. */
-import { Cmd, Listen, Op, type FromWorker, type ToWorker, type WorkerEvents } from '../protocol.ts'
+import { Cmd, filmMask, Listen, Op, rivMask, type FromWorker, type ToWorker, type WorkerEvents } from '../protocol.ts'
 import { Animation, type Surface } from './animation.ts'
 import { learn, pace } from './budget.ts'
 import { Clock as FullClock } from './clock.ts'
@@ -138,9 +138,11 @@ export class Stage {
     })
     this.#animations.set(id, animation)
     const bytes = animation.bytes()
-    const look = (content: string) => foresee(content, this.#wasmUrl)
-    look(animation.url ?? '')
-    bytes.then((data) => data instanceof Uint8Array && look(new TextDecoder('latin1').decode(data))).catch(() => {})
+    if (!MAIN || !animation.url || (filmMask(animation.url) === undefined && rivMask(animation.url) === undefined)) {
+      const look = (content: string) => foresee(content, this.#wasmUrl)
+      look(animation.url ?? '')
+      bytes.then((data) => data instanceof Uint8Array && look(new TextDecoder('latin1').decode(data))).catch(() => {})
+    }
     this.#open(animation, bytes, this.#load())
   }
 

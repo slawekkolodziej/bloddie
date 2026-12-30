@@ -65,18 +65,51 @@ priv fn mix_path(h: u64, l: dlist.List, at: dlist.PathRef, rule: dlist.FillRule)
     mix(mix(even, 1), odd)
 }
 
-priv fn mix_paint(h: u64, l: dlist.List, paint: dlist.Paint) -> u64 {
-    let (inv, stops, alpha, focal): (geom.Mat, dlist.Span, f32, f32) = match paint {
-        .Solid(color) => return mix(h, pack_color(color, 1.0).to_u64())
-        .Linear { inv, stops, alpha } if dlist.built(dlist.RAMPS) => (inv, stops, alpha, 2.0)
-        .Radial { inv, stops, alpha, focal } if dlist.built(dlist.RAMPS) => (inv, stops, alpha, focal)
-        .Stencil { image, inv, color } if dlist.built(dlist.TEXT) => return mix(mix(mix_mat(h, inv), image.to_u64()), pack_color(color, 1.0).to_u64())
-        .Mesh { image, nums, per, alpha } if dlist.built(dlist.MESH) => return mix_mesh(h, l, image, nums, per, alpha)
-        _ => return h
+priv fn mix_paint(h: u64, l: dlist.List, paint: dlist.Paint, modules: u32) -> u64 {
+    match paint {
+        .Solid(color) => mix(h, pack_color(color, 1.0).to_u64())
+        .Linear { inv, stops, alpha } if dlist.has(modules, dlist.RAMPS) => mix_ramp(h, l, inv, stops, alpha, 2.0)
+        .Radial { inv, stops, alpha, focal } if dlist.has(modules, dlist.RAMPS) => mix_ramp(h, l, inv, stops, alpha, focal)
+        .Stencil { image, inv, color } if dlist.has(modules, dlist.TEXT) => mix(mix(mix_mat(h, inv), image.to_u64()), pack_color(color, 1.0).to_u64())
+        .Mesh { image, nums, per, alpha } if dlist.has(modules, dlist.MESH) => mix_mesh(h, l, image, nums, per, alpha)
+        _ => h
     }
+}
+
+@inline(never)
+priv fn mix_ramp(h: u64, l: dlist.List, inv: geom.Mat, stops: dlist.Span, alpha: f32, focal: f32) -> u64 {
     let x = mix_f(mix_mat(h, inv), alpha, focal)
     for s in run_of(l.stops, stops) { x = mix_f(mix_f(mix_f(x, s.at, s.color.r), s.color.g, s.color.b), s.color.a, 0.0) }
     x
+}
+
+@inline(never)
+@overflow(wrap)
+priv fn mark_push_layer(mut scopes: Vec<Scope>, l: dlist.List, i: u64, bounds: geom.Rect, now: Scope, h: u64, modules: u32) -> Scope {
+    scopes.push(now)
+    let reach = scope_of(l, i, modules).reach
+    let layer = area_around(bounds)
+    // Any source counts for a layer that moves pixels, not just those close to the clip.
+    let clip = if reach.whole && !area_is_empty(now.clip) { layer } else { area_intersect(layer, area_sources(now.clip, reach)) }
+    Scope {
+        hash: mix(h, 7)
+        clip
+        reach: add_reach(now.reach, reach)
+        layer
+        whole: if reach.whole && area_is_empty(now.whole) { layer } else { now.whole }
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+priv fn mark_pop_fx(l: dlist.List, fx: dlist.Span, nums: u64, layer: Area, h0: u64, modules: u32) -> (u64, Area, i32) {
+    let h = h0
+    // Effects read the layer's edges.
+    for f in run_of(l.fx, fx) { h = mix(h, f.hash()) }
+    h = mix_area(mix(h, nums), layer)
+    let r = fx_total(l, fx, modules)
+    let carried = std.num.max(std.num.max(r.left, r.right), std.num.max(r.top, r.bottom)) + if r.whole { side_of(layer) } else { 0 }
+    (h, area_spread(layer, r), carried)
 }
 
 /// Where effects draw, all of them together, and how far the widest carries pixels.
@@ -106,10 +139,10 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mu
         let mode = dlist.Blend.Normal
         match l.ops[i] {
             .Fill { path, rule, paint, blend, bounds } => {
-                h = mix_paint(mix_path(h, l, path, rule), l, l.paints[paint.to_u64()])
+                h = mix_paint(mix_path(h, l, path, rule), l, l.paints[paint.to_u64()], modules)
                 own = area_around(bounds)
                 mode = blend
-                if dlist.built(dlist.MESH) && l.paints[paint.to_u64()] is .Mesh { image, per, .. } { mark_mesh(mut images, image, per) }
+                if dlist.has(modules, dlist.MESH) && l.paints[paint.to_u64()] is .Mesh { image, per, .. } { mark_mesh(mut images, image, per) }
             }
             .Image { image, mat, alpha, blend, bounds } => {
                 h = mix_f(mix(mix_mat(h, mat), image.to_u64()), alpha, 0.0)
@@ -121,42 +154,29 @@ priv fn mark_ops(mut marks: Vec<Mark>, mut scopes: Vec<Scope>, l: dlist.List, mu
                 now.hash = mix_path(h, l, path, rule)
                 now.clip = area_intersect(now.clip, area_around(bounds))
             }
-            .Push(bounds) => if dlist.built(dlist.LAYERS) {
-                scopes.push(now)
-                let reach = scope_of(l, i, modules).reach
-                let layer = area_around(bounds)
-                // Any source counts for a layer that moves pixels, not just those close to the clip.
-                let clip = if reach.whole && !area_is_empty(now.clip) { layer } else { area_intersect(layer, area_sources(now.clip, reach)) }
-                now = Scope {
-                    hash: mix(h, 7)
-                    clip
-                    reach: add_reach(now.reach, reach)
-                    layer
-                    whole: if reach.whole && area_is_empty(now.whole) { layer } else { now.whole }
-                }
+            .Push(bounds) => if dlist.has(modules, dlist.LAYERS) {
+                now = mark_push_layer(mut scopes, l, i, bounds, now, h, modules)
             }
             .PopClip => { now = scopes.pop() ?? now }
-            .Pop { alpha, blend, fx, .. } => if dlist.built(dlist.LAYERS) {
+            .Pop { alpha, blend, fx, .. } => if dlist.has(modules, dlist.LAYERS) {
                 let layer = now.layer
                 now = scopes.pop() ?? now
                 h = mix_f(now.hash, alpha, 0.0)
                 own = layer
                 mode = blend
                 if fx.len > 0 {
-                    // Effects read the layer's edges.
-                    for f in run_of(l.fx, fx) { h = mix(h, f.hash()) }
-                    h = mix_area(mix(h, nums), layer)
-                    let r = fx_total(l, fx, modules)
-                    carried = std.num.max(std.num.max(r.left, r.right), std.num.max(r.top, r.bottom)) + if r.whole { side_of(layer) } else { 0 }
-                    own = area_spread(layer, r)
+                    let (fh, fown, fc) = mark_pop_fx(l, fx, nums, layer, h, modules)
+                    h = fh
+                    own = fown
+                    carried = fc
                 }
             }
-            .PopMatte(matte) => if dlist.built(dlist.LAYERS) {
+            .PopMatte(matte) => if dlist.has(modules, dlist.LAYERS) {
                 now = scopes.pop() ?? now
                 h = mix(now.hash, matte.hash())
                 mode = .DstIn
             }
-            .PopMap(m) => if dlist.built(dlist.WARP) {
+            .PopMap(m) => if dlist.has(modules, dlist.WARP) {
                 now = scopes.pop() ?? now
                 h = mix_area(mix(mix(now.hash, nums), m.at.to_u64()), now.layer)
                 mode = .DstIn

@@ -207,7 +207,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
    */
   const open = (file: string, colors: Colors) => compiled(file, { ...colors, slots: true })
   /** Whether scripts can change colors in imports. */
-  const isOpen = () => !app || hasSlots(app.build)
+  const isOpen = () => !app || app.backend === 'raster' || hasSlots(app.build)
 
   /** What compiled imports ask for, and tags on the same page: all of them share one player, whichever chunk comes first. */
   const shared = new Map<string, { path: string; backend: Backend; colors: Colors; free: boolean }>()
@@ -232,7 +232,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
     const plain = ({ film, free, colors }: (typeof both)[number]) => (free && !film.facts.acted && !opens(code, colors) ? { ...film, facts: { ...film.facts, slots: 0 } } : film)
     const { backend, build, notes } = together(both.map(plain), both.map(({ backend }) => backend))
     notes.forEach((note, i) => note && warn(both[i]!.path, `can't use "canvas" and uses "raster" instead: ${note}`))
-    return (app = { backend, build: full ? FULL[backend] + (build.endsWith('-acts') ? '-acts' : '') : build, sound: both.some(({ film }) => !!film.score) })
+    return (app = { backend, build: backend === 'raster' ? 'linked' : full ? FULL[backend] : build, sound: both.some(({ film }) => !!film.score) })
   }
 
   /** For a page with a player of its own: forgets what the others share, until somebody calls the answer. */
@@ -258,7 +258,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
     const some = all.flatMap((it, i) => (made[i]!.program ? [{ ...it, riv: made[i]! }] : []))
     const { build, notes } = rivPlayer(some.map(({ riv }) => riv), some.map(({ render }) => render))
     notes.forEach((note, i) => note && warn(some[i]!.path, `can't use "canvas" and uses "raster" instead: ${note}`))
-    return (rivApp = full ? RIV_FULL : build)
+    return (rivApp = build.endsWith('-sheet') ? (full ? RIV_FULL : build) : 'linked')
   }
 
   /** How to get the fonts that a file lacks. */

@@ -35,7 +35,7 @@ pub fn Player.new(data: [u8]) -> Player {
 
 /// Straight RGBA8. Images without pixels are left out.
 pub fn Player.set_image(mut p: Player, index: u32, width: u32, height: u32, rgba: [u8]) {
-    if index > 0xffff || !dlist.built(dlist.IMAGES) { return }
+    if index > 0xffff || !dlist.has(p.renderer.modules, dlist.IMAGES) { return }
     while p.sizes.len() <= index { p.sizes.push(geom.ORIGIN) }
     p.sizes[index] = geom.vec2(width.to_f32(), height.to_f32())
     p.surface.set_image(index, width, height, rgba)

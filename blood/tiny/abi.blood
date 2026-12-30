@@ -31,8 +31,8 @@ pub fn tn_unload(h: u64) {
 @export("tn_image")
 pub fn tn_image(h: u64, index: u32, width: u32, height: u32, rgba: [u8]) -> i32 {
     with_stage(h) { mut s =>
-        if dlist.built(dlist.IMAGES) {
-            let p = s.player.view_of_mut()
+        let p = s.player.view_of_mut()
+        if dlist.has(p[0].renderer.modules, dlist.IMAGES) {
             p[0].set_image(index, width, height, rgba)
         }
         0

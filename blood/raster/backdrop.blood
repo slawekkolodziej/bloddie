@@ -80,6 +80,7 @@ priv fn decide(mut b: Backdrop, n: u64, canvas: Area) -> u64 {
 }
 
 /// Books `part` as drawn, and answers whether some of it was not yet.
+@inline(never)
 @overflow(wrap)
 priv fn add_part(mut b: Backdrop, part: Area) -> bool {
     let new = false

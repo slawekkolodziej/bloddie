@@ -48,8 +48,8 @@ pub fn Stage.view(mut s: Stage, width: u32, height: u32, fit: u32, ax: f32, ay: 
 
 /// While nothing moves, its memory is of use elsewhere.
 pub fn Stage.rest(mut s: Stage) {
-    if dlist.built(dlist.BACKDROP) {
-        let p = s.player.view_of_mut()
+    let p = s.player.view_of_mut()
+    if dlist.has(p[0].renderer.modules, dlist.BACKDROP) {
         p[0].surface.rest()
     }
 }

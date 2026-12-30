@@ -140,10 +140,10 @@ const color = async (page: Page, id: string) => {
 const shows = (page: Page, id: string, what: string) => expect.poll(() => color(page, id), { message: `${id} is ${what}`, timeout: 20_000 }).toBe({ red: '255,0,0', blue: '0,0,255' }[what])
 const moves = (page: Page, id: string) => page.locator(`#${id}`).evaluate((it: any) => new Promise((done) => { const seen = new Set(); it.player.on('frame', (frame: number) => seen.add(frame).size > 3 && done(true)) }))
 /** The base alone plays what has solid shapes. */
-const SMALL = ['optimized.js', 'plugins/compiled/raster-images-slots.js', 'plugins/levels/base.wasm']
-/** What a file that needs more adds to the base. */
-const patch = (level: string) => [`plugins/levels/${level}.patch.wasm`, 'plugins/levels/patch.js']
-const ENGINE = ['engine.wasm', 'optimized.js', 'original.wasm', 'worker.js']
+const SMALL = ['engine.wasm', 'index.js', 'optimized.js', 'worker.js']
+const ENGINE = ['engine.wasm', 'index.js', 'optimized.js', 'original.wasm', 'worker.js']
+/** Dynamic imports from inside the worker are omitted by Firefox from page request logs. */
+const visible = (urls: string[], browserName?: string) => urls.filter((name) => !/^(film|reel|acts|machine|score)\.js$/.test(name) && !(browserName === 'webkit' && name === 'clock.js'))
 
 test('a machine action changes a solid color theme on the current frame', async ({ page }) => {
   const picture = JSON.parse(file([1, 0, 0]))
@@ -198,8 +198,11 @@ test('compiled dotLottie and Rive machines play independent sounds on one page',
   await expect.poll(() => page.evaluate(() => window.given.all)).toBeGreaterThan(before)
   await fire('stop')
   await expect.poll(() => page.evaluate(() => window.given.open)).toBe(0)
-  expect(asked.some(url => url.endsWith('/raster-acts-sound.js'))).toBe(true)
-  expect(asked.some(url => /\/riv\/acts[^/]*-sound\.js$/.test(url))).toBe(true)
+  expect(asked.some(url => url.endsWith('/sound.js'))).toBe(true)
+  expect(times['score.js']).toBeDefined()
+  expect(asked.some(url => url.endsWith('/machine.wasm'))).toBe(true)
+  expect(asked.some(url => url.endsWith('/acts.wasm'))).toBe(true)
+  expect(page.workers()).toHaveLength(1)
   expect(wrong).toEqual([])
 })
 
@@ -211,7 +214,7 @@ test('a compiled machine starts its sound at the chosen marker and silences it o
   const { asked, wrong } = await open(page, markup(result, { id: 'song', sound: true }))
   const fire = (name: string) => page.locator('#song').evaluate((it: any, name) => it.player.stateMachineFireEvent(name), name)
   await page.locator('#song').click()
-  await expect.poll(() => asked.some(url => url.endsWith('/rig.wasm'))).toBe(true)
+  await expect.poll(() => asked.some(url => url.endsWith('/machine.wasm'))).toBe(true)
   await fire('go')
   await expect.poll(() => page.evaluate(() => window.heard().pitch)).toBeGreaterThan(1150)
   await fire('stop')
@@ -221,7 +224,7 @@ test('a compiled machine starts its sound at the chosen marker and silences it o
   await expect.poll(() => page.evaluate(() => window.heard().pitch)).toBeGreaterThan(1150)
   await page.locator('#song').evaluate((it: any) => it.player.stop())
   await silent()
-  expect(asked.some((url) => url.includes('engine.wasm'))).toBe(false)
+  expect(asked.some((url) => url.includes('original.wasm'))).toBe(false)
   expect(wrong).toEqual([])
 })
 
@@ -252,7 +255,7 @@ for (const path of ['inline', 'embedded', 'beside', 'root', 'archive']) test(`co
   await page.locator('#song').click()
   await page.evaluate(() => (document.querySelector('bloddie-player') as any).player.set({ sound: true, volume: 0.5 }))
   await expect.poll(() => page.evaluate(() => window.heard().level)).toBeGreaterThan(0.1)
-  expect(asked.some((url) => url.includes('engine.wasm'))).toBe(false)
+  expect(asked.some((url) => url.includes('original.wasm'))).toBe(false)
   await page.evaluate(() => (document.querySelector('bloddie-player') as any).player.set({ volume: 0 }))
   await expect.poll(() => page.evaluate(() => window.heard().level)).toBe(0)
   expect(wrong).toEqual([])
@@ -265,7 +268,7 @@ test('a paused compiled image gets sharper on growth and releases the larger siz
     assets: [{ id: 'image', w: 300, h: 300, e: 1, p: uri }] })
   const built = await get('resize.json', { attributes: { render: 'compiled' } })
   expect(built.player).toBe('compiled')
-  spoiled = { 'raster-images-slots.js': data => Buffer.concat([data, Buffer.from(`
+  spoiled = { 'worker.js': data => Buffer.concat([data, Buffer.from(`
     ;{
       const prototype = OffscreenCanvasRenderingContext2D.prototype
       const draw = prototype.drawImage
@@ -318,117 +321,93 @@ test('a Rive timeline stays silent in CSS and repeats its sound when compiled', 
   expect(wrong).toEqual([])
 })
 
-test('a .riv loop uses the same worker as a compiled Lottie animation', async ({ page }) => {
+test('a .riv loop uses the same worker as a compiled Lottie animation', async ({ page, browserName }) => {
   const { wrong, dist } = await open(page, await tag('a', 'slide.riv'))
   await moves(page, 'a')
-  expect([wrong, dist()]).toEqual([[], SMALL])
+  expect([wrong, visible(dist(), browserName)]).toEqual([[], SMALL])
+  expect(page.workers()).toHaveLength(1)
 })
 
-test('a watermark uses its own raster player without a patch', async ({ page }) => {
+test('a watermark uses the unified player with reel and acts modules', async ({ page }) => {
   const { wrong, dist } = await open(page, await tag('a', 'marked.riv'))
   await expect.poll(() => color(page, 'a')).toBe(GREEN.join())
-  expect(dist().filter(name => name.endsWith('.wasm'))).toEqual(['plugins/riv/acts-shapes-mark.wasm'])
+  expect(dist().filter(name => name.endsWith('.wasm'))).toEqual(['acts.wasm', 'engine.wasm', 'reel.wasm'])
+  expect(page.workers()).toHaveLength(1)
   expect(wrong).toEqual([])
 })
 
-test('a click opens the door with only its core player', async ({ page }) => {
+test('a click opens the door with only the needed modules', async ({ page, browserName }) => {
   const { wrong, dist } = await open(page, await tag('a', 'door.riv'))
   await expect(page.locator('#a > img')).toHaveCSS('visibility', 'hidden')
   await expect.poll(() => color(page, 'a')).toBe(RED.join())
   await page.locator('#a').click()
   await expect.poll(() => color(page, 'a')).toBe(GREEN.join())
-  expect([wrong, dist()]).toEqual([[], ['interact.js', 'optimized.js', ...patch('acts-lines'), 'plugins/levels/base.wasm', 'plugins/riv/acts.js'].sort()])
+  expect([wrong, visible(dist(), browserName)]).toEqual([[], [...SMALL, 'acts.wasm', 'interact.js', 'reel.wasm'].sort()])
+  expect(page.workers()).toHaveLength(1)
 })
 
-test('a program below a Lottie loop waits until it comes near', async ({ page }) => {
+test('a program below a Lottie loop waits until it comes near', async ({ page, browserName }) => {
   const { wrong, dist } = await open(page, (await tag('a', 'red.json')) + '<div style="height:3000px"></div>' + (await tag('b', 'door.riv')))
   await moves(page, 'a')
-  expect(dist()).toEqual(SMALL)
+  expect(visible(dist(), browserName)).toEqual(SMALL)
   await page.locator('#b').scrollIntoViewIfNeeded()
   await expect(page.locator('#b > img')).toHaveCSS('visibility', 'hidden')
   await page.locator('#b').click()
   await expect.poll(() => color(page, 'b')).toBe(GREEN.join())
+  expect(page.workers()).toHaveLength(1)
   expect(wrong).toEqual([])
 })
 
-test('near programs with different builds share the larger player instead of loading two patches', async ({ page }) => {
+test('near programs with different needs share one worker and load each module once', async ({ page }) => {
   const { wrong, dist } = await open(page, (await tag('a', 'door.riv')) + (await tag('b', 'glow.riv')))
   for (const id of ['a', 'b']) {
     await expect(page.locator(`#${id} > img`)).toHaveCSS('visibility', 'hidden')
     await page.locator(`#${id}`).click()
     await expect.poll(() => color(page, id)).toBe(GREEN.join())
   }
-  expect(dist().filter((name) => name.endsWith('.wasm'))).toEqual(['plugins/levels/acts-full.patch.wasm', 'plugins/levels/base.wasm'])
+  expect(dist().filter((name) => name.endsWith('.wasm'))).toEqual(['acts.wasm', 'drawings.wasm', 'engine.wasm', 'fx.wasm', 'lines.wasm', 'reel.wasm'])
   expect(page.workers()).toHaveLength(1)
   expect(wrong).toEqual([])
 })
 
-test('a compiled animation plays without the engine', async ({ page }) => {
+test('a compiled animation plays without the raw Lottie reader', async ({ page, browserName }) => {
   const { wrong, dist } = await open(page, await tag('a', 'red.json'))
   await shows(page, 'a', 'red')
   await moves(page, 'a')
-  expect([wrong, dist()]).toEqual([[], SMALL])
+  expect([wrong, visible(dist(), browserName)]).toEqual([[], SMALL])
 })
 
-test('a file that needs more than the base gets one patch when it comes near, and retires the base worker once offscreen', async ({ page }) => {
+test('a file that needs more than the base loads only its missing module in the same worker when it comes near', async ({ page, browserName }) => {
   const { wrong, asked, dist } = await open(page, (await tag('a', 'red.json')) + '<div style="height:3000px"></div>' + (await tag('b', 'line.json')))
   await moves(page, 'a')
-  expect(dist()).toEqual(SMALL)
+  expect(visible(dist(), browserName)).toEqual(SMALL)
   await page.locator('#b').scrollIntoViewIfNeeded()
   await moves(page, 'b')
   await shows(page, 'b', 'red')
-  // #a is now 3000px offscreen, so the base worker is retired and #a switches to the master lines worker.
-  await expect.poll(() => page.workers().length).toBe(1)
+  expect(page.workers()).toHaveLength(1)
   await page.locator('#a').scrollIntoViewIfNeeded()
   await moves(page, 'a')
   await shows(page, 'a', 'red')
   expect(page.workers()).toHaveLength(1)
-  expect([wrong, dist()]).toEqual([[], [...SMALL, ...patch('lines')].sort()])
-  expect(asked.filter((url) => url.endsWith('base.wasm')).length).toBe(1)
+  expect([wrong, visible(dist(), browserName)]).toEqual([[], [...SMALL, 'lines.wasm'].sort()])
+  expect(asked.filter((url) => url.endsWith('engine.wasm')).length).toBe(1)
 })
 
-test('a patch waits for the base only where something plays with the base alone', async ({ page }) => {
-  spoiled = { 'base.wasm': 500 }
-  await open(page, (await tag('a', 'red.json')) + (await tag('b', 'door.riv')))
-  await moves(page, 'a')
-  await expect.poll(() => color(page, 'b')).toBe(RED.join())
-  expect(times['acts-lines.patch.wasm']![0]).toBeGreaterThan(times['base.wasm']![1])
-  times = {}
-  await open(page, await tag('b', 'line.json'))
-  await moves(page, 'b')
-  expect(times['lines.patch.wasm']![0]).toBeLessThan(times['base.wasm']![1])
-  expect(times['patch.js']![0]).toBeLessThan(times['base.wasm']![1])
-})
-
-test('a file plays with a larger player that the page has already, instead of one more', async ({ page }) => {
+test('a file plays with modules the page already loaded, without downloading the worker again', async ({ page, browserName }) => {
   const { wrong, dist } = await open(page, (await tag('b', 'line.json')) + '<div style="height:3000px"></div>' + (await tag('a', 'red.json')))
   await moves(page, 'b')
   await page.locator('#a').scrollIntoViewIfNeeded()
   await moves(page, 'a')
   await shows(page, 'a', 'red')
-  expect([wrong, dist(), await page.evaluate(() => performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('raster-images-slots.js')).length)]).toEqual([[], [...SMALL, ...patch('lines')].sort(), 1])
+  expect(page.workers()).toHaveLength(1)
+  expect([wrong, visible(dist(), browserName), await page.evaluate(() => performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('worker.js')).length)]).toEqual([[], [...SMALL, 'lines.wasm'].sort(), 1])
 })
-
-for (const [what, how] of [['does not arrive', null], ['is for another base', (data: Buffer) => Buffer.concat([data.subarray(0, 4), Buffer.from([1, 2, 3, 4]), data.subarray(8)])], ['is cut off', (data: Buffer) => data.subarray(0, data.length >> 1)]] as const)
-  test(`a patch that ${what} gives the finished build, and the console says so once`, async ({ page }) => {
-    spoiled = { '.patch.wasm': how }
-    const warned: string[] = []
-    page.on('console', (message) => message.type() === 'warning' && warned.push(message.text()))
-    const { wrong, dist } = await open(page, (await tag('a', 'red.json')) + (await tag('b', 'line.json')) + (await tag('c', 'door.riv')))
-    for (const id of ['a', 'b']) await moves(page, id).then(() => shows(page, id, 'red'))
-    await page.locator('#c').click()
-    await expect.poll(() => color(page, 'c')).toBe(GREEN.join())
-    expect(wrong.filter((text) => !/404/.test(text))).toEqual([])
-    expect(warned.filter((text) => text.startsWith('bloddie:')).length).toBe(1)
-    expect(dist().filter((name) => name.endsWith('.wasm') && !name.includes('.patch.'))).toEqual(['plugins/compiled/all-slots.wasm', 'plugins/levels/base.wasm', 'plugins/riv/acts-full.wasm'])
-  })
 
 test('one for the engine gets that, and nothing else', async ({ page, browserName }) => {
   const { wrong, dist } = await open(page, await tag('a', 'blue.json'))
   await shows(page, 'a', 'blue')
   await moves(page, 'a')
-  const seen = dist().filter(name => !(browserName === 'webkit' && name === 'clock.js'))
-  expect([wrong, seen]).toEqual([[], ENGINE])
+  expect([wrong, visible(dist(), browserName)]).toEqual([[], [...ENGINE, 'drawings.wasm', 'lines.wasm'].sort()])
 })
 
 test('CSS moves without a player', async ({ page }) => {
@@ -444,8 +423,8 @@ test('all kinds share a page, also with files that nothing was done to', async (
   for (const id of ['a', 'b', 'd']) await moves(page, id)
   // Firefox omits dynamic worker imports from page requests. The server sees them.
   expect(times['film.js']).toBeDefined()
-  const seen = dist().filter(name => name !== 'film.js' && !(browserName === 'webkit' && name === 'clock.js'))
-  expect([wrong, seen]).toEqual([[], [...ENGINE, 'film.wasm'].sort()])
+  expect([wrong, visible(dist(), browserName)]).toEqual([[], ENGINE])
+  expect(page.workers()).toHaveLength(1)
 })
 
 test('the first picture is there before any script, and nothing moves when the player comes', async ({ page }) => {
@@ -502,7 +481,7 @@ for (const [name, other] of [['bloddie/element', '<script type="module" src="/di
       if (rivs) await expect.poll(() => page.locator('#door').evaluate((it: any) => !!it.player.info)).toBe(true)
       expect(wrong).toEqual([])
       expect(times['film.js']).toBeDefined()
-      expect(dist()).toEqual(expect.arrayContaining([...ENGINE, 'film.wasm']))
+      expect(dist()).toEqual(expect.arrayContaining(ENGINE))
       expect(page.workers()).toHaveLength(rivs ? 2 : 1)
       if (!rivs) return
       // Each has a canvas to itself, whatever came before.
@@ -535,17 +514,14 @@ test('the counters are of all workers together', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => (window as any).count())).toMatchObject({ loaded: 2, playing: 2, visible: 2 })
 })
 
-test('whoever takes another player from "bloddie" hears what to import, once', async ({ page }) => {
+test('importing Player from "bloddie" alongside "bloddie/optimized" shares the single worker without warning', async ({ page }) => {
   const said: string[] = []
   page.on('console', (message) => message.type() === 'warning' && /bloddie/.test(message.text()) && said.push(message.text()))
-  const TELLS = 'bloddie: This page has a second player. Import Player, configure and stats from "bloddie/optimized", not from "bloddie".'
   const use = (what: string) => `<script type="module">import { Player, configure } from '/dist/index.js'\n${what}</script>`
   const PLAYS = `document.querySelectorAll('canvas').forEach((it) => new Player(it, { src: '/blue.json' }))`
-  for (const [scripts, times] of [[PLAYER + use(PLAYS), 1], [use('configure({})') + PLAYER, 1], [PLAYER + use(''), 0], [use(PLAYS), 0]] as const) {
-    said.length = 0
-    await open(page, `<canvas></canvas><canvas></canvas>${await tag('a', 'red.json')}`, scripts)
-    if (scripts.includes(PLAYER)) await moves(page, 'a')
-    await page.waitForTimeout(100)
-    expect(said).toEqual(Array(times).fill(TELLS))
-  }
+  await open(page, `<canvas></canvas><canvas></canvas>${await tag('a', 'red.json')}`, PLAYER + use(PLAYS))
+  await moves(page, 'a')
+  await page.waitForTimeout(100)
+  expect(said).toEqual([])
+  expect(page.workers()).toHaveLength(1)
 })

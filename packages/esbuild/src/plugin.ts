@@ -4,7 +4,7 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import { fileURLToPath } from 'node:url'
 import { QUERY } from '../../core/src/attributes.ts'
 import { choices, type BloddieOptions, type Choices } from '../../core/src/choice.ts'
-import { FULL, lend, lends, RIV_FULL, rivRuntime, runtime } from '../../core/src/compiled.ts'
+import { FULL, RIV_FULL, rivRuntime, runtime } from '../../core/src/compiled.ts'
 import { imported, linkedUrl, styledFor } from '../../core/src/pages.ts'
 import { autoImport, bringsEngine, codeOf, compiledImport, slashes, type Said } from '../../core/src/scripts.ts'
 import { inject } from '../../core/src/styles.ts'
@@ -99,7 +99,7 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
       const code: string[] = []
       for (const [i, said] of saids.map(all.auto.settled).entries()) {
         for (const { path, backend, colors } of said.compiled) all.share(path, backend, colors, true)
-        said.rivs.forEach(all.shareRiv)
+        said.rivs.filter((it) => it.render === 'canvas').forEach(all.shareRiv)
         code.push(sites[i] ? await sites[i].mark(said) : codeOf(said))
       }
       return { compiled: all.shared.size ? (await all.settle(code.join('\n'))).build : full.compiled, riv: all.rivs.size ? await all.settleRiv() : full.riv }
@@ -120,22 +120,21 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
     const start = (page: string, files: string[], call: string) => `import { start } from ${JSON.stringify(page)}\n${files.map((id, i) => `import file${i} from ${JSON.stringify(id)}\n`).join('')}const [workerUrl, wasmUrl, ...films] = [${files.map((_, i) => `file${i}`)}].map((it) => new URL(it, ${base}).href)\nstart(${call})`
     async function app(kind: 'compiled' | 'riv', builds: typeof full, films: ReturnType<Choices['auto']['films']> = []): Promise<Loaded> {
       const sound = serves || !!all.app()?.sound || films.some(({ film }) => film.score)
-      const files = runtime(serves ? FULL.raster + '-acts' : builds.compiled, sound)
-      const { page, worker, wasm, helpers } = kind === 'riv' ? rivRuntime(builds.riv, serves || all.rivSound()) : files
       const known = await Promise.all(films.map(async ({ path, film, loud, colors }) => [out.add(basename(path), (await all.live(path, loud, colors.machine)).data), out.add(`${basename(path, extname(path))}.bin`, film.data)]))
       const scores = films.flatMap(({ path, film }, i) => film.score ? [{ i, id: out.add(basename(path) + '.score', film.score) }] : [])
-      // With both kinds of files in the build, a page that has both makes each player of the base and a patch.
-      const levels: string[] = []
-      const lent = !serves && all.shared.size && all.rivs.size && lends(builds.compiled, builds.riv) ? lend(kind, builds, 'wasmUrl', (path) => `new URL(level${levels.push(out.addFile(path)) - 1}, ${base}).href`) : 'wasmUrl'
-      const extra = helpers.map((path) => ` + '#' + new URL(level${levels.push(out.addFile(path)) - 1}, ${base}).href`).join('')
-      const more = levels.map((id, i) => `import level${i} from ${JSON.stringify(id)}\n`).join('')
       const attach = scores.map(({ i, id }, j) => `import score${j} from ${JSON.stringify(id)}\nfilms[${2 * i + 1}] += '#sound=' + new URL(score${j}, ${base}).href\n`).join('')
-      if (kind === 'compiled' && all.auto.linked) {
+      if (kind === 'riv' && !builds.riv.endsWith('-sheet')) return { contents: `import ${JSON.stringify(element)}`, loader: 'js', resolveDir: root }
+      if (kind === 'compiled' && (all.auto.linked || builds.compiled === 'linked')) {
         const files = known.flat().map((id, i) => `import file${i} from ${JSON.stringify(id)}\n`).join('')
         const urls = known.flat().map((_, i) => `new URL(file${i}, ${base}).href` + (i % 2 ? ` + '${linkedUrl('', films[i >> 1]!.film)}'` : ''))
-        return { contents: `import { start } from ${JSON.stringify(element)}\n${files}const films=[${urls}]\n${attach}start(films.join('|'))`, loader: 'js', resolveDir: root }
+        return { contents: `import { start } from ${JSON.stringify(element)}\n${files}const films=[${urls}]\n${attach}start(films.join('|'), ${!all.auto.linked})`, loader: 'js', resolveDir: root }
       }
-      return { contents: more + start(films.length ? files.films : page, [out.addFile(worker), out.addFile(wasm), ...known.flat()], `{ workerUrl, wasmUrl: ${lent}${extra} }${films.length ? `, films.join('|')` : ''}`).replace('\nstart(', `\n${attach}start(`), loader: 'js', resolveDir: root }
+      const files = runtime(serves ? FULL.canvas : builds.compiled, sound)
+      const { page, worker, wasm, helpers } = kind === 'riv' ? rivRuntime(builds.riv, serves || all.rivSound()) : files
+      const levels: string[] = []
+      const extra = helpers.map((path) => ` + '#' + new URL(level${levels.push(out.addFile(path)) - 1}, ${base}).href`).join('')
+      const more = levels.map((id, i) => `import level${i} from ${JSON.stringify(id)}\n`).join('')
+      return { contents: more + start(films.length ? files.films : page, [out.addFile(worker), out.addFile(wasm), ...known.flat()], `{ workerUrl, wasmUrl: wasmUrl${extra} }${films.length ? `, films.join('|')` : ''}`).replace('\nstart(', `\n${attach}start(`), loader: 'js', resolveDir: root }
     }
 
     resolves(build)
@@ -177,9 +176,9 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
       const path = resolve(root, name)
       const server = host.isServer(side)
       const { put, urls, codeFor } = putting(server)
-      const { all: it, backend, auto, riv } = await imported(path, query, all, put, serves)
+      const { all: it, backend, auto, riv, rivLinked } = await imported(path, query, all, put, serves)
       if (serves) setTimeout(report, 200)
-      const brings = server ? undefined : riv ? RIV_APP : auto ? AUTO : backend ? APP : bringsEngine(`${path}?${query}`) || compiledImport(`${path}?${query}`) ? ELEMENT : undefined
+      const brings = server ? undefined : riv ? RIV_APP : rivLinked ? ELEMENT : auto ? AUTO : backend ? APP : bringsEngine(`${path}?${query}`) || compiledImport(`${path}?${query}`) ? ELEMENT : undefined
       const code = codeFor(it)
       const watched = serves && !server && all.auto.free && process.env.NODE_ENV !== 'production' && autoImport(`${path}?${query}`)
       const gives = watched ? `import { imported } from ${strays}\nconst it = ${code}\nimported(it.src)\nexport default it` : `export default ${code}`

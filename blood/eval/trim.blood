@@ -24,7 +24,7 @@ priv fn is_whole(w: Trim) -> bool { geom.min(w.start, w.end) <= 0.0 && geom.max(
 /// `each`: every path on its own. Otherwise they are one long path, topmost first, measured as they
 /// appear in the modifier's group.
 priv fn trim_items(mut ev: Evaluator, w: Trim, each: bool, first: u64) {
-    if !is_plain(ev) && is_whole(w) { return }
+    if !is_plain(ev) && (is_whole(w) || (LINKED && !has(ev, dlist.LINES))) { return }
     if is_plain(ev) {
         plan_cuts(mut ev, w, each, first)
         return

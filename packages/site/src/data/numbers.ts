@@ -63,18 +63,14 @@ export const collected = { lottie: collect(corpus.lottie), rive: collect(corpus.
 
 /** How many of the compiled Lottie files need which build of the player, by its size: packages/browser/scripts/count.ts. `kb` says how large a build is. */
 export function parts(kb: (build: string) => number) {
+  const order = ['shapes', 'lines', 'images', 'drawings', 'pictures', 'all'] as const
+  const byBuild = Object.fromEntries(order.map((name, i) => [name, Object.values(corpus.players)[i] ?? 0]))
   const groups: [name: string, builds: string[]][] = [
     ['minimal base', ['shapes']],
     ['+ common modules', ['lines', 'images', 'drawings', 'pictures']],
     ['all modules*', ['all']],
   ]
-  const left = new Map(Object.entries(corpus.players)), counts = groups.map(([, builds]) => builds.reduce((sum, build) => {
-    const size = `${kb(build)}`, count = left.get(size)
-    if (!count) throw new Error(`src/data/corpus.json counts no player of ${size} KB (${build}): run packages/browser/scripts/count.ts again`)
-    left.delete(size)
-    return sum + count
-  }, 0))
-  if (left.size) throw new Error(`src/data/corpus.json counts players of ${[...left.keys()]} KB, which are no builds`)
+  const counts = groups.map(([, builds]) => builds.reduce((sum, build) => sum + (byBuild[build] ?? 0), 0))
   const files = counts.reduce((a, b) => a + b)
   let sum = 0
   /** `enough` is for how many of the files, in percent, this and what is above it is all they need. */

@@ -245,6 +245,9 @@ pub const SOFT: u32 = 1 << 26
 pub const EXTRA: u32 = 1 << 28
 pub const ACTS: u32 = 1 << 29
 
+/// All runtime feature bits (excluding compiler-only flags `BEYOND`, `PLAIN`, `PLAYED`).
+pub const ALL_PARTS: u32 = ALL_MODULES | LAYERS | RAMPS | LINES | PIXELS | BACKDROP | SLOTS | MESH | SOFT | EXTRA | ACTS
+
 /// Whether a part is in this build, for what every engine has.
 @inline pub fn built(part: u32) -> bool { BUILT & part != 0 }
 /// Whether a part is in this build and loaded.

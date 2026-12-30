@@ -19,15 +19,25 @@ export const loadMachine = (): Promise<typeof import('./machine.ts')> => script(
 export const loadScore = (): Promise<typeof import('./score.ts')> => script(new URL('./score.js', import.meta.url))
 
 const urls = /* @__PURE__ */ Object.assign({}, moduleUrls, {
-  outlines: /* @__PURE__ */ new URL('./outlines.wasm', import.meta.url),
+  lines: /* @__PURE__ */ new URL('./lines.wasm', import.meta.url),
+  drawings: /* @__PURE__ */ new URL('./drawings.wasm', import.meta.url),
   original: /* @__PURE__ */ new URL('./original.wasm', import.meta.url),
-  film: /* @__PURE__ */ new URL('./film.wasm', import.meta.url),
+  reel: /* @__PURE__ */ new URL('./reel.wasm', import.meta.url),
+  acts: /* @__PURE__ */ new URL('./acts.wasm', import.meta.url),
 })
 export type Part = keyof typeof urls
 export const parts = /* @__PURE__ */ Object.keys(urls) as Part[]
-// Bits 10 through 19 are reserved for the compiler. See dlist.blood. The outlines bring gradients, which have the bit below theirs.
-export const bit = (part: Part) => part === 'outlines' ? 3 << 20 : 1 << (parts.indexOf(part) + (part in moduleUrls ? 0 : 11))
+// Bits 10 through 18 are reserved for the compiler (see dlist.blood). Renderer and reader modules live on bits 19..30.
+export const bit = (part: Part): number =>
+  part === 'lines' ? 1 << 21
+  : part === 'drawings' ? (1 << 19) | (1 << 20) | (1 << 23)
+  : part === 'images' ? 64 | (1 << 25)
+  : part === 'reel' ? 1 << 28
+  : part === 'acts' ? (1 << 28) | (1 << 29)
+  : part === 'original' ? 1 << 30
+  : 1 << parts.indexOf(part)
 export const loadFilm = (): Promise<typeof import('./film.ts')> => script(new URL('./film.js', import.meta.url))
+export const loadReel = (): Promise<typeof import('./reel.ts')> => script(new URL('./reel.js', import.meta.url))
 export const loadActs = (): Promise<typeof import('../../../tiny/src/acts.ts')> => script(new URL('./acts.js', import.meta.url))
 
 /**

@@ -25,7 +25,7 @@ const to = fileURLToPath(new URL('../src/data/measured.json', import.meta.url))
 
 /** What decides how much a page has to download, in bytes of gzip. */
 export function sizes(): Record<string, number> {
-  const all = { canvas: ['player/dist/plugins/compiled/page.js', 'player/dist/plugins/compiled/canvas.js'], compiled: ['player/dist/plugins/compiled/page.js', 'player/dist/plugins/compiled/raster.js', 'player/dist/plugins/compiled/shapes.wasm'], engine: ['player/dist/index.js', 'player/dist/worker.js', 'player/dist/engine.wasm', 'player/dist/original.wasm'] }
+  const all = { canvas: ['player/dist/plugins/compiled/page.js', 'player/dist/plugins/compiled/canvas.js'], compiled: ['player/dist/index.js', 'player/dist/element.js', 'player/dist/worker.js', 'player/dist/film.js', 'player/dist/engine.wasm'], engine: ['player/dist/index.js', 'player/dist/worker.js', 'player/dist/engine.wasm', 'player/dist/original.wasm'] }
   return Object.fromEntries(Object.entries(all).map(([name, files]) => [name, files.reduce((sum, file) => sum + gzipSync(readFileSync(`${root}packages/${file}`), { level: 9 }).length, 0)]))
 }
 

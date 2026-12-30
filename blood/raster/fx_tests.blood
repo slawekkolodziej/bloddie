@@ -400,10 +400,10 @@ test "without the effects module a layer is drawn plainly, and redrawn once the 
     add_pop(mut l, 1.0, .HardMix, [.Shadow { kind: .Outline, color: GREEN, size: 1.0 }])
     let r = Renderer.new()
     let s = Surface.new()
-    r.modules = 0
+    r.modules = dlist.LAYERS
     let px = render_with(mut r, mut s, l)
     assert pixel(px, l, 1, 0) == BLUE_PX && pixel(px, l, 2, 0) == RED_PX
-    r.modules = dlist.ALL_MODULES
+    r.modules = dlist.ALL_PARTS
     assert !r.render(mut s, l, mut px.view_of_mut(), false).is_empty()
     assert px == render_once(l) && pixel(px, l, 1, 0) != BLUE_PX
 }

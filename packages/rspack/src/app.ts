@@ -8,7 +8,7 @@ import { basename, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { LoaderContext } from '@rspack/core'
 import type { Choices } from '../../core/src/choice.ts'
-import { lend, lends, rivRuntime, runtime } from '../../core/src/compiled.ts'
+import { rivRuntime, runtime } from '../../core/src/compiled.ts'
 import { linkedUrl, styledFor } from '../../core/src/pages.ts'
 import { slashes } from '../../core/src/scripts.ts'
 import { codeFor, marked, nameOf } from './output.ts'
@@ -51,17 +51,15 @@ export default async function (this: LoaderContext<{ choices: Choices; element: 
   const riv = slashes(this.resourcePath) === rivRuntime('').page
   const all = riv ? [] : choices.auto.films()
   const sound = !!choices.app()?.sound || all.some(({ film }) => film.score)
-  const files = riv ? choices.rivApp() && rivRuntime(choices.rivApp()!, choices.rivSound()) : choices.app() && runtime(choices.app()!.build, sound)
+  const files = riv ? choices.rivApp() && choices.rivApp()!.endsWith('-sheet') && rivRuntime(choices.rivApp()!, choices.rivSound()) : choices.app() && choices.app()!.backend === 'canvas' && runtime(choices.app()!.build, sound)
+  const known = await Promise.all(all.map(async ({ path, film, loud, colors }) => [url(basename(path), (await choices.live(path, loud, colors.machine)).data), url(`${basename(path, extname(path))}.bin`, film.data) + (choices.auto.linked || choices.app()?.backend !== 'canvas' ? ` + '${linkedUrl('', film)}'` : '') + (film.score ? ` + '#sound=' + ${url(basename(path) + '.score', film.score)}` : '')]))
+  if (!riv && (choices.auto.linked || choices.app()?.backend === 'raster')) return `import { start } from ${JSON.stringify(element)}\nstart(${known.flat().join(` + '|' + `) || "''"}, ${!choices.auto.linked})`
+  if (riv && choices.rivApp() === 'linked') return `import ${JSON.stringify(element)}`
   const runtimeFiles = runtime(choices.app()?.build ?? '', sound)
   const start = `import { start } from ${JSON.stringify(riv ? rivRuntime('', choices.rivSound()).page : all.length ? runtimeFiles.films : runtimeFiles.page)}\n`
   if (!files) return start
   const { worker, wasm } = files
-  const known = await Promise.all(all.map(async ({ path, film, loud, colors }) => [url(basename(path), (await choices.live(path, loud, colors.machine)).data), url(`${basename(path, extname(path))}.bin`, film.data) + (choices.auto.linked ? ` + '${linkedUrl('', film)}'` : '') + (film.score ? ` + '#sound=' + ${url(basename(path) + '.score', film.score)}` : '')]))
-  if (!riv && choices.auto.linked) return `import { start } from ${JSON.stringify(element)}\nstart(${known.flat().join(` + '|' + `) || "''"})`
-  const builds = { compiled: choices.app()?.build, riv: choices.rivApp() }
-  const finished = url(basename(wasm), readFileSync(wasm))
-  // With both kinds of files in the build, a page that has both makes each player of the base and a patch.
-  const wasmUrl = lends(builds.compiled, builds.riv) ? lend(riv ? 'riv' : 'compiled', builds as Record<'compiled' | 'riv', string>, finished, (path) => url(basename(path), readFileSync(path))) : finished
+  const wasmUrl = url(basename(wasm), readFileSync(wasm))
   const extra = files.helpers.map((path) => ` + '#' + ${url(basename(path), readFileSync(path))}`).join('')
   return `${start}start({ workerUrl: ${url(basename(worker), readFileSync(worker))}, wasmUrl: ${wasmUrl}${extra} }${known.length ? `, ${known.flat().join(` + '|' + `)}` : ''})`
 }

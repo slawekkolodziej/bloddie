@@ -77,7 +77,7 @@ pub fn Surface.drop_stencils(mut s: Surface) {
     s.width = 0
 }
 
-pub fn Renderer.new() -> Renderer { Renderer { scratch: new_scratch(), marks: [], scopes: [], parts: [], modules: dlist.ALL_MODULES } }
+pub fn Renderer.new() -> Renderer { Renderer { scratch: new_scratch(), marks: [], scopes: [], parts: [], modules: dlist.ALL_PARTS } }
 
 @inline
 priv fn canvas_area(width: u32, height: u32) -> Area { Area { x0: 0, y0: 0, x1: width.to_i32(), y1: height.to_i32() } }
@@ -165,8 +165,8 @@ priv fn draw_parts(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u
             let base = background(list, part)
             let clip = Clip { layer: NO_AREA, ..plain_clip(part) }
             let from = if base == NO_OP { 0 } else { base }
-            let save = dlist.built(dlist.BACKDROP) && kept > from && add_part(mut s.backdrop, part)
-            if dlist.built(dlist.BACKDROP) && kept > from && !save {
+            let save = dlist.has(r.modules, dlist.BACKDROP) && kept > from && add_part(mut s.backdrop, part)
+            if dlist.has(r.modules, dlist.BACKDROP) && kept > from && !save {
                 touched = part
                 copy_area(mut px, s.backdrop.px, canvas, part)
                 from = kept
@@ -175,7 +175,7 @@ priv fn draw_parts(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u
             let before = r.scratch.scan.room
             r.scratch.stop = if save { kept } else { s.backdrop.still }
             from = replay(mut r.scratch, list, s.images, from, clip, mut px, canvas, mut touched)
-            if dlist.built(dlist.BACKDROP) && save { copy_area(mut s.backdrop.px.view_of_mut(), px, canvas, part) } else { s.backdrop.spent += before - r.scratch.scan.room }
+            if dlist.has(r.modules, dlist.BACKDROP) && save { copy_area(mut s.backdrop.px.view_of_mut(), px, canvas, part) } else { s.backdrop.spent += before - r.scratch.scan.room }
             r.scratch.stop = list.ops.len()
             let _ = replay(mut r.scratch, list, s.images, from, clip, mut px, canvas, mut touched)
             if base == NO_OP { each_row(mut px, canvas, touched, .Finish) }
@@ -187,7 +187,7 @@ priv fn draw_parts(mut r: Renderer, mut s: Surface, list: dlist.List, mut px: [u
         // What lies in several parts was worked on for each. In one go it takes no more than a fresh picture.
         r.parts.clear()
         r.parts.push(area)
-        s.rest()
+        if dlist.has(r.modules, dlist.BACKDROP) { s.rest() }
         kept = 0
     }
 }
@@ -204,8 +204,8 @@ pub fn Renderer.render(mut r: Renderer, mut s: Surface, list: dlist.List, mut px
     r.parts.clear()
     if known { changed(s.marks, r.marks, effects, mut r.parts) } else { redraw(mut r.parts, canvas) }
     if r.parts.len() == 0 { return Damage { x: 0, y: 0, w: 0, h: 0 } }
-    if !known { s.rest() }
-    let kept = if dlist.built(dlist.BACKDROP) && known { prepare_backdrop(r, mut s, list, canvas) } else { 0 }
+    if !known && dlist.has(r.modules, dlist.BACKDROP) { s.rest() }
+    let kept = if dlist.has(r.modules, dlist.BACKDROP) && known { prepare_backdrop(r, mut s, list, canvas) } else { 0 }
     std.mem.swap(mut s.marks, mut r.marks)
     s.width = list.width
     s.height = list.height

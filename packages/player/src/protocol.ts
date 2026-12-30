@@ -4,8 +4,47 @@ import type { AnimationInfo, MachineEvents, PlayerOptions, Stats } from './types
 
 export type { MachineEvents }
 
-/** A raw .bin can need every renderer module. Originals have no film mask. */
-export const filmMask = (url: string) => url.match(/#film=(\d+)/)?.[1] || (/\.bin([?#]|$)/.test(url) && -1)
+const LINES = 1 << 21
+const DRAWINGS = (1 << 19) | (1 << 20) | (1 << 23)
+const IMAGES = 64 | (1 << 25)
+const FX = 2 | (1 << 26)
+const REEL = 1 << 28
+const ACTS = 1 << 29
+const ALL_RENDER = LINES | DRAWINGS | IMAGES | FX
+
+/** Renderer and reader bitmask for a compiled build name (from `.name.bin` or `optimize()`). */
+export function maskOfBuild(build: string): number {
+  const prog = /^(acts|reel)-/.test(build)
+  let mask = prog ? REEL | (build.startsWith('acts-') ? ACTS : 0) : 0
+  const shape = prog ? build.replace(/^(acts|reel)-/, '').replace(/-(core|mark)$/, '') : build.replace(/-acts$/, '').replace(/-slots$/, '')
+  if (shape === 'lines' || shape === 'drawings' || shape === 'pictures' || shape === 'all' || shape === 'full') mask |= LINES
+  if (shape === 'drawings' || shape === 'pictures' || shape === 'all' || shape === 'full') mask |= DRAWINGS
+  if (shape === 'images' || shape === 'pictures' || shape === 'full' || (!prog && shape === 'all')) mask |= IMAGES
+  if (shape === 'all' || shape === 'full') mask |= FX | DRAWINGS
+  return mask
+}
+
+/** Compiled Lottie film mask (`#film=N` or non-program `.bin` / `data:application/octet-stream`), or `undefined` if not one. */
+export function filmMask(url: string): number | undefined {
+  const base = url.split('#sound=')[0]!
+  const explicit = /#film=(\d+)/.exec(base)
+  if (explicit) return +explicit[1]!
+  if (!/^data:application\/octet-stream|\.bin([?#]|$)/.test(base)) return undefined
+  const build = /\.([a-z-]+)\.bin(?:[?#]|$)/.exec(base)?.[1]
+  if (build && /^(acts|reel)-/.test(build)) return undefined
+  return build ? maskOfBuild(build) : ALL_RENDER
+}
+
+/** Compiled Rive program mask (`#riv=N`, `.rivb`, `data:application/x-rivb`, or `.(acts|reel)-*.bin`), or `undefined` if not one. */
+export function rivMask(url: string): number | undefined {
+  const base = url.split('#sound=')[0]!
+  const explicit = /#riv=(\d+)/.exec(base)
+  if (explicit) return +explicit[1]!
+  const build = /\.((?:acts|reel)-[a-z-]+)\.bin(?:[?#]|$)/.exec(base)?.[1]
+  if (build) return maskOfBuild(build)
+  if (/^data:application\/x-rivb|\.rivb([?#]|$)/.test(base)) return REEL | ACTS | ALL_RENDER
+  return undefined
+}
 
 export const enum Op {
   Init,

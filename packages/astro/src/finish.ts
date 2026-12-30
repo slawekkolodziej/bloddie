@@ -144,10 +144,15 @@ export async function finish({ config, root, folder, player, app, live, rivApp, 
         start = `<script type="module" src="${url(basename(live))}" data-films="${films.join('|')}"></script>`
       } else if (compiled && (own || !app)) {
         const player = own ? await choices.settle(codeOf(together)) : choices.app()!
-        const { films: page, worker, wasm, helpers } = runtime(player.build, player.sound)
-        const ours = (path: string) => put(basename(path), readFileSync(path))
-        const films = choices.auto.films().flatMap(({ path, film, colors }) => [urls.get(colors)!, filmUrl(basename(path, extname(path)), film, put)])
-        start = `<script type="module" src="${ours(page)}" data-bloddie data-worker-url="${ours(worker)}" data-wasm-url="${[wasm, ...helpers].map(ours).join('#')}" data-films="${films.join('|')}"></script>`
+        if (player.backend === 'raster' && live) {
+          const films = choices.auto.films().flatMap(({ path, film, colors }) => [urls.get(colors)!, linkedUrl(filmUrl(basename(path, extname(path)), film, put), film)])
+          start = `<script type="module" src="${url(basename(live))}" data-films="${films.join('|')}" data-compiled-only></script>`
+        } else {
+          const { films: page, worker, wasm, helpers } = runtime(player.build, player.sound)
+          const ours = (path: string) => put(basename(path), readFileSync(path))
+          const films = choices.auto.films().flatMap(({ path, film, colors }) => [urls.get(colors)!, filmUrl(basename(path, extname(path)), film, put)])
+          start = `<script type="module" src="${ours(page)}" data-bloddie data-worker-url="${ours(worker)}" data-wasm-url="${[wasm, ...helpers].map(ours).join('#')}" data-films="${films.join('|')}"></script>`
+        }
       } else if (choices.auto.styled()) {
         const css = put('css.js', readFileSync(runtime('').css))
         start = `<script type="module" src="${put('animations.js', `import{start}from"./${css.slice(css.lastIndexOf('/') + 1)}";start(${JSON.stringify(await styledFor(choices, put))})`)}"></script>`

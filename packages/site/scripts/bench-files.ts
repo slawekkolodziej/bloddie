@@ -8,8 +8,8 @@ import { basename, dirname, join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { markup } from 'bloddie/markup'
 import { optimize } from 'bloddie/optimize'
-import { workerFor } from '../../core/src/program.ts'
-import { plain, workerOf } from '../../tiny/parts.ts'
+import { filmModuleNames } from '../../core/src/pages.ts'
+import { maskOfBuild } from '../../tiny/parts.ts'
 import type { Shown } from '../src/scripts/contestants.ts'
 
 /** Same early-fetch snippet that `packages/core/src/early.ts` (`hurry`) emits for `priority` animations. */
@@ -24,7 +24,7 @@ const files = {
 
 rmSync(to, { recursive: true, force: true })
 mkdirSync(join(to, 'files'), { recursive: true })
-cpSync(dirname(require.resolve('bloddie')), join(to, 'bloddie'), { recursive: true, filter: (it) => !/\.(d\.ts|whole\.wasm)$|\/plugins\/(?!compiled|riv|levels)/.test(it) })
+cpSync(dirname(require.resolve('bloddie')), join(to, 'bloddie'), { recursive: true, filter: (it) => !/\.(d\.ts|whole\.wasm)$|\/plugins\/(?!compiled|riv)/.test(it) })
 const packages: Record<string, string[]> = {
   'lottie-web': ['build/player/lottie.min.js', 'build/player/lottie_light.min.js'],
   '@lottiefiles/dotlottie-web': ['dist/index.js', 'dist/dotlottie.worker.js', 'dist/dotlottie-player.simd.wasm', 'dist/dotlottie-player.wasm'],
@@ -48,36 +48,20 @@ for (const [format, names] of Object.entries(files) as [keyof typeof files, stri
   // It needs no player then, and nobody can count its frames.
   if (it.player === 'css') throw new Error(`${file} becomes CSS`)
   const tag = markup(it, attributes)
-  // Single-animation pages (`first/`) use the exact output of the build plugin: page.js, tailored worker, finished wasm and `priority` early fetches.
-  const build = /.*\.([a-z-]+)\.bin(?:[?#]|$)/.exec(it.src)?.[1]
+  // Single-animation pages (`first/`) use the ONE unified player (`engine.wasm` + only the wasm-split modules this animation needs) with `priority` early fetches.
+  const build = /\.([a-z-]+)\.bin(?:[?#]|$)/.exec(it.src)?.[1]
   let head = ''
-  let firstTag = tag.replace('<bloddie-player ', '<bloddie-player priority ').replaceAll('"/bench/files/', '"../files/')
+  const firstTag = tag.replace('<bloddie-player ', '<bloddie-player priority ').replaceAll('"/bench/files/', '"../files/')
   if (build && (it.player === 'compiled' || it.player === 'program')) {
-    const riv = it.player === 'program'
-    const page = `../bloddie/plugins/${riv ? 'riv/page.js' : 'compiled/page.js'}`
-    const worker = `../bloddie/plugins/${riv ? workerFor(build) : `compiled/${workerOf(build)}.js`}`
-    const wasm = `../bloddie/plugins/${riv ? `riv/${build}.wasm` : `compiled/${plain(build)}.wasm`}`
-    const wasmAttr = riv ? `${wasm}#../bloddie/plugins/compiled/interact.js` : wasm
-    let firstSrc = it.src.replace('/bench/files/', '../files/')
-    if (riv) {
-      if (firstSrc.startsWith('data:application/octet-stream')) {
-        firstTag = firstTag.replace('data:application/octet-stream', 'data:application/x-rivb')
-        firstSrc = ''
-      } else {
-        const rivb = basename(it.src).replace(/\.bin$/, '.rivb')
-        cpSync(join(to, 'files', basename(it.src)), join(to, 'files', rivb))
-        firstTag = firstTag.replace(basename(it.src), rivb)
-        firstSrc = `../files/${rivb}`
-      }
-    } else if (firstSrc.startsWith('data:')) {
-      firstSrc = ''
-    }
-    const urgent = [wasm, ...(firstSrc ? [firstSrc] : [])]
-    const early = hurry(urgent, worker, riv ? 'bloddieEarlyRiv' : 'bloddieEarly')
-    head = `<script>${early}</script><script type="module" src="${page}" ${riv ? 'data-bloddie-riv' : 'data-bloddie'} data-worker-url="${worker}" data-wasm-url="${wasmAttr}"></script>`
+    const mask = maskOfBuild(build)
+    const mods = filmModuleNames(mask).map((mod) => `../bloddie/${mod}`)
+    const firstSrc = it.src.startsWith('data:') ? '' : it.src.replace('/bench/files/', '../files/')
+    const urgent = ['../bloddie/engine.wasm', ...mods, ...(firstSrc ? [firstSrc] : [])]
+    const early = hurry(urgent, '../bloddie/worker.js', 'bloddieEarly')
+    head = `<script>${early}</script><link rel="modulepreload" href="../bloddie/index.js"><script type="module" src="../bloddie/optimized.js"></script>`
   }
   shown[format].push({ name, file: `/bench/files/${file}`, tag, head, firstTag })
-  console.log(file, it.player, gzipSync(bytes).length, 'bytes, built', it.src.length)
+  console.log(file, it.player, build ?? '', gzipSync(bytes).length, 'bytes, built', it.src.length)
 }
 cpSync(join(here, 'benchmark/LICENSES.txt'), join(to, 'LICENSES.txt'))
 writeFileSync(join(to, 'files.json'), JSON.stringify(shown))

@@ -1,7 +1,7 @@
 /** A typed face for the WebAssembly ABI (docs/abi.md). Nothing here knows about canvases or the page. */
-import { Cmd, filmMask } from '../protocol.ts'
+import { Cmd, filmMask, rivMask } from '../protocol.ts'
 import type { AnimationInfo } from '../types.ts'
-import { bit, loadActs, loadFilm, loadMachine, once, parts, type Part } from './load.ts'
+import { bit, loadActs, loadFilm, loadMachine, loadReel, once, parts, type Part } from './load.ts'
 import { ZIP } from './modules.ts'
 
 export interface Heap {
@@ -156,6 +156,7 @@ export class Engine extends Memory<Exports> {
   #coming = new Map<Part, Promise<void>>()
   #h = 0n
   #films = new Map<number, Promise<Engine>>()
+  #reels = new Map<number, Promise<Engine>>()
   acts = () => Promise.all([loadActs(), loadMachine()])
 
   constructor({ exports, extend }: Core) {
@@ -163,15 +164,25 @@ export class Engine extends Memory<Exports> {
     this.#extend = extend
   }
 
-  /** Each reader owns its handles. Both borrow this instance and its installed modules. */
+  /** Each reader owns its handles. All borrow this unified wasm instance and its installed modules. */
   async reader(url: string | undefined): Promise<Engine> {
-    const mask = url && filmMask(url)
-    if (!mask) return this
-    const parts = +mask & ((3 << 20) | 66)
-    return once(this.#films, parts, async () => {
-      const [film, missing] = await Promise.all([loadFilm(), this.extend(parts | bit('film'))])
+    if (!url) return this
+    const riv = rivMask(url)
+    if (riv !== undefined) {
+      const need = riv | bit('reel')
+      return once(this.#reels, need, async () => {
+        const [reel, missing] = await Promise.all([loadReel(), this.extend(need)])
+        if (missing.length) throw new Error(missing.join(', '))
+        return reel.reader(this.x, need)
+      })
+    }
+    const film = filmMask(url)
+    if (film === undefined) return this
+    const need = film & ((1 << 19) | (1 << 20) | (1 << 21) | (1 << 23) | (1 << 25) | (1 << 26) | 66)
+    return once(this.#films, need, async () => {
+      const [mod, missing] = await Promise.all([loadFilm(), need ? this.extend(need) : Promise.resolve([])])
       if (missing.length) throw new Error(missing.join(', '))
-      return film.reader(this, this.x, parts)
+      return mod.reader(this, this.x, need)
     })
   }
 
@@ -211,6 +222,11 @@ export class Engine extends Memory<Exports> {
 
   /** Adds modules, all at once. Answers what is wrong with those that could not be had; features in them stay out. */
   async extend(modules: number): Promise<string[]> {
+    // Include required base modules (+drawings for fx/warp, +reel for acts, +zip for machine, +warp for rare).
+    if (modules & (2 | 16)) modules |= bit('drawings')
+    if (modules & (1 << 29)) modules |= bit('reel')
+    if (modules & 256) modules |= 8
+    if (modules & 512) modules |= 16 | bit('drawings')
     const missing = parts.filter((part) => modules & ~this.modules & bit(part))
     const failed: string[] = []
     await Promise.all(missing.map((part) => this.#add(part).catch((error: Error) => failed.push(error.message))))

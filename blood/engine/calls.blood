@@ -44,13 +44,37 @@ pub fn needs(h: u64, id: u32) -> i32 {
     parts.to_i32()
 }
 
+/// Bits that `drawings.wasm` provides together: gradients, offscreen layers/mattes, and the still backdrop cache.
+priv const DRAWINGS: u32 = dlist.RAMPS | dlist.LAYERS | dlist.BACKDROP
+
 /// Shapes can expand masks and offset paths. Text can stroke glyphs. Warps include
-/// strokes along masks, wipes and gradient overlays. These can appear after frame zero.
+/// strokes along masks, wipes and gradient overlays. Layers with opacity, mattes, masks,
+/// precomps or non-Normal blends need offscreen layers. These can appear after frame zero.
 priv fn drawing_parts(c: model.Comp, parts: u32) -> u32 {
     let result = parts
-    if c.strokes.len() > 0 || parts & (dlist.SHAPES | dlist.TEXT | dlist.WARP) != 0 { result |= dlist.LINES }
-    if c.gradients.len() > 0 || parts & dlist.WARP != 0 { result |= dlist.RAMPS }
+    if c.strokes.len() > 0 || has_trim(c) || parts & (dlist.SHAPES | dlist.TEXT | dlist.WARP) != 0 { result |= dlist.LINES }
+    if c.gradients.len() > 0 || c.masks.len() > 0 || parts & (dlist.FX | dlist.WARP) != 0 || needs_layers(c) { result |= DRAWINGS }
     result
+}
+
+priv fn has_trim(c: model.Comp) -> bool {
+    for s in c.shapes { if s.kind is .Trim { .. } { return true } }
+    false
+}
+
+priv fn needs_layers(c: model.Comp) -> bool {
+    for l in c.layers {
+        if l.matte != .None || l.blend != 0 || l.kind is .Precomp { .. } { return true }
+        let o = c.transforms[l.transform.to_u64()].opacity
+        if o.dims > 0 && (!o.is_static() || c.nums[o.at.to_u64()] < 100.0) { return true }
+    }
+    for s in c.shapes {
+        match s.kind {
+            .Group { blend, .. } | .Fill { blend, .. } | .GradFill { blend, .. } | .Stroke { blend, .. } | .GradStroke { blend, .. } if blend != 0 => return true
+            _ => {}
+        }
+    }
+    false
 }
 
 /// A helper can arrive later than the module that calls it. Keep the module out
@@ -58,7 +82,7 @@ priv fn drawing_parts(c: model.Comp, parts: u32) -> u32 {
 priv fn usable_parts(parts: u32) -> u32 {
     let result = parts
     if parts & dlist.LINES == 0 { result &= ~(dlist.SHAPES | dlist.TEXT | dlist.WARP) }
-    if parts & dlist.RAMPS == 0 { result &= ~dlist.WARP }
+    if parts & dlist.RAMPS == 0 { result &= ~(dlist.FX | dlist.WARP) }
     result
 }
 
@@ -117,7 +141,7 @@ pub fn command(h: u64, id: u32, cmd: u32, a: f32, b: f32) -> i32 {
         return 0
     }
     if cmd == playback.LEAVE { anim[0].album.away = true }
-    if cmd == playback.LEAVE || cmd == playback.PAUSE { anim[0].surface.rest() }
+    if (cmd == playback.LEAVE || cmd == playback.PAUSE) && has_module(h, dlist.BACKDROP) { anim[0].surface.rest() }
     // Other frames may come next.
     anim[0].album.calm = 0.0
     if anim[0].player.command(cmd, a, b) { 0 } else { BAD_ARGUMENT }
@@ -132,7 +156,7 @@ pub fn tick(h: u64, id: u32, now_ms: f64, mut out: [f32]) -> i32 {
     if waits { a[0].player.leave(false) }
     a[0].album.away = false
     let events = a[0].player.tick(now_ms)
-    if events & playback.COMPLETED != 0 { a[0].surface.rest() }
+    if events & playback.COMPLETED != 0 && has_module(h, dlist.BACKDROP) { a[0].surface.rest() }
     if waits { events |= WAITS_FOR_IMAGES } else if a[0].needs_render() { events |= NEEDS_RENDER }
     if out.len() >= 2 {
         out[0] = a[0].player.frame()

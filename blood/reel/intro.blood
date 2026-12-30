@@ -15,6 +15,7 @@ pub struct Intro {
 }
 
 /// The worker supplies monotonic milliseconds directly. No host speed, seek or idle credit.
+@inline(never)
 pub fn Intro.advance(mut m: Intro, now: f64) {
     m.started = true
     if !now.is_finite() { return }

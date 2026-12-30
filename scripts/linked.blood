@@ -4,6 +4,6 @@ namespace tiny
 pub fn load_with(data: [u8], modules: u32) -> u64 {
     let stage = Stage.new(data)
     let p = stage.player.view_of_mut()
-    p[0].renderer.modules = modules & (dlist.LINES | dlist.RAMPS | dlist.IMAGES | dlist.FX)
+    p[0].renderer.modules = modules & (dlist.LINES | dlist.RAMPS | dlist.LAYERS | dlist.BACKDROP | dlist.IMAGES | dlist.FX | dlist.MESH | dlist.SOFT)
     match move std.hot.try_box_new_shared_with_key<Box<Stage>>(Box.new(move stage), STAGE) { .Ok(h) => h, .Err(_) => 0 }
 }

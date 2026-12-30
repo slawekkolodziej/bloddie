@@ -272,7 +272,7 @@ export class Animation implements Paced {
     if (!options.stateMachine) return
     // Whether something moves is up to its states.
     if (ACTS) options.autoplay = false
-    if (MAIN && typeof this.handle !== 'number') return void (this.engine as any).act(this).catch(console.warn)
+    if (MAIN && typeof this.handle !== 'number') return void (this.engine as any).startMachine(this).catch(console.warn)
     loadMachine().then(({ run }) => run(this)).catch(console.warn)
   }
 
@@ -323,9 +323,12 @@ export class Animation implements Paced {
   }
 
   /** Moves the clock to `now`. Answers `Tick` bits. */
+  intro = 0
   tick(now: number): number {
     const engine = this.engine!
     const bits = engine.tick(this.handle, now)
+    this.intro = bits & 512
+    if (ACTS && this.intro && !this.options.sound && typeof this.handle === 'object') (this.handle as unknown as { triggers?: number[] }).triggers = undefined
     this.playing = !!(bits & Tick.Playing)
     // On the way from one state to the next these are milliseconds.
     if (!ACTS || !this.blends) this.frame = engine.frame
@@ -335,6 +338,7 @@ export class Animation implements Paced {
 
   /** Draws what comes at `time`, for later. */
   prepare(time: number) {
+    if (ACTS && (this.machine || this.intro)) return
     const { frame, loops, playing } = this
     const bits = this.tick(time)
     this.next = { bits, frame: this.frame, loops: this.loops, playing: this.playing }

@@ -60,13 +60,13 @@ function look(it: Followed, hidden: boolean, time: number) {
   const moved = frame - it.frame
   const turn = drawn !== it.drawn
   Object.assign(it, { frame, drawn })
-  const intro = ENGINE && !MAIN && (animation as Animation & { intro?: number }).intro
-  if (ENGINE && !MAIN && (animation.machine || intro || it.active)) {
+  const intro = ENGINE && (animation as Animation & { intro?: number }).intro
+  const film = typeof animation.handle === 'object' ? (animation.handle as unknown as { triggers?: number[]; calm?: boolean; names?: unknown }) : undefined
+  if (ENGINE && film && (film.names || film.triggers || intro || it.active) && (animation.machine || intro || it.active)) {
     // A machine at rest can still have a voice playing from the last transition.
-    const film = animation.handle as unknown as { triggers?: number[]; calm?: boolean }
     const active = !failed && !hidden && visible && !film.calm
     if (!active && it.active) say(port, { trigger: null })
-    if (film?.triggers && (!active || it.ready)) {
+    if (film.triggers && (!active || it.ready)) {
       let held = 0
       if (active) for (const trigger of film.triggers) {
         if (intro && trigger >= 0) film.triggers[held++] = trigger
@@ -175,7 +175,7 @@ async function read(it: Followed, engine: Engine) {
     }
   } else {
     await readCompiled(animation, port, send)
-    if (ENGINE && !MAIN && it.animation === animation) {
+    if (ENGINE && it.animation === animation) {
       it.ready = true
       if (animation.machine || it.active) look(it, !it.active, performance.now())
     }
@@ -204,7 +204,7 @@ function notes(port: MessagePort, buffer: ArrayBuffer) {
     if (file >= files || (joined && !i) || !values.every(Number.isFinite) || !(rate > 0) || !Number.isFinite(rate)) throw new Error('invalid note')
     return [file, !!joined, ...(values as unknown as [number, number, number, number, number, number])]
   })
-  say(port, { rate, notes, ...(ENGINE && !MAIN && notes[0]?.[3] === -1 && { events: true }) })
+  say(port, { rate, notes, ...(ENGINE && notes[0]?.[3] === -1 && { events: true }) })
   return places
 }
 

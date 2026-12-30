@@ -23,6 +23,7 @@ priv fn mark_mesh(mut images: Images, image: u32, per: f32) {
     while images.list[i].levels.len() <= level { add_level(mut images.list[i]) }
 }
 
+@inline(never)
 priv fn mix_mesh(h: u64, l: dlist.List, image: u32, nums: dlist.Span, per: f32, alpha: f32) -> u64 {
     let x = mix(mix_f(h, per, alpha), image.to_u64())
     for v in run_of(l.nums, nums) { x = mix_f(x, v, 0.0) }

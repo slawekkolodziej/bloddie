@@ -3,35 +3,19 @@ import { compiled, once, coreAt } from '../../player/src/worker/files.ts'
 import { address } from './load-live.ts'
 export * from './load-live.ts'
 
-// Literal URLs let bundlers copy the same readers the build plugins use.
-const files: Record<string, URL> = {
-  'acts-shapes-mark': new URL('./plugins/riv/acts-shapes-mark.wasm', import.meta.url),
-  'acts-lines-mark': new URL('./plugins/riv/acts-lines-mark.wasm', import.meta.url),
-  'acts-drawings-mark': new URL('./plugins/riv/acts-drawings-mark.wasm', import.meta.url),
-  'acts-pictures-mark': new URL('./plugins/riv/acts-pictures-mark.wasm', import.meta.url),
-  'acts-all-mark': new URL('./plugins/riv/acts-all-mark.wasm', import.meta.url),
-  'acts-full-mark': new URL('./plugins/riv/acts-full-mark.wasm', import.meta.url),
-  'acts-shapes': new URL('./plugins/riv/acts-shapes.wasm', import.meta.url),
-  'acts-shapes-core': new URL('./plugins/riv/acts-shapes-core.wasm', import.meta.url),
-  'acts-lines': new URL('./plugins/riv/acts-lines.wasm', import.meta.url),
-  'acts-lines-core': new URL('./plugins/riv/acts-lines-core.wasm', import.meta.url),
-  'acts-drawings': new URL('./plugins/riv/acts-drawings.wasm', import.meta.url),
-  'acts-drawings-core': new URL('./plugins/riv/acts-drawings-core.wasm', import.meta.url),
-  'acts-pictures': new URL('./plugins/riv/acts-pictures.wasm', import.meta.url),
-  'acts-pictures-core': new URL('./plugins/riv/acts-pictures-core.wasm', import.meta.url),
-  'acts-all': new URL('./plugins/riv/acts-all.wasm', import.meta.url),
-  'acts-full': new URL('./plugins/riv/acts-full.wasm', import.meta.url),
-  'reel-shapes': new URL('./plugins/riv/reel-shapes.wasm', import.meta.url),
-  'reel-shapes-core': new URL('./plugins/riv/reel-shapes-core.wasm', import.meta.url),
-  'reel-lines': new URL('./plugins/riv/reel-lines.wasm', import.meta.url),
-  'reel-lines-core': new URL('./plugins/riv/reel-lines-core.wasm', import.meta.url),
-  'reel-drawings': new URL('./plugins/riv/reel-drawings.wasm', import.meta.url),
-  'reel-drawings-core': new URL('./plugins/riv/reel-drawings-core.wasm', import.meta.url),
-  'reel-pictures': new URL('./plugins/riv/reel-pictures.wasm', import.meta.url),
-  'reel-pictures-core': new URL('./plugins/riv/reel-pictures-core.wasm', import.meta.url),
-  'reel-all': new URL('./plugins/riv/reel-all.wasm', import.meta.url),
-  'reel-full': new URL('./plugins/riv/reel-full.wasm', import.meta.url),
+// Literal URLs let bundlers copy the unified engine and wasm-split modules.
+const parts = {
+  engine: /* @__PURE__ */ new URL('./engine.wasm', import.meta.url),
+  lines: /* @__PURE__ */ new URL('./lines.wasm', import.meta.url),
+  drawings: /* @__PURE__ */ new URL('./drawings.wasm', import.meta.url),
+  images: /* @__PURE__ */ new URL('./images.wasm', import.meta.url),
+  fx: /* @__PURE__ */ new URL('./fx.wasm', import.meta.url),
+  reel: /* @__PURE__ */ new URL('./reel.wasm', import.meta.url),
+  acts: /* @__PURE__ */ new URL('./acts.wasm', import.meta.url),
 }
+
+export type Part = Exclude<keyof typeof parts, 'engine'>
+
 let told = false
 export async function instantiate(url?: string) {
   if (!told) {
@@ -39,10 +23,21 @@ export async function instantiate(url?: string) {
     console.info('bloddie: For smaller downloads, compile .riv files with a plugin or optimize().')
   }
   const base = address(url)
-  const reader = (name: string) => {
-    const path = url ? new URL(`plugins/riv/${name}.wasm`, base).href : files[name]!.href
+  const loadPart = (name: keyof typeof parts) => {
+    const path = url ? new URL(`./${name}.wasm`, base).href : parts[name].href
     return once(compiled, path, () => compile(path))
   }
   const module = await coreAt(base)
-  return { module, reader }
+  let shared: Promise<{ exports: WebAssembly.Exports; extend(part: Part): Promise<unknown> }> | undefined
+  const engine = () => (shared ??= (async () => {
+    const core = await loadPart('engine')
+    const { exports } = await WebAssembly.instantiate(core)
+    const build = new TextDecoder().decode(WebAssembly.Module.customSections(core, 'build')[0])
+    const loaded = new Map<Part, Promise<unknown>>()
+    return {
+      exports,
+      extend: (part: Part) => once(loaded, part, async () => WebAssembly.instantiate(await loadPart(part), { [build]: exports })),
+    }
+  })())
+  return { module, engine }
 }

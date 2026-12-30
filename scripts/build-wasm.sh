@@ -12,11 +12,9 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/bloddie.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$out"
 
-# In a workspace of its own, without what only .riv files have.
+# In a workspace of its own with all raster features enabled (split across modules on demand).
 cp workspace.blood package.lock "$tmp"
 cp -r blood "$tmp/blood"
-sed -i.old 's/^pub const BUILT: u32 = .*/pub const BUILT: u32 = 0xFFFF_FFFF ^ MESH ^ SOFT/' "$tmp/blood/dlist/dlist.blood"
-grep -qxF 'pub const BUILT: u32 = 0xFFFF_FFFF ^ MESH ^ SOFT' "$tmp/blood/dlist/dlist.blood"
 here=$PWD
 . scripts/linked.sh
 (cd "$tmp" && BLOOD_CC="$here/scripts/cc-wasm.sh" blood build engine --release --opt z --symbols \

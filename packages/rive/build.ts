@@ -1,17 +1,18 @@
 /**
- * Builds the players for .riv files, and says how large they are. Made of the player's own sources and those of packages/tiny, with some files in the place of
- * others. `--live` is `bloddie/riv`, which takes the files as they are and goes to the player's package; the others, for compiled files, go to the plugins, into core/dist/riv/.
+ * Builds the live `.riv` translator (`--live` -> `bloddie/riv` in player/dist/) and the explicit `render="canvas"`
+ * sheet players (`reel-sheet.wasm`, `acts-sheet.wasm` in core/dist/riv/).
+ * Compiled raster `.riv` programs run directly in the single unified player (`engine.wasm` + `reel.wasm` + `acts.wasm`).
  * `--js` leaves out the wasm.
  */
 import { emitted, separate, shrink } from '../player/shrink.ts'
 import { execFile } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { build, type BuildOptions, type Plugin } from 'esbuild'
-import { CORE, SHAPES, SHEET } from './parts.ts'
+import { SHEET } from './parts.ts'
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const live = process.argv.includes('--live')
@@ -19,23 +20,20 @@ const outdir = here(live ? '../player/dist' : '../core/dist/riv')
 const player = here('../player/src')
 mkdirSync(outdir, { recursive: true })
 
+if (!live) {
+  for (const name of readdirSync(outdir)) {
+    if (name.endsWith('.wasm') && name !== `reel-${SHEET}.wasm` && name !== `acts-${SHEET}.wasm`) rmSync(`${outdir}/${name}`, { force: true })
+    if (/^(acts|gate)/.test(name) && name.endsWith('.js')) rmSync(`${outdir}/${name}`, { force: true })
+  }
+}
+
 /** What the script gets, and what the file may take in KB of gzip. */
 const wasm: Record<string, [string[], number]> = live
   ? {}
   : {
-      'reel-shapes': [SHAPES.shapes!, 39], 'reel-lines': [SHAPES.lines!, 43.5], 'reel-drawings': [SHAPES.drawings!, 50.5], 'reel-all': [SHAPES.all!, 66], 'reel-pictures': [SHAPES.pictures!, 58.5], 'reel-full': [SHAPES.full!, 74.5], [`reel-${SHEET}`]: [['sheet'], 28.5],
-      'acts-shapes': [['acts', ...SHAPES.shapes!], 53.5], 'acts-lines': [['acts', ...SHAPES.lines!], 58.5], 'acts-drawings': [['acts', ...SHAPES.drawings!], 65.5], 'acts-all': [['acts', ...SHAPES.all!], 81], 'acts-pictures': [['acts', ...SHAPES.pictures!], 73.5], 'acts-full': [['acts', ...SHAPES.full!], 89], [`acts-${SHEET}`]: [['sheet', 'acts'], 43.5],
+      [`reel-${SHEET}`]: [['sheet'], 28.5],
+      [`acts-${SHEET}`]: [['sheet', 'acts'], 43.5],
     }
-
-if (!live) for (const [name, parts] of Object.entries(SHAPES)) {
-  wasm[`acts-${name}-mark`] = [['acts', 'watermark', ...parts], wasm[`acts-${name}`]![1] + 1]
-}
-
-if (!live) for (const [name, [reel, acts]] of Object.entries(CORE)) {
-  const parts = ['core', ...SHAPES[name]!]
-  wasm[`reel-${name}-core`] = [parts, reel]
-  wasm[`acts-${name}-core`] = [['acts', ...parts], acts]
-}
 
 const common = {
   absWorkingDir: here('.'), bundle: true, format: 'esm', target: 'es2022', minify: true, outdir, logLevel: 'warning',
@@ -89,16 +87,13 @@ await Promise.all(live
     ]
   : [
       build({ ...common, entryPoints: { score: `${player}/worker/score.ts` } }),
-      worker('acts', { 'engine.ts': 'src/acting.ts' }),
-      worker('acts-images', { 'engine.ts': 'src/acting.ts', 'load.ts': 'src/load-images.ts' }, pictured),
       worker('canvas', { 'engine.ts': 'src/canvas.ts', 'animation.ts': '../tiny/src/painter.ts' }),
-      build({ ...common, entryPoints: { gate: 'src/gate.ts' } }),
       build({ ...common, entryPoints: { page: 'src/page.ts' }, plugins: [aliased(), replace({ ...page, 'sound.js': '', 'download.ts': '../tiny/src/download.ts' })] }),
       build({ ...common, define: { ...common.define, COMPILED_SOUND: 'true' }, entryPoints: { 'page-sound': 'src/page.ts' }, plugins: [aliased(), replace({ ...page, 'sound.js': '../player/src/sound.ts', 'download.ts': '../tiny/src/download.ts' })] }),
     ])
-// Use the same second minification pass as the other compiled workers.
+
 if (!live) separate(`${outdir}/score.js`)
-if (!live) for (const name of ['acts', 'acts-images', 'canvas', 'acts-sound', 'acts-images-sound', 'canvas-sound', 'page', 'page-sound']) await shrink(`${outdir}/${name}.js`, name.startsWith('page'))
+if (!live) for (const name of ['canvas', 'canvas-sound', 'page', 'page-sound']) await shrink(`${outdir}/${name}.js`, name.startsWith('page'))
 
 /** The element of the plugins, on top of the player's. */
 function aliased(): Plugin {
@@ -108,16 +103,10 @@ if (live) copyFileSync(here('src/riv.d.ts'), `${outdir}/riv.d.ts`)
 if (live) {
   const worker = `${outdir}/riv-worker.js`
   writeFileSync(worker, emitted(readFileSync(worker, 'utf8')))
-  // The plugins later install the same files at these paths.
-  mkdirSync(`${outdir}/plugins/riv`, { recursive: true })
-  for (const kind of ['acts', 'reel']) for (const name in SHAPES) for (const suffix of ['', ...(CORE[name] ? ['-core'] : []), ...(kind === 'acts' ? ['-mark'] : [])]) {
-    const file = `${kind}-${name}${suffix}.wasm`
-    copyFileSync(here(`../core/dist/riv/${file}`), `${outdir}/plugins/riv/${file}`)
-  }
   if (!process.argv.includes('--js')) await promisify(execFile)('sh', ['scripts/build-translator.sh', outdir], { cwd: here('../..') })
 } else if (!process.argv.includes('--js')) await Promise.all(Object.entries(wasm).map(([name, [parts]]) => promisify(execFile)(here('../../scripts/build-reel-wasm.sh'), [`${outdir}/${name}.wasm`, ...parts])))
 
-const limits: Record<string, number> = { ...(live ? { 'riv.js': 6, 'riv-worker.js': 13, 'riv.wasm': 103.4, 'riv-sound.wasm': 2.2, 'riv-watermark.wasm': 1.55, 'riv-text.wasm': 38.5, 'riv-layouts.wasm': 24, 'riv-data.wasm': 11, 'riv-nested.wasm': 11.5 } : { 'page.js': 6.6, 'gate.js': 1.4, 'acts.js': 9.2, 'acts-images.js': 10.5, 'canvas.js': 10.2 }), ...Object.fromEntries(Object.entries(wasm).map(([name, [, limit]]) => [`${name}.wasm`, limit])) }
+const limits: Record<string, number> = { ...(live ? { 'riv.js': 6, 'riv-worker.js': 13, 'riv.wasm': 103.4, 'riv-sound.wasm': 2.2, 'riv-watermark.wasm': 1.55, 'riv-text.wasm': 38.5, 'riv-layouts.wasm': 24, 'riv-data.wasm': 11, 'riv-nested.wasm': 11.5 } : { 'page.js': 6.6, 'canvas.js': 10.2 }), ...Object.fromEntries(Object.entries(wasm).map(([name, [, limit]]) => [`${name}.wasm`, limit])) }
 let over = false
 for (const [name, limit] of Object.entries(limits)) {
   if (!existsSync(`${outdir}/${name}`)) continue

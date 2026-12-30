@@ -104,8 +104,10 @@ for (const name of ['alone', 'before', 'after', 'late', 'lottie', 'built/compile
     }
     if (/before|after|late|lottie/.test(name)) await plays(page, '#line')
     if (name === 'alone') {
-      expect(wasm()).toHaveLength(2)
-      expect(wasm().some(url => url.includes('acts-shapes-core'))).toBe(true)
+      expect(wasm()).toHaveLength(4)
+      expect(wasm().some(url => /engine/.test(url))).toBe(true)
+      expect(wasm().some(url => /reel/.test(url))).toBe(true)
+      expect(wasm().some(url => /acts/.test(url))).toBe(true)
     }
     // Until both are there, one cannot know the files of the other.
     expect(wrong.filter((text) => !/late|lottie/.test(name) || !/^bloddie:/.test(text))).toEqual([])
@@ -277,7 +279,7 @@ for (const name of ['images', 'built/pictures', 'built/photo']) test(`${name}: i
   if (name !== 'built/photo') {
     await page.locator('#curtain').click()
     await is(page, '#curtain', GREEN)
-    expect(wasm()).toHaveLength(name === 'images' ? 4 : 1)
+    expect(wasm()).toHaveLength(name === 'images' ? 5 : 4)
   }
   expect(wrong).toEqual([])
 })

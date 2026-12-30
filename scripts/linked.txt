@@ -1,7 +1,8 @@
-# Both readers share the allocator, playback, geometry and renderer. These rows supplement
-# modules.txt at link time. Readers are entry points, not feature bits. Lines and gradients
-# keep their bits, dlist.LINES and dlist.RAMPS, but come together: nine in ten files have lines,
-# and the page asks for this file before it knows.
-original 41 bl_engine_new bl_have bl_load bl_unload bl_info bl_needs bl_tick bl_render bl_view bl_command bl_slot bl_theme bl_string bl_image bl_image_want bl_glyph bl_glyph_want bl_sound bl_machine
-film 8.5 tn_load tn_unload tn_again tn_image tn_view tn_command tn_tick tn_render
-outlines 6.5 geom.stroke geom.dash eval.line eval.gradient raster.gradient_row raster.build_ramp
+# Shared renderer extensions (placed above fx/warp so they can depend on +drawings).
+# Compiled Lottie (`tn_*`) stays in the base `engine.wasm` core (~25 KB gz).
+lines    6.5  geom.stroke geom.dash geom.trim_run tiny.trace eval.line
+drawings 12.0 raster.build_ramp raster.gradient_row eval.gradient raster.replay_layer raster.fill_dst_in raster.composite raster.sum_row raster.prepare_backdrop raster.add_part raster.copy_area raster.Surface.rest raster.mix_ramp raster.mark_push_layer raster.mark_pop_fx tiny.layer
+# Readers that plug into the same base engine on demand.
+original 41.0 bl_engine_new bl_have bl_load bl_unload bl_info bl_needs bl_tick bl_render bl_view bl_command bl_slot bl_theme bl_string bl_image bl_image_want bl_glyph bl_glyph_want bl_sound bl_machine
+reel     30.0 rl_load rl_info rl_unload rl_image rl_view rl_command rl_tick rl_render rl_sheet
+acts     26.0 +reel rl_machine reel.load_table reel.open_intro reel.acting reel.Acting.start reel.Acting.command reel.Acting.settle reel.Acting.tick reel.Acting.moved reel.Acting.shown reel.Intro.advance

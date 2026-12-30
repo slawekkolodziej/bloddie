@@ -8,7 +8,7 @@ import type { Plugin, ResolvedConfig, Rolldown, ViteDevServer } from 'vite'
 import { QUERY } from './attributes.ts'
 import type { Choices } from './choice.ts'
 import type { BuiltAnimation } from './markup.ts'
-import { FULL, lend, lends, RIV_FULL, rivRuntime, runtime } from './compiled.ts'
+import { FULL, RIV_FULL, rivRuntime, runtime } from './compiled.ts'
 import { filmUrl, linkedUrl, imported, styledFor } from './pages.ts'
 import { autoImport, bringsEngine, codeOf, compiledImport, follow, slashes, type Auto } from './scripts.ts'
 import type { Backend } from './elements.ts'
@@ -55,8 +55,6 @@ export function serveScore(config: ResolvedConfig, data: Uint8Array) {
 const LATE = { workerUrl: 'bloddie:late:worker', wasmUrl: 'bloddie:late:wasm' }
 const LATE_FILMS = 'bloddie:late:films'
 const LATE_SHEETS = '__bloddieSheets__'
-/** Code for the two `wasmUrl` above, where a page gets its players as the base and patches. */
-const [LEVELS, LEVELS_RIV] = ['levels', 'levelsRiv']
 const LATE_RIV = { workerUrl: 'bloddie:late:rivworker', wasmUrl: 'bloddie:late:rivwasm' }
 
 /** The file that starts the player, if the bundler has made one of it alone. */
@@ -178,18 +176,17 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       if (riv || id.startsWith(`\0${APP}`)) {
         const backend = (id.split('?')[1] ?? 'raster') as Backend
         const films = !riv && build && (plain ? choices.auto.free : await decide(this))
-        if (!riv && choices.auto.linked) return `import { start } from ${at(element)}\nstart(${JSON.stringify(LATE_FILMS)})`
+        if (!riv && (choices.auto.linked || backend !== 'canvas')) return `import { start } from ${at(element)}\nstart(${JSON.stringify(LATE_FILMS)}, ${!choices.auto.linked})`
         const requested = [...choices.shared.values()].filter(({ path, colors }) => colors.sound || path.endsWith('.lottie'))
         // A server can receive another import later. In a build an option on a silent file costs nothing.
         const made = build && !riv ? await Promise.all(requested.map(({ path, colors, free }) => free ? choices.open(path, colors) : choices.compile(path, colors))) : []
         const selected = [...made, ...choices.auto.films()]
         const sound = !build || selected.some(({ film }) => film?.score)
-        const acting = !build || selected.some(({ film }) => film?.facts.acted)
-        const files = riv ? rivRuntime(RIV_FULL, !build || choices.rivSound()) : runtime(acting ? FULL.raster + '-acts' : FULL[backend], sound)
-        if (films && 'films' in files) files.page = files.films
+        const files = riv ? rivRuntime(RIV_FULL, !build || choices.rivSound()) : runtime(FULL.canvas, sound)
+        const page = films && 'films' in files ? files.films : files.page
         const assets = [files.wasm, ...files.helpers]
         const urls = build ? `start(${JSON.stringify(riv ? LATE_RIV : LATE)}${films ? `, ${JSON.stringify(LATE_FILMS)}` : ''})` : `import workerUrl from ${JSON.stringify(files.worker + '?url')}\n${assets.map((path, i) => `import url${i} from ${JSON.stringify(path + '?url')}`).join('\n')}\nstart({ workerUrl, wasmUrl: [${assets.map((_, i) => `url${i}`)}].join('#') })`
-        return `import { start } from ${JSON.stringify(files.page)}\n${urls}`
+        return `import { start } from ${JSON.stringify(page)}\n${urls}`
       }
       if (id === asked) return `import { own } from ${JSON.stringify(slashes(strays))}\nexport * from ${JSON.stringify(element)}\nown()`
       if (!QUERY.test(id)) return
@@ -200,11 +197,11 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const [path, query] = id.split('?') as [string, string]
       this.addWatchFile(path)
       const put = (name: string, source: Uint8Array | string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source })}__`
-      const { all, backend, auto, riv: own } = await imported(path, query, choices, build ? put : undefined, plain && !build, build ? undefined : (data) => serveScore(config, data))
+      const { all, backend, auto, riv: own, rivLinked } = await imported(path, query, choices, build ? put : undefined, plain && !build, build ? undefined : (data) => serveScore(config, data))
       // The development server serves the file itself.
-      const src = build || all.src || all.elements || backend || own ? '' : `import src from ${at(`${path}?url`)}\n`
+      const src = build || all.src || all.elements || backend || own || rivLinked ? '' : `import src from ${at(`${path}?url`)}\n`
       const style = all.still ? `import ${at(join(dirname(element), 'still.css'))}\n` : ''
-      const start = server ? '' : own ? `import ${at(`\0${RIV_APP}`)}\n` : backend ? `import ${at(`\0${APP}${build ? '' : `?${backend}`}`)}\n` : auto && build ? (plain ? '' : `import ${at(`\0${AUTO}`)}\n`) : compiledImport(id) || bringsEngine(id) ? `import ${at(element)}\n` : ''
+      const start = server ? '' : own ? `import ${at(`\0${RIV_APP}`)}\n` : rivLinked ? `import ${at(element)}\n` : backend ? `import ${at(`\0${APP}${build ? '' : `?${backend}`}`)}\n` : auto && build ? (plain ? '' : `import ${at(`\0${AUTO}`)}\n`) : compiledImport(id) || bringsEngine(id) ? `import ${at(element)}\n` : ''
       if (either && !server) {
         const own = `const own = document.querySelector('meta[name=bloddie-player]')\nawait (own ? import(${at(element)}) : import(${at(`\0${APP}?${backend}`)}))\n`
         return { code: `import src from ${at(`${path}?url`)}\n${style}${register[0]}${own}const it = { ...${JSON.stringify(all)}, ...(own && { src }) }${register[1]}\nexport default it`, moduleType: 'js' as const }
@@ -253,34 +250,25 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       if (!choices.shared.size) return
       const { backend, build, sound } = await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))
       if (!ids.includes(`\0${APP}`)) return
-      const { worker, wasm, helpers } = runtime(build, sound || choices.auto.films().some(({ film }) => film.score))
       // The first of the two is there already, under the name that its import has.
       const films = await Promise.all([...choices.auto.films(), ...more].map(async ({ path, film, loud, colors }) => {
         const original = put(basename(path), (await choices.live(path, loud, colors.machine)).data)
         const url = filmUrl(basename(path, extname(path)), film, put)
-        return [original, choices.auto.linked ? linkedUrl(url, film) : url]
+        return [original, choices.auto.linked || backend !== 'canvas' ? linkedUrl(url, film) : url]
       }))
-      if (choices.auto.linked) {
+      if (choices.auto.linked || backend !== 'canvas') {
         late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_FILMS]: films.flat().join('|') })
         return
       }
+      const { worker, wasm, helpers } = runtime(build, sound || choices.auto.films().some(({ film }) => film.score))
       const main = put(`${build}.wasm`, readFileSync(wasm))
       const extra = extraFor(helpers)
       late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE.workerUrl]: put(`${backend}.js`, readFileSync(worker)), [LATE.wasmUrl]: main + extra, [LATE_FILMS]: films.flat().join('|') })
-      if (!lends(build, rivBuild)) return
-      // With both kinds of files in the build, a page that has both makes each player of the base and a patch.
-      const urls = late.get(this.environment ?? config)!
-      const at = (path: string) => JSON.stringify(put(basename(path), readFileSync(path)))
-      const builds = { compiled: build, riv: rivBuild! }
-      urls[LEVELS] = lend('compiled', builds, JSON.stringify(main), at) + (extra ? '+' + JSON.stringify(extra) : '')
-      urls[LEVELS_RIV] = lend('riv', builds, JSON.stringify(rivMain), at) + '+' + JSON.stringify(rivExtra)
     },
 
     renderChunk(code) {
       const urls = late.get(this.environment ?? config)
       if (!urls || !/bloddie:late:|__bloddieSheets__/.test(code)) return
-      // In the place of the whole string.
-      if (urls[LEVELS]) code = code.replace(/(["'])bloddie:late:(riv)?wasm\1/g, (_, _quote, riv) => urls[riv ? LEVELS_RIV : LEVELS]!)
       return { code: code.replace(/bloddie:late:\w+|__bloddieSheets__/g, (it) => urls[it]!), map: null }
     },
   }
