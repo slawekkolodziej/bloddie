@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import type { Build } from './host.ts'
+import { asset } from '../../core/src/asset.ts'
 
 /** What starts an import of them, in the code and the pages that the plugin writes. */
 const FILE = 'bloddie:file/'
@@ -32,7 +33,7 @@ export function files(player: string) {
 
   return {
     add, part,
-    addFile: (path: string) => add(basename(path), readFileSync(path)),
+    addFile: (path: string) => add(basename(path), asset(path)),
     /** The module of a player that looks for files next to itself. `base`: what URLs of files in it are relative to. */
     whole(path: string, base: string) {
       const used: string[] = []

@@ -85,7 +85,7 @@ export class Stage {
       case Op.Size:
         return this.#guard(animation, () => animation.resize(message[2], message[3], message[4]))
       case Op.Input:
-        if (!ENGINE) return
+        if (!ACTS) return
         // Without a machine nobody would ever take them out.
         if (!animation.engine || animation.options.stateMachine) animation.inputs.push(message)
         return animation.machine?.input()
@@ -124,7 +124,7 @@ export class Stage {
     let surface = this.#surfaces.get(key)
     if (!surface) this.#surfaces.set(key, (surface = { canvas: canvas!, context: undefined }))
     let animation = new Animation(id, surface, source, options, (run, instead) => {
-      if (ENGINE && instead) {
+      if (ACTS && instead) {
         this.#animations.set(id, (animation = instead))
         this.#moved(animation)
       }
@@ -189,7 +189,7 @@ export class Stage {
   /** The canvas or the whole page went in or out of view. */
   #moved(animation: Animation) {
     const active = this.#active(animation)
-    if (ENGINE) animation.machine?.awaken(active)
+    if (ACTS) animation.machine?.awaken(active)
     if (active) return
     const { visible, options } = animation
     const { offscreen = 'pause', hiddenTab = 'pause' } = options
@@ -316,7 +316,7 @@ export class Stage {
       if (!animation.playing || this.#active(animation)) bits = animation.tick(now)
       if (bits & Tick.Draw || dirty) bits = (bits & ~Tick.Draw) | (animation.draw() ? Tick.Draw : 0)
     }
-    if (ENGINE && bits & (Tick.Looped | Tick.Completed) && animation.machine) bits = animation.machine.played(bits)
+    if (ACTS && bits & (Tick.Looped | Tick.Completed) && animation.machine) bits = animation.machine.played(bits)
     if (listens & Listen.Frame && animation.frame !== frame) this.#emit(animation, 'frame', animation.frame)
     if (listens & Listen.Loop && bits & Tick.Looped && animation.loops !== loops) this.#emit(animation, 'loop', animation.loops)
     if (bits & Tick.Draw) this.#renders++

@@ -41,9 +41,9 @@ test.describe.configure({ mode: 'serial' })
 let url = ''
 let close = () => {}
 
-test.beforeAll(async ({ browserName }) => {
+test.beforeAll(async ({ browserName }, worker) => {
   test.setTimeout(60_000)
-  const root = fileURLToPath(new URL(`.site/rsc-${browserName}/`, import.meta.url))
+  const root = fileURLToPath(new URL(`.site/rsc-${browserName}-${worker.parallelIndex}/`, import.meta.url))
   write(root, files)
   const [{ default: rsc }, { default: bloddie }] = await Promise.all([import('@vitejs/plugin-rsc'), import('bloddie/vite')])
   const entry = (name: string) => ({ build: { minify: false, outDir: `dist/${name}`, rollupOptions: { input: { index: `${root}entry.${name === 'client' ? 'browser' : name}.jsx` } } } })

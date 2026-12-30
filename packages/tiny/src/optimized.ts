@@ -2,7 +2,7 @@
  * Each level of ../levels.ts shares one worker. A file names the smallest one that can play it, and the page loads the base and a patch for it:
  * see docs/decisions/0012-patches.md. build.ts supplies the factory and the URLs, including after bundling.
  */
-import { create, files, levels, patches, patcher, sounding } from 'players'
+import { create, files, levels, patches, patcher, sounding, machine } from 'players'
 import type { Player as Engine } from '../../player/src/index.ts'
 import type { PlayerOptions, Stats } from '../../player/src/types.ts'
 import type { BloddiePlayer } from '../../player/src/element.ts'
@@ -55,15 +55,22 @@ function made(level: string, whole: string, priority?: RequestPriority) {
  * without one more worker. Results of versions before the levels name nothing, or a build that the browser draws.
  */
 function forBuild(canvas: HTMLCanvasElement, build = 'all-slots', sound = false) {
+  const acts = build.endsWith('-acts')
+  if (acts) build = build.slice(0, -5)
+  const suffix = (acts ? '-' : '') + (sound ? '+' : '')
   const names = Object.keys(patches)
   let name = levels[build] ?? (files[build] ? build : levels['all-slots']!)
-  if (patches[name]) name = names.slice(names.indexOf(name)).find((other) => players.has(other) && /^(acts|reel)/.test(other) === /^(acts|reel)/.test(name)) ?? name
-  const key = sound ? name + '+' : name
+  if (patches[name]) name = names.slice(names.indexOf(name)).find((other) => players.has(other + suffix) && /^(acts|reel)/.test(other) === /^(acts|reel)/.test(name)) ?? name
+  const key = name + suffix
   if (!players.has(key)) {
     const level = name
     const it = create(true, patches[level] && ((url, priority) => made(level, url, priority)))
     const config = files[name]!()
-    if (sound) config.workerUrl = sounding(name)
+    if (acts) {
+      const [worker, script, rig] = machine(sound)
+      config.workerUrl = worker
+      config.wasmUrl = [config.wasmUrl, script, rig].join('#')
+    } else if (sound) config.workerUrl = sounding(name)
     it.configure(config)
     copies.push(it)
     players.set(key, it.Player)
@@ -84,7 +91,7 @@ export const Player = function (canvas: HTMLCanvasElement, options: PlayerOption
   if (compiled) player.on('ready', (info) => {
     const { format = FORMAT } = info as { format?: number }
     if (format === FORMAT) return
-    console.error(`bloddie: ${src} was compiled by another version of bloddie. Optimize it again.`)
+    console.error(`bloddie: Optimize ${src} again with this version.`)
     player.destroy()
   })
   return player

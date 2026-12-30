@@ -42,8 +42,8 @@ export const isBeside = (path: unknown): path is string => typeof path === 'stri
 
 export const audio = (data: Uint8Array) => starts.sound.some(([, start]) => start.test(String.fromCharCode(...data.subarray(0, 16))))
 
-/** `sounds`: whether anybody wants to hear them. */
-export async function whole(source: Buffer, load: ReturnType<typeof loader> | undefined, sounds: boolean, compiler?: WebAssembly.Module): Promise<Whole> {
+/** A script can pass just `item.src`. Give each machine its own archive URL even when the engine plays it. */
+export async function whole(source: Buffer, load: ReturnType<typeof loader> | undefined, sounds: boolean, compiler?: WebAssembly.Module, machine?: string | false): Promise<Whole> {
   const made: Whole = { data: source, note: '', silent: false, problems: [] }
   const sizes = { before: 0, after: 0 }
   let left = MOST
@@ -57,13 +57,27 @@ export async function whole(source: Buffer, load: ReturnType<typeof loader> | un
     return result === data ? data : Buffer.from(result)
   }
   if (source[0] === 80 && source[1] === 75) {
-    if (!sounds || !compiler) return made
+    if ((!sounds || !compiler) && machine === undefined) return made
     try {
       const original = entries(source)
       // Do not rebuild truncated directories or expand overlapping entries.
       if (original.length >= 4096 || original.reduce((n, file) => n + file.body.length, 0) > source.length) return made
       let room = 64 << 20
+      let selected = false
       const files = original.map(file => {
+        if (machine !== undefined && file.name === 'manifest.json' && !selected) {
+          if (file.size > room || (file.method !== 0 && file.method !== 8)) throw new Error('unsupported manifest')
+          const bytes = unpack(file, file.size)
+          if (bytes.length !== file.size) throw new Error('inconsistent manifest size')
+          const manifest = JSON.parse(bytes.toString())
+          room -= bytes.length
+          const initial = manifest.initial ??= {}
+          if (machine === false) delete initial.stateMachine
+          else initial.stateMachine = machine || initial.stateMachine || manifest.stateMachines?.[0]?.id
+          selected = true
+          return { ...file, ...packed(Buffer.from(JSON.stringify(manifest))) }
+        }
+        if (!sounds) return file
         if (!remaining || !room || file.size > room || file.size > left || (file.method !== 0 && file.method !== 8)) return file
         const data = unpack(file, room)
         if (data.length !== file.size) throw new Error('inconsistent archive size')
@@ -72,9 +86,9 @@ export async function whole(source: Buffer, load: ReturnType<typeof loader> | un
         const result = smaller(data)
         return result === data ? file : { ...file, ...packed(result) }
       })
-      if (sizes.before) {
+      if (sizes.before || selected) {
         const data = archive(files)
-        if (data.length < source.length) return { ...made, data, note: soundSavings(sizes) }
+        if (selected || data.length < source.length) return { ...made, data, note: sizes.before ? soundSavings(sizes) : '' }
       }
     } catch { /* Leave unusual archives to the engine. */ }
     return made

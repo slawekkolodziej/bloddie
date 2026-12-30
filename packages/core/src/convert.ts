@@ -24,6 +24,7 @@ export interface Exports {
   bc_film(h: bigint, slots: number): number
   bc_slots(h: bigint): number
   bc_tints(h: bigint): number
+  bc_acts(h: bigint, src: number, srcLen: number, name: number, nameLen: number): number
   bc_image_file(h: bigint, index: number): number
   bc_paint(ptr: number, len: number, kind: number, numbers: number, count: number): number
   bc_theme(h: bigint, name: number, len: number): number
@@ -70,7 +71,10 @@ export interface ConvertOptions {
   format?: number
   /** The theme that everything has, if not the one that the file starts with. */
   theme?: string
-  /** For a .riv file: the state machine with this name instead of the one that it begins with, or none. */
+  /**
+   * For a .riv file: the state machine with this name instead of the one that it begins with, or none.
+   * For a .lottie file: follow the manifest by default. `''` also accepts the first listed machine, `false` disables it.
+   */
   machine?: string | false
   /** For a .riv file: use this artboard instead of the first. */
   artboard?: string
@@ -122,6 +126,8 @@ export interface Film {
   data: Uint8Array
   /** How often it has what, and how far off it is at worst, where 1 is the most that is allowed. */
   facts: Record<string, number>
+  /** Why its state machine is not in it, if one was asked for: only the engine can run that one. */
+  unacted?: string
   /** Slots and themes that change more than colors, and so stay as they are. Only if they were asked for. */
   stiff?: { slots: string[]; themes: string[]; /** The slots that can change. */ colors: string[] }
 }
@@ -264,7 +270,7 @@ export function arrivals(facts: [string, string | number][]): Arrival[] {
  * Fails if it is no Lottie file, or one that the player would not take either. Nothing else runs meanwhile, which can
  * be seconds: builds use `convert` of apart.ts.
  */
-export async function convertHere(source: Uint8Array, { load, paint, fonts, read, most, progress, still: moment, elements: segment, film: wanted, sound, slots: open, format, theme, letters }: ConvertOptions, precompile: WebAssembly.Module): Promise<Converted> {
+export async function convertHere(source: Uint8Array, { load, paint, fonts, read, most, progress, still: moment, elements: segment, film: wanted, sound, slots: open, format, theme, letters, machine }: ConvertOptions, precompile: WebAssembly.Module): Promise<Converted> {
   const own = start(precompile, most, progress)
   const { x, put } = own
   const h = x.bc_open(...put(source))
@@ -288,6 +294,7 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, read
   const bounce = !!(ways! & 1)
   /** It starts with a state machine. */
   const acts = ways! > 1
+  if (slots && machine !== false && (acts || machine !== undefined)) open = true
   const background = new Uint32Array(x.memory.buffer, info, 11)[10]!
   // First, because scripts of the animation leave traces when it is drawn.
   let film: Film | undefined
@@ -304,11 +311,22 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, read
       return { name, start: Number(start), duration: Number(duration) }
     })
     const { named, themes, stiff } = open && length >= 0 ? (x.bc_slots(h), slotsIn(output())) : {}
-    /** What of the player's `info` is not as for most files, and what packages/tiny/src/slots.ts needs. */
+    // What blood/rig plays of its state machine, or why only the engine can.
+    let part: string | undefined
+    let unacted: string | undefined
+    if (wanted !== 'listing' && length >= 0 && machine !== false && (acts || machine !== undefined)) {
+      const size = x.bc_acts(h, ...put(source), ...put(new TextEncoder().encode(machine ?? '')))
+      // As hex: deflate makes less of that than of base64.
+      if (size > 0) part = Buffer.from(bytes()).toString('hex')
+      else unacted = size < 0 ? output() : 'the file has no such state machine'
+    }
+    const starts = part && (machine || true)
+    /** What of the player's `info` is not as for most files, and what packages/tiny/src/slots.ts and acts.ts need. */
     const more = {
       ...(format && { format }),
       ...(markers.length && { markers }),
-      ...((loops !== 1 || speed !== 1 || bounce || autoplay) && { settings: { autoplay: !!autoplay, loop: loops! > 1 ? loops! : !loops, speed: Math.abs(speed!), direction: speed! < 0 ? -1 : 1, bounce } }),
+      ...((loops !== 1 || speed !== 1 || bounce || autoplay || starts) && { settings: { autoplay: !!autoplay, loop: loops! > 1 ? loops! : !loops, speed: Math.abs(speed!), direction: speed! < 0 ? -1 : 1, bounce, ...(starts && { stateMachine: starts }) } }),
+      ...(part && { acts: [machine || '', part] }),
       ...(named && { named }),
       ...(themes?.length && { themes }),
       ...(background && { background: `#${background.toString(16).padStart(8, '0')}` }),
@@ -317,7 +335,7 @@ export async function convertHere(source: Uint8Array, { load, paint, fonts, read
     const firsts = arrivals(facts)
     const data = length < 0 ? text(all) : wanted === 'listing' ? all : await finished(own, h, all.subarray(start), more, firsts, paint)
     if (typeof data === 'string') filmProblem = data
-    else film = { ...(stiff && { stiff }), data, facts: Object.fromEntries([...(named ? [['slots', 1]] : []), ...(acts ? [['acts', 1]] : []), ...facts.filter(([name]) => name[0] !== '@')]) }
+    else film = { ...(stiff && { stiff }), ...(unacted && { unacted }), data, facts: Object.fromEntries([...(named ? [['slots', 1]] : []), ...(acts ? [['acts', 1]] : []), ...(part ? [['acted', 1]] : []), ...facts.filter(([name]) => name[0] !== '@')]) }
   }
   if (film && sounds && sound) {
     const audio = { before: 0, after: 0 }

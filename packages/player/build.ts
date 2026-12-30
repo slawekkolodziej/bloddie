@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import { fileURLToPath } from 'node:url'
 import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { build, type BuildOptions } from 'esbuild'
+import { shrink } from './shrink.ts'
 
 const dist = new URL('./dist/', import.meta.url)
 const root = fileURLToPath(new URL('.', import.meta.url))
@@ -21,7 +22,7 @@ const common: BuildOptions = {
   minify: true,
   outdir: 'dist',
   logLevel: 'warning',
-  define: { ENGINE: 'true', MAIN: 'true' },
+  define: { ENGINE: 'true', ACTS: 'true', MAIN: 'true' },
 }
 await Promise.all([
   // The entries stay separate files that import each other, so nothing is shipped twice.
@@ -33,6 +34,8 @@ await Promise.all([
   // The worker loads these for files with text that needs the browser's fonts, with images, with a state machine, and with sounds.
   build({ ...common, entryPoints: { fonts: 'src/worker/fonts.ts', images: 'src/worker/images.ts', machine: 'src/worker/machine.ts', score: 'src/worker/score.ts' } }),
 ])
+
+for (const name of ['index.js', 'machine.js']) await shrink(new URL(name, dist))
 
 // Minifying removes the comments that keep bundlers from resolving these imports themselves.
 const worker = new URL('worker.js', dist)

@@ -16,7 +16,11 @@ Package {
         Dep { name: "raster", caps: [] }
         Dep { name: "tiny", caps: [], allow_ffi: true }
         Dep { name: "score", caps: [] }
+        Dep { name: "machine", caps: [] }
+        Dep { name: "rig", caps: [], allow_ffi: true }
         Dep { name: "image", source: .Blood }
     ]
     ffi: Ffi { symbols: ["bc_*", "progress"] }
+    // acts_tests.blood plays real files.
+    test_caps: [.Fs, .Stdio]
 }

@@ -1,0 +1,258 @@
+/// A plan as bytes, for a compiled file: the build writes it, and the player reads it without knowing JSON. Whole numbers
+/// have 7 bits per byte, floats have four bytes. Whoever reads checks every index, since a [[Runner]] relies on them.
+namespace machine
+
+/// The first byte. Another one is another format.
+priv const FORMAT: u8 = 1
+
+priv const TYPES: [Type; 4] = [.Number, .Flag, .Text, .Event]
+priv const COMPARES: [Compare; 6] = [.Equal, .NotEqual, .Greater, .GreaterOrEqual, .Less, .LessOrEqual]
+priv const DOS: [Do; 15] = [.OpenUrl, .Add, .Subtract, .Toggle, .Set, .Random, .Multiply, .Floor, .Clamp, .Fire, .Reset, .Theme, .Frame, .Progress, .Tell]
+priv const CUES: [Cue; 8] = [.Down, .Up, .Move, .Enter, .Exit, .Click, .Complete, .Loop]
+
+@overflow(wrap)
+pub fn put_num(mut to: Vec<u8>, x: u32) {
+    let x = x
+    while x > 127 { to.push(((x & 127) | 128).to_u8()); x >>= 7 }
+    to.push(x.to_u8())
+}
+
+@overflow(wrap)
+pub fn put_float(mut to: Vec<u8>, x: f32) {
+    let bits = x.to_bits()
+    for q in 0..4u32 { to.push(((bits >> (q * 8)) & 255).to_u8()) }
+}
+
+priv fn put_flag(mut to: Vec<u8>, yes: bool) { to.push(if yes { 1 } else { 0 }) }
+
+priv fn put_span(mut to: Vec<u8>, s: model.Span) {
+    put_num(mut to, s.at)
+    put_num(mut to, s.len)
+}
+
+priv fn put_operand(mut to: Vec<u8>, o: Operand) {
+    match o {
+        .Missing => to.push(0)
+        .Unknown => to.push(1)
+        .Number { x } => { to.push(2); put_float(mut to, x) }
+        .Text { text } => { to.push(3); put_num(mut to, text) }
+        .Input { index } => { to.push(4); put_num(mut to, index) }
+        .Elapsed => to.push(5)
+    }
+}
+
+priv fn code_of<T: Eq>(all: [T], x: T) -> u8 {
+    for i in 0..all.len() { if all[i] == x { return i.to_u8() } }
+    0
+}
+
+/// `NONE` is 0.
+@overflow(wrap)
+priv fn put_maybe(mut to: Vec<u8>, x: u32) { put_num(mut to, x + 1) }
+
+pub fn Plan.write(p: Plan) -> Vec<u8> {
+    let o: Vec<u8> = [FORMAT]
+    put_num(mut o, p.names.len().to_u32())
+    for i in 0..p.names.len().to_u32() {
+        let text = p.names.at(i)
+        put_num(mut o, text.len().to_u32())
+        for c in text { o.push(c) }
+    }
+    put_maybe(mut o, p.initial)
+    put_maybe(mut o, p.global)
+    put_num(mut o, p.inputs.len().to_u32())
+    for i in p.inputs {
+        put_num(mut o, i.name)
+        o.push(code_of<Type>(TYPES, i.type))
+        put_float(mut o, i.number)
+        put_num(mut o, i.text)
+    }
+    put_num(mut o, p.guards.len().to_u32())
+    for g in p.guards {
+        o.push(code_of<Type>(TYPES, g.type))
+        put_operand(mut o, g.left)
+        o.push(code_of<Compare>(COMPARES, g.how))
+        put_operand(mut o, g.right)
+    }
+    put_num(mut o, p.transitions.len().to_u32())
+    for t in p.transitions {
+        put_num(mut o, t.to)
+        put_span(mut o, t.guards)
+        put_flag(mut o, t.by_event)
+        put_float(mut o, t.ms)
+        for x in t.ease { put_float(mut o, x) }
+    }
+    put_num(mut o, p.actions.len().to_u32())
+    for a in p.actions {
+        o.push(code_of<Do>(DOS, a.kind))
+        put_maybe(mut o, a.input)
+        put_operand(mut o, a.a)
+        put_operand(mut o, a.b)
+        put_flag(mut o, a.whole)
+    }
+    put_num(mut o, p.states.len().to_u32())
+    for s in p.states {
+        put_num(mut o, s.name)
+        put_num(mut o, s.animation)
+        put_num(mut o, s.loops)
+        let flags: u32 = 0
+        let ways = [s.everywhere, s.autoplay, s.last, s.reverse, s.bounce]
+        for i in 0..5u32 { if ways[i] { flags |= 1u32 << i } }
+        put_num(mut o, flags)
+        put_float(mut o, s.speed)
+        put_num(mut o, s.segment)
+        put_num(mut o, s.background)
+        put_span(mut o, s.enter)
+        put_span(mut o, s.leave)
+        put_span(mut o, s.transitions)
+    }
+    put_num(mut o, p.interactions.len().to_u32())
+    for i in p.interactions {
+        o.push(code_of<Cue>(CUES, i.cue))
+        put_num(mut o, i.on)
+        put_span(mut o, i.actions)
+    }
+    put_num(mut o, p.layers)
+    put_flag(mut o, p.cut)
+    o
+}
+
+/// Goes through bytes, and remembers if they were not what they should be.
+pub struct Reader { pub at: u64, pub bad: bool }
+
+@overflow(wrap)
+pub fn Reader.num(mut r: Reader, data: [u8]) -> u32 {
+    let (x, shift) = (0u32, 0u32)
+    while r.at < data.len() && shift < 35 {
+        let b = data[r.at].to_u32()
+        r.at += 1
+        x |= (b & 127) << shift
+        shift += 7
+        if b < 128 { return x }
+    }
+    r.bad = true
+    0
+}
+
+/// A number that is not one is 0.
+@overflow(wrap)
+pub fn Reader.float(mut r: Reader, data: [u8]) -> f32 {
+    if r.at + 4 > data.len() {
+        r.bad = true
+        return 0.0
+    }
+    let bits: u32 = 0
+    for q in 0..4u64 { bits |= data[r.at + q].to_u32() << (q.to_u32() * 8) }
+    r.at += 4
+    let x = f32.from_bits(bits)
+    if x.is_finite() { x } else { 0.0 }
+}
+
+/// How many of something there are: each takes a byte at least, so no more than there are bytes left.
+pub fn Reader.count(mut r: Reader, data: [u8]) -> u64 {
+    let n = r.num(data).to_u64()
+    if n > data.len() - std.num.min(r.at, data.len()) {
+        r.bad = true
+        return 0
+    }
+    n
+}
+
+/// A number below `most`.
+priv fn Reader.below(mut r: Reader, data: [u8], most: u64) -> u32 {
+    let x = r.num(data)
+    if x.to_u64() >= most { r.bad = true; return 0 }
+    x
+}
+
+@overflow(wrap)
+priv fn Reader.maybe(mut r: Reader, data: [u8], most: u64) -> u32 {
+    let x = r.num(data)
+    if x == 0 { return NONE }
+    if (x - 1).to_u64() >= most { r.bad = true; return NONE }
+    x - 1
+}
+
+priv fn Reader.flag(mut r: Reader, data: [u8]) -> bool { r.num(data) != 0 }
+
+priv fn Reader.span(mut r: Reader, data: [u8], most: u64) -> model.Span {
+    let (at, len) = (r.num(data), r.num(data))
+    if at.to_u64() + len.to_u64() > most { r.bad = true; return model.Span { at: 0, len: 0 } }
+    model.Span { at, len }
+}
+
+priv fn Reader.operand(mut r: Reader, data: [u8], names: u64, inputs: u64) -> Operand {
+    match r.num(data) {
+        0 => .Missing
+        1 => .Unknown
+        2 => .Number { x: r.float(data) }
+        3 => .Text { text: r.below(data, names) }
+        4 => .Input { index: r.below(data, inputs) }
+        5 => .Elapsed
+        _ => { r.bad = true; .Missing }
+    }
+}
+
+priv fn pick<T: Copy>(mut r: Reader, data: [u8], all: [T]) -> T {
+    let i = r.num(data).to_u64()
+    if i >= all.len() { r.bad = true; return all[0] }
+    all[i]
+}
+
+/// Whether an action changes its input, so that it has to have one.
+priv fn changes(kind: Do) -> bool { !(kind is .OpenUrl | .Theme | .Frame | .Progress | .Tell) }
+
+/// The plan at the start of `data` and where it ends, or nothing if something in it is not as [[Plan.write]] writes it.
+pub fn Plan.read(data: [u8]) -> Option<(Plan, u64)> {
+    let r = Reader { at: 1, bad: data.len() == 0 || data[0] != FORMAT }
+    let p = Plan.new()
+    for _ in 0..r.count(data) {
+        let n = r.count(data)
+        if r.bad { return .None }
+        p.names.push(data[r.at..r.at + n])
+        r.at += n
+    }
+    let names = p.names.len()
+    // What follows only knows how many states there will be.
+    let (initial, global) = (r.num(data), r.num(data))
+    for _ in 0..r.count(data) {
+        p.inputs.push(Input { name: r.below(data, names), type: pick<Type>(mut r, data, TYPES), number: r.float(data), text: r.below(data, names) })
+    }
+    let inputs = p.inputs.len()
+    for _ in 0..r.count(data) {
+        let type = pick<Type>(mut r, data, TYPES)
+        let left = r.operand(data, names, inputs)
+        p.guards.push(Guard { type, left, how: pick<Compare>(mut r, data, COMPARES), right: r.operand(data, names, inputs) })
+    }
+    for _ in 0..r.count(data) {
+        let t = Transition { to: r.num(data), guards: r.span(data, p.guards.len()), by_event: r.flag(data), ms: r.float(data), ease: [0.0, 0.0, 1.0, 1.0] }
+        for i in 0..4u64 { t.ease[i] = r.float(data) }
+        p.transitions.push(t)
+    }
+    for _ in 0..r.count(data) {
+        let kind = pick<Do>(mut r, data, DOS)
+        let input = r.maybe(data, inputs)
+        if input == NONE && changes(kind) { r.bad = true }
+        p.actions.push(Action { kind, input, a: r.operand(data, names, inputs), b: r.operand(data, names, inputs), whole: r.flag(data) })
+    }
+    for _ in 0..r.count(data) {
+        let (name, animation, loops, flags) = (r.below(data, names), r.below(data, names), r.num(data), r.num(data))
+        p.states.push(State {
+            name, animation, loops, everywhere: flags & 1 != 0, autoplay: flags & 2 != 0, last: flags & 4 != 0, reverse: flags & 8 != 0, bounce: flags & 16 != 0
+            speed: r.float(data), segment: r.below(data, names), background: r.num(data)
+            enter: r.span(data, p.actions.len()), leave: r.span(data, p.actions.len()), transitions: r.span(data, p.transitions.len())
+        })
+    }
+    let states = p.states.len()
+    for t in p.transitions { if t.to.to_u64() >= states { r.bad = true } }
+    for (code, to) in [(initial, 0u64), (global, 1)] {
+        if code.to_u64() > states { r.bad = true } else if code > 0 { if to == 0 { p.initial = code - 1 } else { p.global = code - 1 } }
+    }
+    for _ in 0..r.count(data) {
+        p.interactions.push(Interaction { cue: pick<Cue>(mut r, data, CUES), on: r.num(data), actions: r.span(data, p.actions.len()) })
+    }
+    p.layers = r.num(data)
+    p.cut = r.flag(data)
+    if r.bad { return .None }
+    .Some((p, r.at))
+}

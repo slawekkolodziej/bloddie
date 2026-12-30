@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { keep } from './disk.ts'
+import { asset } from './asset.ts'
 import { basename, dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin, ResolvedConfig, Rolldown, ViteDevServer } from 'vite'
@@ -61,7 +62,7 @@ const LATE_RIV = { workerUrl: 'bloddie:late:rivworker', wasmUrl: 'bloddie:late:r
 
 /** The file that starts the player, if the bundler has made one of it alone. */
 export const appIn = (bundle: Rolldown.OutputBundle, app = APP) =>
-  Object.values(bundle).find((it) => it.type === 'chunk' && it.moduleIds.includes(`\0${app}`) && it.moduleIds.every((id) => id[0] === '\0' || (app === APP ? /\/compiled\/(page|films)(-sound)?\.js$/ : /\/riv\/page\.js$/).test(id)))?.fileName
+  Object.values(bundle).find((it) => it.type === 'chunk' && it.moduleIds.includes(`\0${app}`) && it.moduleIds.every((id) => id[0] === '\0' || (app === APP ? /\/compiled\/(page|films)(-acts)?(-sound)?\.js$/ : /\/riv\/page\.js$/).test(id)))?.fileName
 
 /** Reads a module as soon as it is there. Else its imports are missing if it is just being loaded, and with Rollup always. */
 export async function read(context: Pick<Rolldown.PluginContext, 'load'>, id: string) {
@@ -178,13 +179,16 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       if (riv || id.startsWith(`\0${APP}`)) {
         const backend = (id.split('?')[1] ?? 'raster') as Backend
         const films = !riv && build && (plain ? choices.auto.free : await decide(this))
-        const requested = [...choices.shared.values()].filter(({ colors }) => colors.sound)
+        const requested = [...choices.shared.values()].filter(({ path, colors }) => colors.sound || path.endsWith('.lottie'))
         // A server can receive another import later. In a build an option on a silent file costs nothing.
-        const sound = !build || choices.auto.films().some(({ film }) => film.score) ||
-          (await Promise.all(requested.map(({ path, colors, free }) => free ? choices.open(path, colors) : choices.compile(path, colors)))).some(({ film }) => film?.score)
-        const files: { page: string; worker: string; wasm: string } = riv ? rivRuntime(RIV_FULL, !build || choices.rivSound()) : runtime(FULL[backend], sound)
-        if (films) files.page = runtime('', sound).films
-        const urls = build ? `start(${JSON.stringify(riv ? LATE_RIV : LATE)}${films ? `, ${JSON.stringify(LATE_FILMS)}` : ''})` : `import workerUrl from ${JSON.stringify(files.worker + '?url')}\nimport wasmUrl from ${JSON.stringify(files.wasm + '?url')}\nstart({ workerUrl, wasmUrl })`
+        const made = build && !riv ? await Promise.all(requested.map(({ path, colors, free }) => free ? choices.open(path, colors) : choices.compile(path, colors))) : []
+        const selected = [...made, ...choices.auto.films()]
+        const sound = !build || selected.some(({ film }) => film?.score)
+        const acting = !build || selected.some(({ film }) => film?.facts.acted)
+        const files = riv ? { ...rivRuntime(RIV_FULL, !build || choices.rivSound()), acts: [] } : runtime(acting ? FULL.raster + '-acts' : FULL[backend], sound)
+        if (films && 'films' in files) files.page = files.films
+        const assets = [files.wasm, ...files.acts]
+        const urls = build ? `start(${JSON.stringify(riv ? LATE_RIV : LATE)}${films ? `, ${JSON.stringify(LATE_FILMS)}` : ''})` : `import workerUrl from ${JSON.stringify(files.worker + '?url')}\n${assets.map((path, i) => `import url${i} from ${JSON.stringify(path + '?url')}`).join('\n')}\nstart({ workerUrl, wasmUrl: [${assets.map((_, i) => `url${i}`)}].join('#') })`
         return `import { start } from ${JSON.stringify(files.page)}\n${urls}`
       }
       if (id === asked) return `import { own } from ${JSON.stringify(slashes(strays))}\nexport * from ${JSON.stringify(element)}\nown()`
@@ -198,7 +202,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const put = (name: string, source: Uint8Array | string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source })}__`
       const { all, backend, auto, riv: own } = await imported(path, query, choices, build ? put : undefined, plain && !build, build ? undefined : (data) => serveScore(config, data))
       // The development server serves the file itself.
-      const src = build || all.elements || backend || own ? '' : `import src from ${at(`${path}?url`)}\n`
+      const src = build || all.src || all.elements || backend || own ? '' : `import src from ${at(`${path}?url`)}\n`
       const style = all.still ? `import ${at(join(dirname(element), 'still.css'))}\n` : ''
       const start = server ? '' : own ? `import ${at(`\0${RIV_APP}`)}\n` : backend ? `import ${at(`\0${APP}${build ? '' : `?${backend}`}`)}\n` : auto && build ? (plain ? '' : `import ${at(`\0${AUTO}`)}\n`) : compiledImport(id) || bringsEngine(id) ? `import ${at(element)}\n` : ''
       if (either && !server) {
@@ -242,21 +246,23 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const rivBuild = ids.includes(`\0${RIV_APP}`) ? await choices.settleRiv() : undefined
       if (rivBuild) {
         const { worker, wasm } = rivRuntime(rivBuild, choices.rivSound())
-        late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_RIV.workerUrl]: put(basename(worker), readFileSync(worker)), [LATE_RIV.wasmUrl]: put(basename(wasm), readFileSync(wasm)) })
+        late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_RIV.workerUrl]: put(basename(worker), readFileSync(worker)), [LATE_RIV.wasmUrl]: put(basename(wasm), asset(wasm)) })
       }
       if (!choices.shared.size) return
       const { backend, build, sound } = await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))
       if (!ids.includes(`\0${APP}`)) return
-      const { worker, wasm } = runtime(build, sound || choices.auto.films().some(({ film }) => film.score))
+      const { worker, wasm, acts } = runtime(build, sound || choices.auto.films().some(({ film }) => film.score))
       // The first of the two is there already, under the name that its import has.
-      const films = await Promise.all([...choices.auto.films(), ...more].map(async ({ path, film, loud }) => [put(basename(path), (await choices.live(path, loud)).data), filmUrl(basename(path, extname(path)), film, put)]))
-      late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE.workerUrl]: put(`${backend}.js`, readFileSync(worker)), [LATE.wasmUrl]: put(`${build}.wasm`, readFileSync(wasm)), [LATE_FILMS]: films.flat().join('|') })
+      const films = await Promise.all([...choices.auto.films(), ...more].map(async ({ path, film, loud, colors }) => [put(basename(path), (await choices.live(path, loud, colors.machine)).data), filmUrl(basename(path, extname(path)), film, put)]))
+      const main = put(`${build}.wasm`, readFileSync(wasm))
+      const extra = acts.map((path) => '#' + put(basename(path), readFileSync(path))).join('')
+      late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE.workerUrl]: put(`${backend}.js`, readFileSync(worker)), [LATE.wasmUrl]: main + extra, [LATE_FILMS]: films.flat().join('|') })
       if (!lends(build, rivBuild)) return
       // With both kinds of files in the build, a page that has both makes each player of the base and a patch.
       const urls = late.get(this.environment ?? config)!
       const at = (path: string) => JSON.stringify(put(basename(path), readFileSync(path)))
       const builds = { compiled: build, riv: rivBuild! }
-      urls[LEVELS] = lend('compiled', builds, JSON.stringify(urls[LATE.wasmUrl]), at)
+      urls[LEVELS] = lend('compiled', builds, JSON.stringify(main), at) + (extra ? '+' + JSON.stringify(extra) : '')
       urls[LEVELS_RIV] = lend('riv', builds, JSON.stringify(urls[LATE_RIV.wasmUrl]), at)
     },
 

@@ -30,7 +30,7 @@ export function patched(base: Promise<ArrayBuffer>, patch: Promise<ArrayBuffer> 
     worker.onerror = fail
   })
   return made.finally(() => worker?.terminate()).then(wasm, (error) => {
-    if (!told) console.warn(`bloddie: A smaller player could not be put together, so the page loads ${whole} instead. Check that all files of "levels/" are there and of one version.`, error)
+    if (!told) console.warn(`bloddie: Loading ${whole}. Check for missing or mismatched files in levels/.`, error)
     told = true
     return fetch(whole, { priority })
   })

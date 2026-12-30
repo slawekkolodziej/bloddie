@@ -150,7 +150,7 @@ export class Animation implements Paced {
     this.source = source
     this.options = options
     this.wake = wake
-    if (ENGINE) this.inputs = []
+    if (ACTS) this.inputs = []
   }
 
   get framebuffer() {
@@ -264,10 +264,10 @@ export class Animation implements Paced {
   /** Starts the state machine it should have, and ends the one it has. */
   #act() {
     const { machine, options } = this
-    if (ENGINE) machine?.close(true)
+    if (ACTS) machine?.close(true)
     if (!options.stateMachine) return
     // Whether something moves is up to its states.
-    if (ENGINE) options.autoplay = false
+    if (ACTS) options.autoplay = false
     loadMachine().then(({ run }) => run(this)).catch(console.warn)
   }
 
@@ -323,7 +323,7 @@ export class Animation implements Paced {
     const bits = engine.tick(this.handle, now)
     this.playing = !!(bits & Tick.Playing)
     // On the way from one state to the next these are milliseconds.
-    if (!ENGINE || !this.blends) this.frame = engine.frame
+    if (!ACTS || !this.blends) this.frame = engine.frame
     this.loops = engine.loops
     return bits
   }
@@ -450,7 +450,7 @@ export class Animation implements Paced {
 
   /** Forgets the engine without touching it: it is broken and about to be replaced. */
   abandon() {
-    if (ENGINE) this.machine?.close()
+    if (ACTS) this.machine?.close()
     this.#letterer?.close()
     this.#letterer = undefined
     this.#lettering = false

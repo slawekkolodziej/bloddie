@@ -121,16 +121,18 @@ export function plugin(options: BloddieOptions, pagesOf?: (shared: Shared) => Pa
     const base = host.modules && !host.publicPath && !serves ? 'import.meta.url' : 'document.baseURI'
     const start = (page: string, files: string[], call: string) => `import { start } from ${JSON.stringify(page)}\n${files.map((id, i) => `import file${i} from ${JSON.stringify(id)}\n`).join('')}const [workerUrl, wasmUrl, ...films] = [${files.map((_, i) => `file${i}`)}].map((it) => new URL(it, ${base}).href)\nstart(${call})`
     async function app(kind: 'compiled' | 'riv', builds: typeof full, films: ReturnType<Choices['auto']['films']> = []): Promise<Loaded> {
-      const sound = !!all.app()?.sound || films.some(({ film }) => film.score)
-      const { page, worker, wasm } = kind === 'riv' ? rivRuntime(builds.riv, all.rivSound()) : runtime(builds.compiled, sound)
-      const known = await Promise.all(films.map(async ({ path, film, loud }) => [out.add(basename(path), (await all.live(path, loud)).data), out.add(`${basename(path, extname(path))}.bin`, film.data)]))
+      const sound = serves || !!all.app()?.sound || films.some(({ film }) => film.score)
+      const files = runtime(serves ? FULL.raster + '-acts' : builds.compiled, sound)
+      const { page, worker, wasm } = kind === 'riv' ? rivRuntime(builds.riv, serves || all.rivSound()) : files
+      const known = await Promise.all(films.map(async ({ path, film, loud, colors }) => [out.add(basename(path), (await all.live(path, loud, colors.machine)).data), out.add(`${basename(path, extname(path))}.bin`, film.data)]))
       const scores = films.flatMap(({ path, film }, i) => film.score ? [{ i, id: out.add(basename(path) + '.score', film.score) }] : [])
       // With both kinds of files in the build, a page that has both makes each player of the base and a patch.
       const levels: string[] = []
       const lent = !serves && all.shared.size && all.rivs.size && lends(builds.compiled, builds.riv) ? lend(kind, builds, 'wasmUrl', (path) => `new URL(level${levels.push(out.addFile(path)) - 1}, ${base}).href`) : 'wasmUrl'
+      const extra = kind === 'riv' ? '' : files.acts.map((path) => ` + '#' + new URL(level${levels.push(out.addFile(path)) - 1}, ${base}).href`).join('')
       const more = levels.map((id, i) => `import level${i} from ${JSON.stringify(id)}\n`).join('')
       const attach = scores.map(({ i, id }, j) => `import score${j} from ${JSON.stringify(id)}\nfilms[${2 * i + 1}] += '#sound=' + new URL(score${j}, ${base}).href\n`).join('')
-      return { contents: more + start(films.length ? runtime('', sound).films : page, [out.addFile(worker), out.addFile(wasm), ...known.flat()], `{ workerUrl, wasmUrl: ${lent} }${films.length ? `, films.join('|')` : ''}`).replace('\nstart(', `\n${attach}start(`), loader: 'js', resolveDir: root }
+      return { contents: more + start(films.length ? files.films : page, [out.addFile(worker), out.addFile(wasm), ...known.flat()], `{ workerUrl, wasmUrl: ${lent}${extra} }${films.length ? `, films.join('|')` : ''}`).replace('\nstart(', `\n${attach}start(`), loader: 'js', resolveDir: root }
     }
 
     resolves(build)

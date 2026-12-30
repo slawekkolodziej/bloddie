@@ -112,13 +112,13 @@ export function choices(options: BloddieOptions, host: () => Host) {
   const plain = (file: string, { 'state-machine': name, ...attributes }: Attributes): Attributes => (isRivFile(file) || name === undefined ? attributes : { 'state-machine': name, ...attributes })
   const get = (file: string, given: Attributes, attributes = plain(file, given)) => converted(file, options.still === false ? undefined : momentOf(attributes), refusal(attributes, true) && refusal(attributes) ? undefined : segmentOf(attributes), attributes.theme, isRivFile(file) ? machineOf(given).machine : undefined)
 
-  const joined = kept(async (file, _, sounds: boolean) => {
+  const joined = kept(async (file, _, sounds: boolean, machine?: string | false) => {
     const { source } = await slimmed(file)
-    return file.endsWith('.json') || (sounds && source[0] === 80) ? whole(source, load(file), sounds, sounds ? compiler() : undefined) : { data: source, note: '', silent: false, problems: [] }
+    return file.endsWith('.json') || ((sounds || machine !== undefined) && source[0] === 80) ? whole(source, load(file), sounds, sounds ? compiler() : undefined, machine) : { data: source, note: '', silent: false, problems: [] }
   })
   /** What the engine gets: the file with those next to it, and their sounds if somebody wants to hear them. */
-  async function live(file: string, sounds: boolean) {
-    const it = await joined(file, sounds)
+  async function live(file: string, sounds: boolean, machine?: string | false) {
+    const it = await joined(file, sounds, machine)
     for (const problem of it.problems) warn(file, problem)
     return it
   }
@@ -229,10 +229,10 @@ export function choices(options: BloddieOptions, host: () => Host) {
       if (warning) warn(path, warning)
     }
     // Without a word about colors, a player that cannot change them plays the same file.
-    const plain = ({ film, free, colors }: (typeof both)[number]) => (free && !opens(code, colors) ? { ...film, facts: { ...film.facts, slots: 0 } } : film)
+    const plain = ({ film, free, colors }: (typeof both)[number]) => (free && !film.facts.acted && !opens(code, colors) ? { ...film, facts: { ...film.facts, slots: 0 } } : film)
     const { backend, build, notes } = together(both.map(plain), both.map(({ backend }) => backend))
     notes.forEach((note, i) => note && warn(both[i]!.path, `can't use "canvas" and uses "raster" instead: ${note}`))
-    return (app = { backend, build: full ? FULL[backend] : build, sound: both.some(({ film }) => !!film.score) })
+    return (app = { backend, build: full ? FULL[backend] + (build.endsWith('-acts') ? '-acts' : '') : build, sound: both.some(({ film }) => !!film.score) })
   }
 
   /** For a page with a player of its own: forgets what the others share, until somebody calls the answer. */

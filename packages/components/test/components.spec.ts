@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { hear, mounted } from '../src/component.ts'
@@ -225,6 +225,26 @@ for (const name of Object.keys(frameworks)) {
 }
 
 for (const [name, { file, app, client }] of Object.entries(frameworks)) {
+  test(`${name}: a compiled machine receives an input through the component player`, async ({ page, browserName }) => {
+    const root = fileURLToPath(new URL(`.site/${name}-machine-${browserName}/`, import.meta.url))
+    const sources = `import first from './red.lottie?bloddie&state-machine=red&sound'\nexport const sources = { first }, size = {}`
+    write(root, { 'index.html': pageOf(''), [file]: app, 'client.js': client, 'sources.js': sources })
+    copyFileSync(new URL('../../site/src/anim/red.lottie', import.meta.url), root + 'red.lottie')
+    await build(await configOf(name, 'free', root))
+    const host = await serve(`${root}dist/`)
+    try {
+      await page.goto(host.url)
+      await expect.poll(() => kinds(page)).toEqual([['hero', 'compiled']])
+      const hero = page.locator('#hero')
+      await hero.evaluate((it: any) => {
+        it.addEventListener('stateMachineCustomEvent', (e: CustomEvent) => it.dataset.action = e.detail.eventName)
+        it.player.stateMachineSetInput('here', true)
+        it.player.stateMachineFireEvent('tap')
+      })
+      await expect(hero).toHaveAttribute('data-action', 'tapped')
+    } finally { host.close() }
+  })
+
   test(`${name}: a sound prop enables a compiled import after its first frame`, async ({ page }) => {
     const root = fileURLToPath(new URL(`.site/${name}-sound/`, import.meta.url))
     const picture = JSON.parse(readFileSync(new URL('../../vite/example/check.json', import.meta.url), 'utf8'))

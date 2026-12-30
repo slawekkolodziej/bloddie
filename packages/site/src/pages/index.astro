@@ -17,8 +17,8 @@ import lab from '../anim/lab.json?bloddie'
 import mark from '../anim/mark.json?bloddie'
 import platelet from '../anim/platelet.json?bloddie'
 import pulse from '../anim/pulse.json?bloddie'
-// Its segment `stand`, where the player goes on from: resident.astro.
-import red from '../anim/red.lottie?bloddie&state-machine=false&still=680'
+// The machine `alone` begins with the segment `stand`.
+import red from '../anim/red.lottie?bloddie&state-machine=alone&sound&still=680'
 import sea from '../anim/sea.riv?bloddie'
 import Code from '../components/Code.astro'
 import Nav from '../components/Nav.astro'
@@ -54,10 +54,9 @@ const heights = (it: Layers) => `--css:${(it.css / HIGH).toFixed(4)};--rest:${(i
 /** Two pages that load, with what has been measured of them. */
 const visits = [{ name: 'bloddie', ours: true, ...cost.raster }, { name: 'lottie-web light', ours: false, ...cost.light }]
 const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} s`
-/** The one that sings: a page of its own plays it, since only one kind of player for Lottie files can be on this one. */
-const redSize = statSync(new URL('../src/anim/red.lottie', `file://${process.cwd()}/dist/`)).size
-const { players: engines, modules } = playerSizes(workerOf, workerFor), kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
-const engine = Math.round([...engines.engine!, ...modules.filter(([name]) => ['unpacking', 'state machine', 'sound'].includes(name))].reduce((sum, [, bytes]) => sum + bytes, 0) / 1024)
+const { players } = playerSizes(workerOf, workerFor), all = (build: string) => players[build]!.reduce((sum, [, bytes]) => sum + bytes, 0)
+/** What a state machine and sound add to the player. */
+const singing = Math.round((all('lines-acts-sound') - all('lines')) / 1024)
 /** How far it is from one letter of the name to the next in animations/mark.ts, where all of it is 700 wide. */
 const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, e: 100 }
 ---
@@ -84,7 +83,7 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
     <figure class="eyepiece">
       <Bloddie src={lab} data-name="lab" autoplay loop role="img" aria-label="A few animation files fall into a machine, which grinds them. Their juice drips into three test tubes: about two drops for pure CSS, seven for compiled, and a tiny one for original." width={640} height={676} />
       <figcaption>
-        <ul class="tubes"><li><b>pure css</b> no player</li><li><b>compiled</b> a small player</li><li><b>original</b> kept as it is</li></ul>
+        <ul class="tubes"><li><b>pure css</b> no player</li><li><b>compiled</b> one shared player</li><li><b>original</b> kept as it is</li></ul>
         <p>This machine is a Lottie file, too: <data value="lab.json"></data> before, <data value="lab.size"></data> after.</p>
       </figcaption>
     </figure>
@@ -107,7 +106,7 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
               <Bloddie src={count} data-name="count" autoplay loop role="img" aria-label="A test tube for Lottie. CSS floats on top, compiled files fill most of it, and the few that stay as they are lie at the bottom. Somebody shakes it, and it settles again." width={240} height={620} />
               <ul>
                 <li class="is-css"><b>{collected.lottie.share.css}%</b> <span>pure css</span> <small>{collected.lottie.css} files<i>. No player, no script.</i></small></li>
-                <li class="is-compiled"><b>{collected.lottie.share.compiled}%</b> <span>compiled</span> <small>{collected.lottie.compiled} files<i>. A small player draws them, and a page needs it only once.</i></small></li>
+                <li class="is-compiled"><b>{collected.lottie.share.compiled}%</b> <span>compiled</span> <small>{collected.lottie.compiled} files<i>. One player draws them all.</i></small></li>
                 <li class="is-engine"><b>{collected.lottie.share.rest}%</b> <span>original</span> <small>Only {collected.lottie.rest} files stay as they are, often because a font or an image is missing. Adding it can be enough.</small></li>
               </ul>
             </div>
@@ -155,12 +154,11 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
             <p>The build does the math in advance, so the player only has to draw.</p>
             <dl><div><dt>lottie</dt><dd><data value="cells.json"></data></dd></div><div><dt>after</dt><dd><data value="cells.size"></data></dd></div><div><dt>player</dt><dd>{player} KB, shared</dd></div></dl>
           </li>
-          <li class="is-engine">
-            <div class="resident" id="resident" data-src={`${base}/resident${html}`}><img src={red.still} alt="A red blood cell with a smile." width="260" height="260" loading="lazy" /></div>
-            <h3>original</h3>
-            <p>This one sings when you tap it. Lottie files with sound or a state machine stay as they are, and the player loads extra parts for them.</p>
-            <dl><div><dt>lottie</dt><dd>{kb(redSize)}</dd></div><div><dt>after</dt><dd>the same file</dd></div><div><dt>player</dt><dd>{engine} KB</dd></div></dl>
-            <p class="hint"><button type="button" class="link" id="sing">load it here</button></p>
+          <li class="is-compiled">
+            <button type="button" class="singer" id="singer" aria-label="Tap the cell"><Bloddie src={red} id="red" data-name="red" state-machine="alone" sound aria-hidden="true" width={260} height={260} /></button>
+            <h3>compiled, with sound</h3>
+            <p>It sings when you tap it. The player loads two more modules for that: sound and state machines.</p>
+            <dl><div><dt>lottie</dt><dd><data value="red.json"></data></dd></div><div><dt>after</dt><dd><data value="red.size"></data></dd></div><div><dt>player</dt><dd>{player} + {singing} KB</dd></div></dl>
           </li>
         </ul>
         <p class="beads" aria-hidden="true"><i class="on"></i><i></i><i></i></p>

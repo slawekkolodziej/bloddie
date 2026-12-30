@@ -108,14 +108,14 @@ export class Player {
 
   /** Sets an input of the state machine, which has to be of the type of `value`. */
   stateMachineSetInput(name: string, value: boolean | number | string) {
-    if (ENGINE) this.#send([Op.Input, this.#id, name, value])
+    if (ACTS) this.#send([Op.Input, this.#id, name, value])
     // Whoever plays compiled files says that it cannot.
     else this.stateMachineStart()
   }
 
   /** Fires an event of the state machine. */
   stateMachineFireEvent(name: string) {
-    if (ENGINE) this.#send([Op.Input, this.#id, name, undefined, performance.timeOrigin + performance.now()])
+    if (ACTS) this.#send([Op.Input, this.#id, name, undefined, performance.timeOrigin + performance.now()])
     else this.stateMachineStart()
   }
 
@@ -167,7 +167,7 @@ export class Player {
   #listen() {
     let mask = 0
     for (const type in this.#handlers) {
-      if (this.#handlers[type as 'loop']!.size) mask |= { frame: Listen.Frame, loop: Listen.Loop }[type] ?? (ENGINE && type[5] === 'M' ? Listen.Machine : 0)
+      if (this.#handlers[type as 'loop']!.size) mask |= { frame: Listen.Frame, loop: Listen.Loop }[type] ?? (ACTS && type[5] === 'M' ? Listen.Machine : 0)
     }
     this.#send([Op.Listen, this.#id, mask])
   }
@@ -224,7 +224,7 @@ export class Player {
   #receive(type: string, detail: any) {
     if (this.#destroyed) return
     if (type === 'ready') this.info = detail
-    if (ENGINE && type === 'warning') this.info!.warnings.push(detail)
+    if (ACTS && type === 'warning') this.info!.warnings.push(detail)
     if (type === 'error') {
       if (!(detail instanceof Error)) detail = new Error(detail)
       if (!this.#handlers.error?.size) console.error('bloddie:', detail)

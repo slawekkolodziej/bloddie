@@ -54,7 +54,7 @@ const margins = new Map<string, IntersectionObserver>()
 
 /** Written out, so that bundlers find them. */
 const helpers: Record<Helper, () => Promise<{ serve(port: MessagePort, canvas?: HTMLCanvasElement): void }>> = {
-  svg: () => import('./svg.js'),
+  svg: ENGINE ? () => import('./svg.js') : undefined!,
   interact: () => import('./interact.js') as Promise<any>,
 }
 
@@ -120,7 +120,7 @@ export function prepare(url: string | undefined, priority?: 'high' | 'low') {
   if (!coming.length) {
     const own = absolute(config.wasmUrl ?? (config.workerUrl && new URL('./engine.wasm', absolute(config.workerUrl))))
     const core = own ?? new URL('./engine.wasm', import.meta.url).href
-    bring('', compile(core, early[core], urgent ? 'high' : 'low'))
+    bring('', compile(core, early[!ENGINE && ACTS ? core.split('#')[0]! : core], urgent ? 'high' : 'low'))
     // Browsers download the script of a worker after everything else, unless it is in the HTTP cache by then. What a
     // blob imports is not that late.
     cached = early.worker
@@ -153,7 +153,7 @@ const attempt = () =>
       for (const [id, type, detail] of data) {
         if (type === 'stats') statsWaiters.splice(0).forEach((resolve) => resolve(detail))
         else if (type === 'calls') note(...detail)
-        else if (ENGINE && type === 'helper') helpers[detail[0]]().then(({ serve }) => serve(detail[1], clients.get(id)?.canvas), (error) => detail[1].postMessage(error))
+        else if (ACTS && type === 'helper') helpers[detail[0]]().then(({ serve }) => serve(detail[1], clients.get(id)?.canvas), (error) => detail[1].postMessage(error))
         else clients.get(id)?.receive(type, detail)
       }
     }

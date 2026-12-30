@@ -8,7 +8,7 @@ import { attributesOf, TAG } from '../../core/src/attributes.ts'
 import type { Choices } from '../../core/src/choice.ts'
 import { filmUrl, fill, intoHead, mark, needsElement, noCss, played, styledFor, type Page } from '../../core/src/pages.ts'
 import { runtime } from '../../core/src/compiled.ts'
-import type { Backend } from '../../core/src/elements.ts'
+import { wantsSound, type Backend } from '../../core/src/elements.ts'
 import { codeOf, conflict, slashes, withPage, type Said } from '../../core/src/scripts.ts'
 import { instead } from './instead.ts'
 import { lost } from './lost.ts'
@@ -117,8 +117,8 @@ export async function finish({ config, root, folder, player, app, live, rivApp, 
     if (problem) throw new AstroError(`${pages[group[0]!]!.name}: ${problem}`)
     const free = together.auto.length > 0
     if (!free && !group.some((i) => ours[i]!.includes('<bloddie-player'))) continue
-    const lives = new Map(await Promise.all(together.auto.map(async ({ path, colors }) => [path, await choices.live(path, !!colors.sound)] as const)))
-    const urls = new Map([...lives].map(([path, { data }]) => [path, put(basename(path), data)]))
+    const lives = new Map(await Promise.all(together.auto.map(async it => [it, await choices.live(it.path, wantsSound(it.attributes), it.colors.machine)] as const)))
+    const urls = new Map([...lives].map(([it, { data }]) => [it.colors, put(basename(it.path), data)]))
     const known = new Set(urls.values())
     choices.auto.start()
     const page: Page = {
@@ -145,10 +145,10 @@ export async function finish({ config, root, folder, player, app, live, rivApp, 
       if (compiled && own) for (const { path, colors } of together.auto) choices.share(path, choices.render as Backend, colors, true)
       if (compiled && (own || !app)) {
         const player = own ? await choices.settle(codeOf(together)) : choices.app()!
-        const { films: page, worker, wasm } = runtime(player.build, player.sound)
+        const { films: page, worker, wasm, acts } = runtime(player.build, player.sound)
         const ours = (path: string) => put(basename(path), readFileSync(path))
-        const films = choices.auto.films().flatMap(({ path, film }) => [urls.get(path)!, filmUrl(basename(path, extname(path)), film, put)])
-        start = `<script type="module" src="${ours(page)}" data-bloddie data-worker-url="${ours(worker)}" data-wasm-url="${ours(wasm)}" data-films="${films.join('|')}"></script>`
+        const films = choices.auto.films().flatMap(({ path, film, colors }) => [urls.get(colors)!, filmUrl(basename(path, extname(path)), film, put)])
+        start = `<script type="module" src="${ours(page)}" data-bloddie data-worker-url="${ours(worker)}" data-wasm-url="${[wasm, ...acts].map(ours).join('#')}" data-films="${films.join('|')}"></script>`
       } else if (choices.auto.styled()) {
         const css = put('css.js', readFileSync(runtime('').css))
         start = `<script type="module" src="${put('animations.js', `import{start}from"./${css.slice(css.lastIndexOf('/') + 1)}";start(${JSON.stringify(await styledFor(choices, put))})`)}"></script>`
@@ -156,7 +156,7 @@ export async function finish({ config, root, folder, player, app, live, rivApp, 
       for (const it of together.auto) {
         const made = await choices.get(it.path, { ...it.attributes, render: 'engine' })
         // The next page decides anew.
-        const [why, line] = [noCss(choices, it.path), played(choices, made, lives.get(it.path)!, it)]
+        const [why, line] = [noCss(choices, it.path), played(choices, made, lives.get(it)!, it)]
         choices.tell(it.path, made, () => why, () => line)
         seen.add(it.path)
       }
