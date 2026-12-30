@@ -58,7 +58,8 @@ for (const [format, names] of Object.entries(files) as [keyof typeof files, stri
     const firstSrc = it.src.startsWith('data:') ? '' : it.src.replace('/bench/files/', '../files/')
     const urgent = ['../bloddie/engine.wasm', ...mods, ...(firstSrc ? [firstSrc] : [])]
     const early = hurry(urgent, '../bloddie/worker.js', 'bloddieEarly')
-    head = `<script>${early}</script><link rel="modulepreload" href="../bloddie/index.js"><script type="module" src="../bloddie/optimized.js"></script>`
+    const preloadReel = it.player === 'program' ? '<link rel="modulepreload" href="../bloddie/reel.js">' : ''
+    head = `<script>${early}</script><link rel="modulepreload" href="../bloddie/index.js">${preloadReel}<script type="module" src="../bloddie/optimized.js"></script>`
   }
   shown[format].push({ name, file: `/bench/files/${file}`, tag, head, firstTag })
   console.log(file, it.player, build ?? '', gzipSync(bytes).length, 'bytes, built', it.src.length)

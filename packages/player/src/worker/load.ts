@@ -54,15 +54,24 @@ const load = (url: string, keep?: number) => once(compiled, url, async () => ((a
 /** Modules of a `wasmUrl` of its own are next to that. */
 const urlOf = (part: Part, wasmUrl: string | undefined) => (wasmUrl ? new URL(`./${part}.wasm`, wasmUrl) : urls[part]).href
 
+const allHints: Record<string, RegExp | undefined> = {
+  ...hints,
+  lines: /"ty":\s*"(st|gs|tm)"/,
+  drawings: /"ty":\s*"(gf|gs)"|"tt":\s*[1-4]|"bm":\s*[1-9]|"masksProperties":\s*\[|"refId":\s*"/,
+}
+
 /**
  * Starts the downloads that a file, or its URL, seems to need. The engine knows better, but only once it is
  * there itself. On a first visit this saves a round trip; later the modules are there already.
  */
 export function foresee(content: string, wasmUrl: string | undefined) {
-  for (const part of parts) if (part in hints && hints[part as keyof typeof hints]?.test(content)) load(urlOf(part, wasmUrl), 3 * MODULE_TIMEOUT_MS)
-  // Most text needs both.
-  if (hints.text!.test(content)) loadFonts().catch(() => {})
-  if (hints.images!.test(content)) loadImages().catch(() => {})
+  let m = 0
+  for (const part of parts) if (allHints[part]?.test(content)) m |= bit(part)
+  if (m & 21) m |= bit('lines')
+  if (m & 18) m |= bit('drawings')
+  if (m) for (const part of parts) if (m & bit(part)) load(urlOf(part, wasmUrl), 3 * MODULE_TIMEOUT_MS)
+  if (m & 4) loadFonts().catch(() => {})
+  if (m & 64) loadImages().catch(() => {})
 }
 
 /** A new engine instance. */

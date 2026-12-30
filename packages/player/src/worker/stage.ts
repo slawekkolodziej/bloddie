@@ -5,7 +5,7 @@ import { learn, pace } from './budget.ts'
 import { Clock as FullClock } from './clock.ts'
 import { Clock as LazyClock } from './ticker.ts'
 import { Engine, EngineError, FULL, LostError, Tick, type Core } from './engine.ts'
-import { expect, foresee, give, loadScore } from './load.ts'
+import { expect, foresee, give, loadFilm, loadReel, loadScore } from './load.ts'
 
 /** Framebuffers of animations nobody has seen for this long are freed. */
 const EVICT_MS = 5000
@@ -138,9 +138,15 @@ export class Stage {
     })
     this.#animations.set(id, animation)
     const bytes = animation.bytes()
-    if (!MAIN || !animation.url || (filmMask(animation.url) === undefined && rivMask(animation.url) === undefined)) {
+    const url = animation.url
+    const riv = MAIN && url ? rivMask(url) : undefined
+    const film = MAIN && url && riv === undefined ? filmMask(url) : undefined
+    if (riv !== undefined) loadReel().catch(() => {})
+    else if (film !== undefined) {
+      if (film & (64 | 128 | 256)) loadFilm().catch(() => {})
+    } else {
       const look = (content: string) => foresee(content, this.#wasmUrl)
-      look(animation.url ?? '')
+      look(url ?? '')
       bytes.then((data) => data instanceof Uint8Array && look(new TextDecoder('latin1').decode(data))).catch(() => {})
     }
     this.#open(animation, bytes, this.#load())

@@ -377,6 +377,7 @@ export async function fill(html: string, page: Page, choices: Choices) {
           restful &&= isRestful(!!it.still, attributes)
           worker = page.part('worker.js')
           urgent.add(page.part('engine.wasm')).add(src)
+          modules.add(page.part('reel.js'))
           for (const name of filmModuleNames(rivMaskOf(riv))) urgent.add(page.part(name))
         }
         tag = written(match[0].replace(RIV, '').replace(` ${HEARD}`, ''), animation, attributes)

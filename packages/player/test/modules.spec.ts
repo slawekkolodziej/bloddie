@@ -20,7 +20,7 @@ test('a file without anything special loads only the core, the original reader a
   await stand.waitFor('ready')
   await expect.poll(async () => (await stand.stats()).renders).toBeGreaterThan(3)
   await page.waitForTimeout(200)
-  expect(wasm(stand).sort()).toEqual(['drawings', 'engine', 'lines', 'original'])
+  expect(wasm(stand).sort()).toEqual(['engine', 'original'])
   expect(stand.requests).not.toContain('/dist/images.js')
   expect(stand.requests).not.toContain('/dist/fonts.js')
 })
@@ -132,7 +132,7 @@ test('a failed module is tried again for the next animation', async ({ stand }) 
   await stand.waitFor('ready', 0)
   await stand.add({ src: cut }, { top: 100 })
   await stand.waitFor('ready', 1)
-  expect(wasm(stand, 'broken').sort()).toEqual(['drawings', 'drawings', 'drawings', 'engine', 'lines', 'lines', 'lines', 'original', 'shapes', 'shapes'])
+  expect(wasm(stand, 'broken').sort()).toEqual(['drawings', 'drawings', 'engine', 'lines', 'lines', 'original', 'shapes', 'shapes'])
 })
 
 test('a module that the server refuses is asked for once, however late the engine comes', async ({ stand, page }) => {
@@ -148,8 +148,7 @@ test('a module that the server refuses is asked for once, however late the engin
   arrive()
   await stand.waitFor('ready', 0)
   await stand.waitFor('error', 1)
-  // The page asks for this one before it knows the file. If that fails, the worker tries for itself.
-  expect(wasm(stand, 'broken').sort()).toEqual(['drawings', 'drawings', 'engine', 'lines', 'lines', 'original', 'shapes', 'zip'])
+  expect(wasm(stand, 'broken').sort()).toEqual(['drawings', 'engine', 'lines', 'original', 'shapes', 'zip'])
 })
 
 test('an archive that cannot be unpacked is an error', async ({ stand }) => {
@@ -197,7 +196,7 @@ test('a slot can make a module necessary', async ({ stand, page }) => {
   const side = async () => (await stand.pixel(0, 0.32))[3]
   await expect.poll(() => stand.pixel()).toEqual([255, 0, 0, 255])
   expect(await side()).toBe(0)
-  expect(wasm(stand).sort()).toEqual(['drawings', 'engine', 'lines', 'original'])
+  expect(wasm(stand).sort()).toEqual(['drawings', 'engine', 'original'])
   await page.evaluate(() => window.players[0]!.setSlot('grow', { a: 0, k: 15 }))
   await expect.poll(side).toBe(255)
   expect(wasm(stand).sort()).toEqual(['drawings', 'engine', 'lines', 'original', 'shapes'])

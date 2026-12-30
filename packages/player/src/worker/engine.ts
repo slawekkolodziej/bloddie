@@ -30,6 +30,12 @@ export interface Exports extends Heap {
   bl_sound(h: bigint, data: number, len: number, name: number, nameLen: number, out: number, n: number): number
   bl_theme(h: bigint, id: number, name: number, len: number): number
   bl_slot(h: bigint, id: number, name: number, nameLen: number, json: number, jsonLen: number): number
+  tn_load(ptr: number, len: number, mask: number): bigint
+  tn_unload(h: bigint): void
+  tn_view(h: bigint, w: number, height: number, fit: number, ax: number, ay: number, unit: number, mat: number, n: number): number
+  tn_command(h: bigint, cmd: number, a: number, b: number): number
+  tn_tick(h: bigint, now: number, out: number, n: number): number
+  tn_render(h: bigint, fresh: number, px: number, len: number, rect: number, n: number): number
 }
 
 const NEEDS_ZIP = -6
@@ -143,6 +149,65 @@ export class Memory<T extends Heap> {
   }
 }
 
+/** Minimal compiled-Lottie reader inlined in worker.js so plain films avoid an extra film.js round trip. */
+class BasicFilm extends Memory<Exports> {
+  waits = 0
+  modules = 0
+  mask: number
+
+  constructor(exports: Exports, mask: number) {
+    super(exports)
+    this.mask = mask
+  }
+
+  needs() { return 0 }
+  async extend() { return [] as string[] }
+  lacks() { return false }
+
+  async load(packed: Uint8Array) {
+    const data = new Uint8Array(await new Response(new Response(packed as BlobPart as BodyInit).body!.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())
+    const w = new Uint32Array(data.buffer, 0, 5)
+    const [width, height, frameRate, firstFrame, lastFrame] = new Float32Array(data.buffer, 20, 5) as unknown as number[]
+    const more = JSON.parse(new TextDecoder().decode(data.subarray(40 + w[0]! * 4 + w[1]! + w[2]! + w[3]! + w[4]!)) || '{}')
+    const info: AnimationInfo = {
+      width: width!, height: height!, frameRate: frameRate!, firstFrame: firstFrame!, lastFrame: lastFrame!,
+      duration: (lastFrame! - firstFrame!) / frameRate!, markers: [], themes: [], warnings: [], ...more,
+      settings: { autoplay: false, loop: false, speed: 1, direction: 1, bounce: false, stateMachine: false, ...more.settings },
+    }
+    const h = this.lend(data, (ptr) => this.x.tn_load(ptr, data.length, this.mask))
+    if (!h) throw new WebAssembly.RuntimeError(FULL)
+    return { h, info, said: new Set<string>() }
+  }
+
+  unload({ h }: { h: bigint }) { this.x.tn_unload(h) }
+  info({ h, info }: { h: bigint; info: AnimationInfo }) {
+    if (this.x.tn_command(h, 99, 0, 0) === -1) throw new LostError()
+    return info
+  }
+  view({ h }: { h: bigint }, w: number, height: number, fit: number, ax: number, ay: number, unit: number) {
+    check(this.x.tn_view(h, w, height, fit, ax, ay, unit, this.scratch, 6))
+  }
+  command({ h }: { h: bigint }, cmd: number, a = 0, b = 0) { check(this.x.tn_command(h, cmd, a, b)) }
+  slot(f: { said: Set<string> }, _: string, v: string) { if (v) this.no(f, 'setSlot()') }
+  theme(f: { said: Set<string> }, v: string) { if (v) this.no(f, 'themes') }
+  no({ said }: { said: Set<string> }, what: string) {
+    if (!said.has(what)) {
+      said.add(what)
+      throw new EngineError(`A compiled animation has no ${what}. Use the engine: add render="engine" to the tag, or import the file with "?bloddie&render=engine"`)
+    }
+  }
+  tick({ h }: { h: bigint }, now: number): number {
+    const bits = check(this.x.tn_tick(h, now, this.scratch, 2))
+    ;[this.frame, this.loops] = this.floats() as unknown as [number, number]
+    return bits
+  }
+  render({ h }: { h: bigint }, fresh: boolean, px: number, size: number): boolean {
+    const changed = check(this.x.tn_render(h, +fresh, px, size, this.scratch, 4))
+    this.readRect()
+    return !!changed
+  }
+}
+
 export class Engine extends Memory<Exports> {
   /** The last frame was not drawn because an image is not there yet. */
   waits = 0
@@ -179,7 +244,13 @@ export class Engine extends Memory<Exports> {
     const film = filmMask(url)
     if (film === undefined) return this
     const need = film & ((1 << 19) | (1 << 20) | (1 << 21) | (1 << 23) | (1 << 25) | (1 << 26) | 66)
-    return once(this.#films, need, async () => {
+    const rich = !!(film & (64 | 128 | 256))
+    return once(this.#films, rich ? need | 1 : need, async () => {
+      if (!rich) {
+        const missing = need ? await this.extend(need) : []
+        if (missing.length) throw new Error(missing.join(', '))
+        return new BasicFilm(this.x, need) as unknown as Engine
+      }
       const [mod, missing] = await Promise.all([loadFilm(), need ? this.extend(need) : Promise.resolve([])])
       if (missing.length) throw new Error(missing.join(', '))
       return mod.reader(this, this.x, need)

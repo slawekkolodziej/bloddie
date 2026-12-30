@@ -152,10 +152,6 @@ export function prepare(url: string | undefined, priority?: 'high' | 'low') {
         if (mask & (1 << 29)) want.add(at('acts'))
       } else {
         want.add(at('original'))
-        if (!globalThis.bloddieEarly) {
-          want.add(at('lines'))
-          want.add(at('drawings'))
-        }
       }
       for (const href of want) bring(href, compile(href, early[href], prio))
     }
