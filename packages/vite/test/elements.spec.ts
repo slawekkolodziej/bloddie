@@ -176,7 +176,7 @@ test('development shows what a build makes of an animation', async ({ page }, in
   const root = info.outputPath('site') + '/'
   mkdirSync(root, { recursive: true })
   const put = (name: string, text: string) => writeFileSync(root + name, text)
-  const inputs = new URL('.site/css/', import.meta.url)
+  const inputs = new URL('.site/standalone/css/', import.meta.url)
   for (const name of ['crossing.json', 'css.js', 'script.html']) put(name, readFileSync(new URL(name, inputs), 'utf8'))
   put('tags.html', '<bloddie-player id="asked" src="crossing.json" autoplay loop render="css"></bloddie-player><bloddie-player id="other" src="crossing.json" autoplay loop></bloddie-player>')
   const { default: bloddie } = await import('bloddie/vite')
