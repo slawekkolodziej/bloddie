@@ -18,6 +18,29 @@ test('a file with sound is silent, and loads nothing for it, until the page want
   await silent(page)
 })
 
+test('one click unlocks sound while the script is still downloading', async ({ stand, page }) => {
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/dist/sound.js', async route => {
+    await held
+    await route.continue()
+  })
+  const loading = page.waitForRequest('**/dist/sound.js')
+  await play(stand, sounding(), { loop: true })
+  await loading
+  await page.evaluate(() => {
+    const resume = AudioContext.prototype.resume
+    AudioContext.prototype.resume = function () {
+      document.title = 'resumed'
+      return resume.call(this)
+    }
+  })
+  await page.mouse.click(10, 10)
+  expect(await page.title()).toBe('resumed')
+  release()
+  await loud(page)
+})
+
 test('a page that says false gets ready without the files', async ({ stand, page }) => {
   await play(stand, sounding(), { sound: false })
   await expect.poll(() => asked(stand)).toEqual(['/dist/sound.js'])

@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib'
 import { sizes, type Measured } from '../scripts/measure.ts'
 import { serve } from '../scripts/serve.ts'
 import { bell, slide } from '../../rive/test/make.ts'
-import { chirp } from '../../player/test/chirp.ts'
+import { chirp, listen } from '../../player/test/chirp.ts'
 
 /** Firefox says so if a test looks for something in a frame that still loads. */
 const FORCED = 'Layout was forced before the page was fully loaded'
@@ -365,12 +365,33 @@ test('a file that somebody brings to the front page plays on Try, and so do the 
   await expect(page.locator('#became em')).toHaveText('pure css', { timeout: 20000 })
 })
 
+test('the singing cell sounds on the first tap while its audio script is downloading', async ({ page }) => {
+  await page.addInitScript(listen)
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  const sound = /\/sound\.[^/]+\.js$/
+  await page.route(sound, async route => {
+    await held
+    await route.continue()
+  })
+  const loading = page.waitForRequest(sound)
+  await page.goto('/')
+  const singer = page.locator('#singer')
+  await scrollTo(singer)
+  await loading
+  await page.waitForFunction(() => document.querySelector<HTMLElementTagNameMap['bloddie-player']>('#red')?.player?.info)
+  await singer.click()
+  release()
+  // Sample on each frame: the note can fit between two Playwright polls.
+  await page.waitForFunction(() => window.heard().level > 0.01, undefined, { timeout: 5000 })
+})
+
 test('the cell that sings loads its modules when somebody gets there, and never vanishes', async ({ page }) => {
   const loaded: string[] = []
   page.on('request', (request) => loaded.push(new URL(request.url()).pathname))
   await page.goto('/')
   await page.waitForTimeout(500)
-  expect(loaded.filter((it) => /rig\.|\.score|engine|lottie/.test(it))).toEqual([])
+  expect(loaded.filter((it) => /rig\.|\.score|\/(acts|sound|score|interact)\.|engine|lottie/.test(it))).toEqual([])
   // How much of the picture is red, from the first moment until it moves.
   const place = page.locator('#singer'), shots: Buffer[] = []
   // The test jumps there, so the picture may still have to be decoded.

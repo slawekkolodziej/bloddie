@@ -15,8 +15,7 @@ export function start({ workerUrl, wasmUrl }: Files) {
   const registry = globalThis.window?.customElements
   const known = registry?.get('bloddie-player') as typeof BloddiePlayer | undefined
   if (registry && known?.compiled === undefined) {
-    // For files with a state machine, the script of that is behind the `#`. The worker cannot know what a URL of the page is relative to.
-    configure({ workerUrl, wasmUrl: ACTS ? wasmUrl.split('#').map((url) => new URL(url, document.baseURI).href).join('#') : wasmUrl })
+    configure({ workerUrl, wasmUrl })
     ;(known ?? BloddiePlayer).compiled = true
     known ? known.player!(BloddiePlayer.Player) : registry.define('bloddie-player', BloddiePlayer)
   }

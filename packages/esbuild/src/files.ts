@@ -40,7 +40,7 @@ export function files(player: string) {
         const id = part(name)
         return `file${used.includes(id) ? used.indexOf(id) : used.push(id) - 1}`
       }
-      const code = pointed(readFileSync(path, 'utf8'), (name) => (/\.js$/.test(name) ? `bloddieWorker(${[name, ...(WORKER.test(name) ? worker(name).names : [])].map(file)})` : `new URL(${file(name)},${base})`))
+      const code = pointed(readFileSync(path, 'utf8'), (name) => (/\.js$/.test(name) && !name.endsWith('/score.js') ? `bloddieWorker(${[name, ...(WORKER.test(name) ? worker(name).names : [])].map(file)})` : `new URL(${file(name)},${base})`))
       const start = `const bloddieWorker=(...files)=>{const [it,...all]=files.map((file)=>new URL(file,${base}).href),url=it+"#"+all.join(" ");return new URL(url).origin===location.origin?url:URL.createObjectURL(new Blob(["import "+JSON.stringify(url)],{type:"text/javascript"}))}\n`
       return used.map((id, i) => `import file${i} from ${JSON.stringify(id)}\n`).join('') + start + code
     },

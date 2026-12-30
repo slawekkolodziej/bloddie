@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import { fileURLToPath } from 'node:url'
 import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { build, type BuildOptions } from 'esbuild'
-import { shrink } from './shrink.ts'
+import { emitted, separate, shrink } from './shrink.ts'
 
 const dist = new URL('./dist/', import.meta.url)
 const root = fileURLToPath(new URL('.', import.meta.url))
@@ -22,7 +22,7 @@ const common: BuildOptions = {
   minify: true,
   outdir: 'dist',
   logLevel: 'warning',
-  define: { ENGINE: 'true', ACTS: 'true', MAIN: 'true', PROGRAMS: 'false' },
+  define: { FINISHED: 'false', ENGINE: 'true', ACTS: 'true', MAIN: 'true', PROGRAMS: 'false' },
 }
 await Promise.all([
   // The entries stay separate files that import each other, so nothing is shipped twice.
@@ -36,20 +36,13 @@ await Promise.all([
   build({ ...common, entryPoints: { fonts: 'src/worker/fonts.ts', images: 'src/worker/images.ts', machine: 'src/worker/machine.ts', score: 'src/worker/score.ts' } }),
 ])
 
-for (const name of ['index.js', 'machine.js']) await shrink(new URL(name, dist))
+for (const name of ['index.js', 'machine.js', 'sound.js']) await shrink(new URL(name, dist))
 
 // Minifying removes the comments that keep bundlers from resolving these imports themselves.
 const worker = new URL('worker.js', dist)
-writeFileSync(worker, readFileSync(worker, 'utf8').replace(/\bimport\((?!\.)/g, 'import(/*webpackIgnore:true*//*@vite-ignore*/'))
+writeFileSync(worker, emitted(readFileSync(worker, 'utf8')))
 
-// Vite makes a data: URL of files under 4096 bytes. All pages would download these with the worker then, and many
-// policies forbid scripts from such URLs. Packed, a long comment takes 20 bytes.
-for (const name of ['fonts.js', 'images.js', 'machine.js', 'score.js', 'film.js', 'acts.js']) {
-  const file = new URL(name, dist)
-  const code = readFileSync(file, 'utf8')
-  const missing = 4096 - Buffer.byteLength(code)
-  if (missing > 0) writeFileSync(file, `${code}/*${' '.repeat(missing)}*/`)
-}
+for (const name of ['fonts.js', 'images.js', 'machine.js', 'score.js', 'film.js', 'acts.js']) separate(new URL(name, dist))
 
 const types = spawnSync('node_modules/.bin/tsrs', ['-p', 'tsconfig.build.json'], { cwd: root, stdio: 'inherit' })
 if (types.error) throw types.error

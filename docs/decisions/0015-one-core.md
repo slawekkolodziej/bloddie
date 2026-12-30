@@ -54,7 +54,7 @@ All 3,000 frames matched. This checks rendering separately from browser image de
 
 ## Check the shipped files after merging Rive sound and watermarks
 
-The same production pages now transfer the following sizes in KiB. The front page includes fonts, HTML,
+Before deferring audio and interaction, the same production pages transferred these sizes in KiB. The front page includes fonts, HTML,
 images and scripts at 1280 × 720, before scrolling. Each resource was compressed separately.
 
 |Page|gzip|Brotli|
@@ -70,13 +70,6 @@ Against the earlier control, all ten finished Lottie wasm files still match. The
 changed, with the largest gzip increase in `acts-full.patch.wasm` (192 bytes). Of 28 specialized scripts,
 27 changed. The largest increase was 142 bytes in `page-acts-sound.js`. Plain `page.js` shrank by 98 bytes.
 
-The front page starts with the base and a patch. The machine script, its wasm and the score wait for
-the singing cell. The compiled page and worker still include the code that connects to those files.
-Moving sound, interaction and score handling into separate imports left 356 extra gzip bytes on the page
-and 2,640 in the worker compared with the plain raster player. Even substituting the plain renderer and
-omitting the code to load its replacement left 164 extra worker bytes. Together that is 520 bytes,
-above the 0.3 KB limit. We kept the existing builds. Pages without those features pay no extra bytes.
-
 The linked worker shares the download cache and allocator interface with the other readers. It streams
 films with images so playback can start while later images arrive. The build worker runs conversions.
 Rive still uses its own program reader, and finished Lottie players keep their smaller machine runtime.
@@ -85,6 +78,30 @@ The visual tests use `engine.whole.wasm` locally. The package check rejects it i
 The live Rive worker fetches eight small readers that the packer used to replace with a build-only archive.
 Restoring their URLs adds 0.27 MB packed. With the watermark readers, the package is 5.76 MB packed and
 12.25 MB unpacked. The new limits are 5.8 and 12.3 MB. A page only requests the readers it uses.
+
+## Defer audio and interaction until the animation comes near
+
+The 0.3 KB limit applies to pages without sound or machines. Those pages keep their plain builds.
+For pages with these features, compare the same scripts before and after the change.
+These are gzip bytes at level 9 against `967615ec`.
+
+|Build|Page before|Page after|Worker before|Worker after|
+|---|---:|---:|---:|---:|
+|Plain raster|4,796|4,796|7,689|7,688|
+|Raster with a machine and sound|9,017|5,251|12,299|10,337|
+|Rive with a machine and sound|9,851|6,045|11,485|9,280|
+
+The front page starts with the base and a patch. Its page script and worker save 5,728 bytes together.
+When the singing cell comes near, the page imports `sound.js` and the worker imports `score.js`.
+The worker loads `acts.js` and `rig.wasm` for the machine. The page imports `interact.js` when the machine
+asks for pointer events. Rive uses the same page helpers and a score reader that also handles triggers.
+
+Safari needs a user gesture to start audio. If you tap while the script is loading, the player resumes
+the audio context during the tap. The script takes over that context when it arrives.
+
+With `PUBLIC_RESULTS=/results pnpm build` in `packages/site`, run `node scripts/lighthouse.ts 5 index.html`.
+The median phone score returned to 100. Largest contentful paint fell from 1,956 to 1,806 ms.
+The desktop median was 100 at 462 ms. Both had zero blocking time and layout shift.
 
 ## Measure the linked build
 

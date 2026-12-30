@@ -62,6 +62,6 @@ export default async function (this: LoaderContext<{ choices: Choices; element: 
   const finished = url(basename(wasm), readFileSync(wasm))
   // With both kinds of files in the build, a page that has both makes each player of the base and a patch.
   const wasmUrl = lends(builds.compiled, builds.riv) ? lend(riv ? 'riv' : 'compiled', builds as Record<'compiled' | 'riv', string>, finished, (path) => url(basename(path), readFileSync(path))) : finished
-  const extra = riv ? '' : runtimeFiles.acts.map((path) => ` + '#' + ${url(basename(path), readFileSync(path))}`).join('')
+  const extra = files.helpers.map((path) => ` + '#' + ${url(basename(path), readFileSync(path))}`).join('')
   return `${start}start({ workerUrl: ${url(basename(worker), readFileSync(worker))}, wasmUrl: ${wasmUrl}${extra} }${known.length ? `, ${known.flat().join(` + '|' + `)}` : ''})`
 }
