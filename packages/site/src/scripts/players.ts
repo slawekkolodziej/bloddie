@@ -16,6 +16,7 @@ const lottie: Player[] = [
 ]
 
 export const players: Record<Format, Player[]> = {
+  'lottie-css': lottie.map((it) => it.name === 'built' ? { ...it, note: 'pure CSS (no player)', load: 0 } : it),
   lottie,
   'lottie-full': lottie.filter((it) => it.name !== 'lottie-light'),
   rive: [

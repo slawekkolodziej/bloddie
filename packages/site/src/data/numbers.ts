@@ -80,8 +80,8 @@ export function parts(kb: (build: string) => number) {
 
 /** scripts/bench-lab.ts: all players, the one with the soonest first frame first. */
 export const measures = [['player size', 'KB'], ['first frame', 'ms'], ['animation starts', 'ms'], ['CPU', 'ms'], ['GPU', 'ms'], ['memory', 'MB']] as const
-const raced = (format: 'lottie' | 'lottie-full' | 'rive') => lab.results[format].map(({ name, kb, lines, cpu, gpu, mb }) => ({ ...players[format].find((it) => it.name === name)!, values: [kb, lines['4g'].seen, lines['4g'].moves, cpu, gpu, mb].map(Math.round) })).sort((a, b) => a.values[1]! - b.values[1]!)
-export const results = { lottie: raced('lottie'), 'lottie-full': raced('lottie-full'), rive: raced('rive') }
+const raced = (format: 'lottie-css' | 'lottie' | 'lottie-full' | 'rive') => lab.results[format].map(({ name, kb, lines, cpu, gpu, mb }) => ({ ...players[format].find((it) => it.name === name)!, values: [kb, lines['4g'].seen, lines['4g'].moves, cpu, gpu, mb].map(Math.round) })).sort((a, b) => a.values[1]! - b.values[1]!)
+export const results = { 'lottie-css': raced('lottie-css'), lottie: raced('lottie'), 'lottie-full': raced('lottie-full'), rive: raced('rive') }
 {
   const [size, first, starts, cpu, gpu, mb] = [0, 1, 2, 3, 4, 5]
   const beatAll = (group: typeof results.lottie) => {
@@ -90,12 +90,15 @@ export const results = { lottie: raced('lottie'), 'lottie-full': raced('lottie-f
     return group[0]!.name === 'built' && group[0]!.values[first]! < group[1]!.values[first]!
       && others.every(({ values }) => ours[starts]! < values[starts]! && ours[cpu]! < values[cpu]! && ours[gpu]! < values[gpu]! && ours[mb]! < values[mb]!)
   }
+  const winsAll6 = (group: typeof results.lottie) => {
+    const ours = group.find((it) => it.name === 'built')!.values
+    return group.filter(({ ours }) => !ours).every(({ values }) => values.every((it, i) => it > ours[i]!))
+  }
   const lightSize = results.lottie.find((it) => it.name === 'lottie-light')!.values[size]!
   const builtSize = results.lottie.find((it) => it.name === 'built')!.values[size]!
-  const says = beatAll(results.lottie) && beatAll(results['lottie-full'])
-    && results.rive.slice(1).every(({ values }) => values.every((it, i) => it > results.rive[0]!.values[i]!))
-    && lightSize < builtSize
-  if (!says) throw new Error('src/pages/index.astro and benchmark.astro say that Bloddie shows the first frame and starts to move soonest, uses the least CPU, GPU and memory in every group, wins everywhere with Rive files, and that lottie-web light is smaller for simple Lottie files')
+  const says = winsAll6(results['lottie-css']) && beatAll(results.lottie) && beatAll(results['lottie-full'])
+    && winsAll6(results.rive) && lightSize < builtSize
+  if (!says) throw new Error('src/pages/index.astro and benchmark.astro say that Bloddie wins all 6 columns for pure CSS Lottie and Rive, shows the first frame and starts soonest with the least CPU, GPU and memory in every group, and that lottie-web light is smaller for compiled simple Lottie files')
 }
 
 /** The effects that the engine knows by name, but for older versions of the same one and what is only a part of another. */

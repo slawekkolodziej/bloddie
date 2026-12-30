@@ -134,7 +134,7 @@ const play = (name: string | undefined, films: Film[]) => open(async (page) => {
 
 const shown: Shown = await (await fetch(`${site.url}bench/files.json`)).json(), only = process.argv[2] as Format | undefined, load = loadavg()[0]!
 const results: Record<string, unknown> = {}
-for (const format of (only ? [only] : ['lottie', 'lottie-full', 'rive']) as Format[]) {
+for (const format of (only ? [only] : ['lottie-css', 'lottie', 'lottie-full', 'rive']) as Format[]) {
   const names = players[format].map((it) => it.name as string), films = shown[format]
   const visits: Record<string, Awaited<ReturnType<typeof visit>>[]> = {}, plays: Record<string, Awaited<ReturnType<typeof play>>[]> = {}
   // The server compresses each file once, which nobody should wait for.

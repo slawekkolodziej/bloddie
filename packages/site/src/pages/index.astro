@@ -275,9 +275,9 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
         <p>Don't take our word for it. <a href={`${base}/benchmark${html}#yourself`}>Run them on your own device</a>.</p>
       </div>
       <div>
-      <Tabs id="numbers" label="Benchmarks" tabs={{ lottie: 'lottie', 'lottie-full': 'lottie + effects', rive: 'rive' }}>
-        {(['lottie', 'lottie-full', 'rive'] as const).map((format) => {
-          const keep = format === 'lottie' ? ['built', 'lottie-light', 'dotlottie'] : format === 'lottie-full' ? ['built', 'lottie-svg', 'dotlottie'] : null
+      <Tabs id="numbers" label="Benchmarks" tabs={{ 'lottie-css': 'css', lottie: 'lottie', 'lottie-full': 'effects', rive: 'rive' }}>
+        {(['lottie-css', 'lottie', 'lottie-full', 'rive'] as const).map((format) => {
+          const keep = format === 'lottie-css' || format === 'lottie' ? ['built', 'lottie-light', 'dotlottie'] : format === 'lottie-full' ? ['built', 'lottie-svg', 'dotlottie'] : null
           const rows = results[format].filter(({ name }) => !keep || keep.includes(name))
           return <div slot={format}>
             <table class="grid three">

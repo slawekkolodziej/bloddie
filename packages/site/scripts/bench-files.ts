@@ -18,7 +18,8 @@ const hurry = (urgent: string[], worker: string, name: string) =>
 
 const here = join(import.meta.dirname, '..'), to = join(here, 'public/bench'), require = createRequire(import.meta.url)
 const files = {
-  lottie: ['gears', 'cube-loader', 'progress', 'day-to-night', 'karting'],
+  'lottie-css': ['gears', 'cube-loader', 'plane', 'credit-card', 'clock'],
+  lottie: ['progress', 'blood-transfusion', 'loading', 'day-to-night', 'karting'],
   'lottie-full': ['radar', 'bell', 'fish', 'penguin', 'frontier'],
   rive: ['truck', 'birb', 'jigsaw', 'apple'],
 }
@@ -36,7 +37,7 @@ const packages: Record<string, string[]> = {
 }
 for (const [name, some] of Object.entries(packages)) for (const file of some) cpSync(join(here, 'node_modules', name, file), join(to, 'npm', name, basename(file)))
 
-const shown: Shown = { lottie: [], 'lottie-full': [], rive: [] }
+const shown: Shown = { 'lottie-css': [], lottie: [], 'lottie-full': [], rive: [] }
 for (const [format, names] of Object.entries(files) as [keyof typeof files, string[]][]) for (const name of names) {
   const file = `${name}.${format === 'rive' ? 'riv' : 'json'}`, bytes = readFileSync(join(here, 'benchmark/files', file))
   writeFileSync(join(to, 'files', file), bytes)

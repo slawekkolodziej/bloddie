@@ -2,7 +2,7 @@
  * Runs in a page of its own for each player, so that none finds what another has left behind. Every player is used as its documentation
  * says, with its own clock, at the same size and with the same number of pixels.
  */
-export type Format = 'lottie' | 'lottie-full' | 'rive'
+export type Format = 'lottie-css' | 'lottie' | 'lottie-full' | 'rive'
 /** A file as it is, and the tag that Bloddie's build makes of it. `machine` is its state machine that plays it, or empty if none does. */
 export interface Film { name: string; file: string; tag: string; machine?: string; head?: string; firstTag?: string }
 export type Shown = Record<Format, Film[]>

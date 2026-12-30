@@ -9,7 +9,8 @@ import { faithful, large, measures, phone, results } from '../data/numbers.ts'
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
 const groups = [
-  ['lottie', 'Lottie, simple', 'Animations that lottie-web light draws accurately (shapes, strokes, gradients and masks — no After Effects effects).'],
+  ['lottie-css', 'Lottie, pure CSS', 'Public Lottie animations that Bloddie simplifies to pure CSS — no JavaScript and no player at all (~29% of our 8,845-file corpus). All 5 render identically in lottie-web light.'],
+  ['lottie', 'Lottie, simple (compiled)', 'Animations that lottie-web light draws accurately (shapes, strokes, gradients and masks — no After Effects effects), compiled for Bloddie’s shared player without mixing CSS.'],
   ['lottie-full', 'Lottie, with effects', 'Animations with After Effects effects (Drop Shadow and Fill). lottie-web light omits effects, so it is left out here.'],
   ['rive', 'Rive', 'Interactive Rive files with state machines.'],
 ] as const
@@ -20,7 +21,7 @@ const { kbit, rtt } = lab.lines['4g']
   <Nav here="benchmark" />
   <main id="main" class="race">
     <h1>benchmarks</h1>
-    <p>Bloddie shows the first frame and starts to move sooner than the others, and needs the least CPU, GPU and memory in every group. For Rive files, it also has the smallest download. For simple Lottie files, <span class="whole">lottie-web</span> light is smaller by 4 KB.</p>
+    <p>Bloddie shows the first frame and starts to move sooner than the others, and needs the least CPU, GPU and memory in every group. For animations that simplify to pure CSS and for Rive files, it also has the smallest download. For compiled simple Lottie files, <span class="whole">lottie-web</span> light is smaller.</p>
     <p>Bloddie appears twice in the Lottie tables so you can compare both ways to use it:</p>
     <ul>
       <li><strong>Bloddie (with build plugin)</strong> optimizes files during your build. Whenever an animation can become pure CSS, it does that automatically with no player at all. The rest are compiled into small binary files with the first frame inlined in HTML, using one shared player that loads extra modules only for features a file uses (strokes, gradients, effects, images, state machines or Rive).</li>
@@ -39,11 +40,12 @@ const { kbit, rtt } = lab.lines['4g']
       </>
     ))}
     <p>A script opens the same page with each player and measures the whole browser from the outside: what is on the screen, what it downloads, and how much all of its processes work. No player reports its own numbers, and workers count, too.</p>
-    <p class="fine">Less is better everywhere, and the best of each column is underlined. Player size, first frame and animation starts: a first visit to a page with one animation, over {kbit / 1000} Mbit/s with {rtt} ms for each round trip, the median of all files in the group. The player size is all that such a page downloads, so the animation is in it, too; in the simple Lottie group, 2 of the 5 public files become pure CSS in Bloddie (0 KB player). CPU and GPU: milliseconds of work in each second while 9 animations play at 60 fps. They and the memory are without what an empty page needs. On canvases of 2 megapixels it is mixed: <span class="whole">lottie-web</span>'s SVG needs less CPU for {large.cpu} of {large.all} files, and Bloddie less GPU for {large.gpu}. {lab.date}, Chromium {lab.browser.split('.')[0]}, {lab.machine.replace(/ \d+-Core Processor/, '')}, Linux. <a class="out" href={`${repository}/blob/main/packages/site/scripts/bench-lab.ts`}>The script</a></p>
+    <p class="fine">Less is better everywhere, and the best of each column is underlined. Player size, first frame and animation starts: a first visit to a page with one animation, over {kbit / 1000} Mbit/s with {rtt} ms for each round trip, the median of all files in the group. The player size is all that such a page downloads, so the animation is in it, too. Pure CSS and compiled animations are measured in separate groups so pages do not pay for both pipelines at once. CPU and GPU: milliseconds of work in each second while 9 animations play at 60 fps. They and the memory are without what an empty page needs. On canvases of 2 megapixels it is mixed: <span class="whole">lottie-web</span>'s SVG needs less CPU for {large.cpu} of {large.all} files, and Bloddie less GPU for {large.gpu}. {lab.date}, Chromium {lab.browser.split('.')[0]}, {lab.machine.replace(/ \d+-Core Processor/, '')}, Linux. <a class="out" href={`${repository}/blob/main/packages/site/scripts/bench-lab.ts`}>The script</a></p>
 
     <h2 id="yourself">check it yourself</h2>
     <p>Don't take our word for it. Play the files of the benchmark with Bloddie, with a competitor, or with both, split by a line that you can drag. Then block the page for two seconds and see which one keeps moving.</p>
     <div class="groups" role="group" aria-label="What to compare">
+      <button type="button" data-format="lottie-css" aria-pressed="false"><b>Lottie, CSS</b>9 ways to play</button>
       <button type="button" data-format="lottie" aria-pressed="true"><b>Lottie, simple</b>9 ways to play</button>
       <button type="button" data-format="lottie-full" aria-pressed="false"><b>Lottie, effects</b>8 ways to play</button>
       <button type="button" data-format="rive" aria-pressed="false"><b>Rive</b>3 ways to play</button>

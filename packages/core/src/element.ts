@@ -80,7 +80,12 @@ function replace(element: BloddiePlayer, still: HTMLImageElement, veil: HTMLElem
   const hide = () => {
     off()
     clearTimeout(timer)
+    // Release the decoded first-frame SVG/bitmap while keeping its layout box.
     still.style.visibility = 'hidden'
+    if (still.width && still.height) {
+      still.style.aspectRatio = `${still.width}/${still.height}`
+      still.removeAttribute('src')
+    }
     veil.style.opacity = ''
     const speed = element.getAttribute('speed')
     if (speed === null) player.set({ speed: player.info!.settings.speed })
