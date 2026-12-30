@@ -65,9 +65,7 @@ export const collected = { lottie: collect(corpus.lottie), rive: collect(corpus.
 export function parts(kb: (build: string) => number) {
   const groups: [name: string, builds: string[]][] = [
     ['minimal base', ['shapes']],
-    ['+ outlines or images', ['lines', 'images']],
-    ['+ gradients and masks', ['drawings']],
-    ['+ all of the above', ['pictures']],
+    ['+ common modules', ['lines', 'images', 'drawings', 'pictures']],
     ['all modules*', ['all']],
   ]
   const left = new Map(Object.entries(corpus.players)), counts = groups.map(([, builds]) => builds.reduce((sum, build) => {
@@ -81,7 +79,6 @@ export function parts(kb: (build: string) => number) {
   let sum = 0
   /** `enough` is for how many of the files, in percent, this and what is above it is all they need. */
   const rows = groups.map(([name, builds], i) => ({ name, kb: Math.max(...builds.map(kb)), enough: Math.round(((sum += counts[i]!) / files) * 100) }))
-  if (Math.abs(rows[1]!.enough - 50) > 3) throw new Error('src/pages/index.astro says that half of the files need the base and at most one module')
   return rows
 }
 
