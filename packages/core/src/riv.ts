@@ -1,6 +1,7 @@
 /** What a .riv file can become: a picture, elements that CSS moves, a file for packages/tiny, or a program for packages/rive. The counterpart of `convertHere`, which knows Lottie files. */
 import { createHash } from 'node:crypto'
-import { arrivals, closed, instance, type ConvertOptions, type Converted, type Film } from './convert.ts'
+import { arrivals, closed, instance, start, type ConvertOptions, type Converted, type Film } from './convert.ts'
+import { packScore } from './score.ts'
 
 /** Those of blood/rive_compile. */
 interface Exports {
@@ -14,6 +15,7 @@ interface Exports {
   rc_sheets(h: bigint, name: number, nameLen: number, first: number, last: number): number
   rc_film(h: bigint): number
   rc_program(h: bigint): number
+  rc_sound(h: bigint): number
   rc_out(h: bigint, ptr: number, len: number): number
 }
 
@@ -38,7 +40,7 @@ function filmIn(all: Uint8Array, more: object, source?: Uint8Array): Film {
   return { data, facts: Object.fromEntries(facts.filter(([name]) => name[0] !== '@').map(([name, it]) => [name, Number(it)])) }
 }
 
-export function convertRiv(source: Uint8Array, { still: moment, elements: segment, film: wanted, machine, artboard = '', most, format, progress }: ConvertOptions, module: WebAssembly.Module): Converted {
+export function convertRiv(source: Uint8Array, { still: moment, elements: segment, film: wanted, machine, artboard = '', most, format, progress, sound }: ConvertOptions, module: WebAssembly.Module, pcm?: WebAssembly.Module): Converted {
   const x = instance(module, most, progress) as unknown as Exports
   const put = (data: Uint8Array): [ptr: number, len: number] => {
     const ptr = x.blood_alloc(data.length || 1, 16) >>> 0
@@ -68,6 +70,12 @@ export function convertRiv(source: Uint8Array, { still: moment, elements: segmen
     slots: false, sounds: false, modules: 0, width, height, frameRate, firstFrame, lastFrame, riv: { acts },
   }
 
+  const plan = x.rc_sound(h) > 0 ? output() : undefined
+  if (plan) {
+    it.sounds = true
+    const words = new Uint32Array(plan.buffer)
+    if (Array.from({ length: words[0]! }, (_, i) => words[4 + i * 4]).includes(0)) it.riv!.warning = 'a sound is missing or too large and was skipped'
+  }
   if (moment) {
     const [first, last] = moment.segment ?? [firstFrame, lastFrame]
     const begin = typeof moment.frame === 'number' ? moment.frame : moment.backwards ? Math.max(first, Math.min(last, lastFrame) - 1) : first
@@ -103,6 +111,19 @@ export function convertRiv(source: Uint8Array, { still: moment, elements: segmen
     } else it.filmProblem = 'a state machine controls it'
     if (x.rc_program(h) < 0) it.riv!.problem = text()
     else it.riv!.program = filmIn(output(), more, source)
+    if (plan && sound) {
+      const words = new Uint32Array(plan.buffer)
+      const recordings = Array.from({ length: words[0]! }, (_, i) => {
+        const at = words[3 + i * 4]!, len = words[4 + i * 4]!
+        return source.subarray(at, at + len)
+      })
+      if (recordings.some(file => file.length)) {
+        let own: ReturnType<typeof start> | undefined
+        const audio = { before: 0, after: 0 }
+        const score = packScore(plan, recordings, () => own ??= start(pcm!, most), audio)
+        for (const film of [it.film, it.riv!.program]) if (film) Object.assign(film, { score, audio })
+      }
+    }
   }
   return it
 }

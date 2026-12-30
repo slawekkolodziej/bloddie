@@ -125,7 +125,7 @@ export async function open({ convert: run, encode, compiler, film: describe }: H
           if (!riv.program) return { problem: riv.problem ?? filmProblem! }
           const { build, notes } = rivPlayer([riv], [attributes.render])
           if (notes[0]) problems.push(notes[0])
-          return { data: deflateRawSync(riv.program.data, { level: 9 }), extension: `.${build}.bin`, program: true }
+          return { data: deflateRawSync(riv.program.data, { level: 9 }), extension: `.${build}.bin`, program: true, ...(riv.program.score && { score: riv.program.score }) }
         }
         if (film?.unacted) return { problem: film.unacted }
         if (film) describe?.(film.facts)
@@ -173,6 +173,7 @@ export const optimizer = (host: Host): Optimize => async (from, { allow, attribu
   const file = await open(watching, source, end, load, given['state-machine'] === false ? { ...attributes, 'state-machine': 'false' } : attributes)
   const { about, problems } = file
   // The compiler has already selected the machine. Lottie checks this attribute at playback.
+  if (about.riv?.warning) problems.push(about.riv.warning)
   if (about.riv) delete attributes['state-machine']
   const name = url?.pathname.split('/').at(-1)!.replace(/\.\w+$/, '').replace(/[^\w-]+/g, '-').slice(0, 40) || 'animation'
   const inline = put ? INLINE : MOST_INLINE

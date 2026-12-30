@@ -1,6 +1,6 @@
 import { Engine as Player, EngineError, type Acting, type Exports } from './acting.ts'
 import { Animation as Base } from './animation.ts'
-import { extend, type instantiate } from './load-translate.ts'
+import { extend, loadScore, type instantiate } from './load-translate.ts'
 import { headOf, moreOf } from '../../tiny/src/head.ts'
 import { partsOf } from '../../tiny/parts.ts'
 import { CORE, SHAPES } from '../parts.ts'
@@ -16,18 +16,19 @@ interface Translator {
   rc_choose(h: bigint, how: number, p: number, n: number): number
   rc_info(h: bigint, p: number, n: number): number
   rc_program(h: bigint): number
+  rc_sound(h: bigint): number
   rc_out(h: bigint, p: number, n: number): number
 }
 
 // Only the module survives this call. Copy out before awaiting the player.
-async function translate(module: WebAssembly.Module, source: Uint8Array, machine?: boolean | string | null) {
+export async function choose(module: WebAssembly.Module, source: Uint8Array, machine?: boolean | string | null) {
   const instance = new WebAssembly.Instance(module)
   const x = instance.exports as unknown as Translator
   const p = x.blood_alloc(source.length, 16)
   if (!p) throw new EngineError('No room for this .riv file')
   new Uint8Array(x.memory.buffer, p, source.length).set(source)
   const mask = x.rc_parts(p, source.length)
-  if (mask) await extend(instance.exports, mask)
+  if (mask & 15) await extend(instance.exports, mask & 15)
   const h = x.rc_open(p, source.length, 0, 0)
   const problem = x.rc_problem(h)
   const error = (why: string) => new EngineError(`This .riv file can't be played: ${why}`)
@@ -50,8 +51,15 @@ async function translate(module: WebAssembly.Module, source: Uint8Array, machine
     if (machine != null || (acts = x.rc_choose(h, 2, 0, 0)) < 0) throw error(why)
     if (why !== 'it has no animation') warnings.push(why)
   }
+  return { x, h, ptr, acts, mask, warnings, error, reason, decoder }
+}
+
+async function translate(module: WebAssembly.Module, source: Uint8Array, machine?: boolean | string | null, sound?: boolean) {
+  const chosen = await choose(module, source, machine)
+  const { x, h, ptr, acts, mask, warnings, error, reason, decoder } = chosen
   x.rc_info(h, ptr, 8)
   const [, , , , , loops, speed, bounce] = new Float32Array(x.memory.buffer, ptr, 8)
+  const recordings = mask & 16 ? sound ? await score(chosen, source) : later(module, source, machine) : undefined
   if (x.rc_program(h) < 0) throw error(reason())
   const size = x.rc_out(h, 0, 0)
   const out = x.blood_alloc(size, 16)
@@ -68,7 +76,17 @@ async function translate(module: WebAssembly.Module, source: Uint8Array, machine
     index: Number(index), bytes: source.slice(Number(pos), Number(pos) + Number(len)),
   }))
   const data = bytes.slice(at + 1)
-  return { build, mask, album, data, warnings, loops, speed, bounce }
+  return { build, mask: sound ? mask : mask & 15, album, data, warnings, loops, speed, bounce, recordings }
+}
+
+// Keep the input, never a translator instance, while waiting for set({ sound: true }).
+function later(module: WebAssembly.Module, source: Uint8Array, machine?: boolean | string | null) {
+  return async () => score(await choose(module, source, machine), source)
+}
+
+async function score(chosen: Awaited<ReturnType<typeof choose>>, source: Uint8Array) {
+  const [reader] = await Promise.all([loadScore(), extend(chosen.x as unknown as WebAssembly.Exports, 16)])
+  return reader.recordings(chosen, source)
 }
 
 type Program = Awaited<ReturnType<typeof translate>>
@@ -84,7 +102,7 @@ class Reader extends Player {
     const { machine: names } = moreOf(data.subarray(streams[4]))
     const images = album.map(({ index }) => [index, 0, 1])
     return {
-      h, names, said: new Set<string>(),
+      h, names, recordings: program.recordings, said: new Set<string>(),
       info: { width, height, frameRate, firstFrame, lastFrame, duration: (lastFrame - firstFrame) / frameRate,
         preview: { build: program.build, mask: program.mask },
         markers: [], themes: [], warnings, background: undefined, ...(images.length && { images }),
@@ -102,8 +120,8 @@ export class Engine {
   loader: Loader
   constructor(loader: Loader) { this.loader = loader }
   get bytes() { return { length: [...this.active].reduce((n, r) => n + r.bytes.length, 0) } }
-  async select(source: Uint8Array, machine?: boolean | string | null) {
-    const program = await translate(this.loader.module, source, machine)
+  async select(source: Uint8Array, machine?: boolean | string | null, sound?: boolean) {
+    const program = await translate(this.loader.module, source, machine, sound)
     const { build } = program
     if (!this.readers.has(build)) this.readers.set(build, this.loader.reader(build).then(module => {
       const reader = new Reader(new WebAssembly.Instance(module).exports as unknown as Exports)
@@ -118,7 +136,7 @@ export class Engine {
 
 export class Animation extends Base {
   override async open(pool: Parameters<Base['open']>[0], bytes: Promise<Uint8Array>, alive: () => boolean) {
-    const { reader, data } = await (pool as unknown as Engine).select(await bytes, this.options.stateMachine)
+    const { reader, data } = await (pool as unknown as Engine).select(await bytes, this.options.stateMachine, this.options.sound)
     return super.open(reader as unknown as typeof pool, Promise.resolve(data), alive)
   }
 }

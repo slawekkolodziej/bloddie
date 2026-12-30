@@ -66,6 +66,7 @@ export function run(animation: Animation) {
       if (kind === 2 && states[c] != null) say('Transition', { fromState: states[b] ?? '', toState: states[c] })
       if (kind === 3 && states[b] != null) say('StateEntered', { state: states[b] })
       if (kind === 4 && states[b] != null) say('StateExit', { state: states[b] })
+      if (COMPILED_SOUND && kind === 5 && animation.options.sound && (film.triggers ??= []).length < 256) film.triggers.push(a)
       if (kind === 5 && events[a]) {
         const { url, target, ...event } = events[a]
         say('CustomEvent', event)
@@ -107,6 +108,7 @@ export function run(animation: Animation) {
   }
   animation.machine = machine as unknown as Animation['machine']
   const calm = animation.wake(undefined, animation) && animation.options.reducedMotion !== 'ignore'
+  if (COMPILED_SOUND) film.calm = !!calm
   const cues = engine.act(film, Do.Start, +calm)
   if (cues) reach({ cues })
   say('Start', {})

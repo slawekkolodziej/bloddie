@@ -6,6 +6,9 @@ import * as images from '../../tiny/src/images.ts'
 
 export * from './load.ts'
 export const loadImages = async () => images
+// Keep Vite from bundling the score reader into every worker.
+const script = (url: URL) => import(url.href)
+export const loadScore = (): Promise<typeof import('./score.ts')> => script(new URL('./riv-score.js', import.meta.url))
 const near = /* @__PURE__ */ new URL('./riv.wasm', import.meta.url)
 /** For files with texts (1), layouts (2), data (4) and artboards inside of others (8). Bundlers have to find each name written out. */
 const parts = [
@@ -13,6 +16,7 @@ const parts = [
   /* @__PURE__ */ new URL('./riv-layouts.wasm', import.meta.url),
   /* @__PURE__ */ new URL('./riv-data.wasm', import.meta.url),
   /* @__PURE__ */ new URL('./riv-nested.wasm', import.meta.url),
+  /* @__PURE__ */ new URL('./riv-sound.wasm?no-inline', import.meta.url),
 ]
 let core: string
 export const address = (url?: string) => (core = url ?? near.href)
@@ -22,7 +26,7 @@ export async function extend(exports: WebAssembly.Exports, which: number) {
   // As in the player's load.ts: one from another build must not fit.
   const build = new TextDecoder().decode(WebAssembly.Module.customSections((await compiled.get(core))!, 'build')[0])
   await Promise.all(parts.filter((_, i) => which & (1 << i)).map(async (part) => {
-    const url = core === near.href ? part.href : new URL(part.pathname.split('/').pop()!, core).href
+    const url = core === near.href ? part.href.replace(/\?no-inline$/, '') : new URL(part.pathname.split('/').pop()!, core).href
     await WebAssembly.instantiate(await once(compiled, url, () => compile(url)), { [build]: exports })
   }))
 }

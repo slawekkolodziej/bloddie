@@ -52,9 +52,9 @@ export default async function (this: LoaderContext<{ choices: Choices; element: 
   const riv = slashes(this.resourcePath) === rivRuntime('').page
   const all = riv ? [] : choices.auto.films()
   const sound = !!choices.app()?.sound || all.some(({ film }) => film.score)
-  const files = riv ? choices.rivApp() && rivRuntime(choices.rivApp()!) : choices.app() && runtime(choices.app()!.build, sound)
+  const files = riv ? choices.rivApp() && rivRuntime(choices.rivApp()!, choices.rivSound()) : choices.app() && runtime(choices.app()!.build, sound)
   const runtimeFiles = runtime(choices.app()?.build ?? '', sound)
-  const start = `import { start } from ${JSON.stringify(riv ? this.resourcePath : all.length ? runtimeFiles.films : runtimeFiles.page)}\n`
+  const start = `import { start } from ${JSON.stringify(riv ? rivRuntime('', choices.rivSound()).page : all.length ? runtimeFiles.films : runtimeFiles.page)}\n`
   if (!files) return start
   const { worker, wasm } = files
   const known = await Promise.all(all.map(async ({ path, film, loud, colors }) => [url(basename(path), (await choices.live(path, loud, colors.machine)).data), url(`${basename(path, extname(path))}.bin`, film.data) + (film.score ? ` + '#sound=' + ${url(basename(path) + '.score', film.score)}` : '')]))

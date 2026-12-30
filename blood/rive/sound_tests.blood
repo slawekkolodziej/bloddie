@@ -1,0 +1,16 @@
+namespace rive
+
+test "audio events use file asset indices, including assets without contents" {
+    let m = Maker.new()
+    m.add(23, [], [], [])
+    m.add(406, [], [], [])
+    m.add(406, [], [(530, 0.25)], [])
+    m.bytes(106, 0, 212, [1, 2, 3])
+    m.board()
+    m.add(407, [(408, 1)], [], [])
+    let f = read(m.out) catch { _ => return assert(false) }
+    assert(f.assets[0].len == 0)
+    assert(f.assets[1].len == 3)
+    assert(f.assets[1].volume == 0.25f32.to_bits())
+    assert(f.tags[0].value == 1)
+}

@@ -19,6 +19,8 @@ export interface Names {
 }
 
 export interface Acting extends Film {
+  triggers?: number[]
+  calm?: boolean
   names?: Names
   /** Takes what the machine says, four numbers at a time. */
   hear?: (said: Uint32Array) => void

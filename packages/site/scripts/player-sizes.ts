@@ -17,7 +17,9 @@ export function playerSizes(workerOf: (build: string) => string, workerFor: (bui
     players[build + suffix] = parts([`plugins/compiled/page${suffix}.js`], `plugins/compiled/${workerOf(build)}${suffix}.js`, `plugins/compiled/${build}.wasm`)
     players[build + '-acts' + suffix] = [...parts([`plugins/compiled/page-acts${suffix}.js`], `plugins/compiled/raster-acts${suffix}.js`, `plugins/compiled/${build}.wasm`), ['state machine', size('plugins/compiled/acts.js', 'plugins/compiled/rig.wasm')]]
   }
-  for (const build of wasmIn('plugins/riv/')) players[build] = parts(['plugins/riv/page.js'], `plugins/${workerFor(build)}`, `plugins/riv/${build}.wasm`)
+  for (const build of wasmIn('plugins/riv/')) for (const suffix of ['', '-sound']) {
+    players[build + suffix] = parts([`plugins/riv/page${suffix}.js`], `plugins/${workerFor(build).replace('.js', suffix + '.js')}`, `plugins/riv/${build}.wasm`)
+  }
   const scripts: Record<string, string[]> = { text: ['fonts.js'], images: ['images.js'], machine: ['machine.js', 'interact.js'], sound: ['sound.js', 'score.js'] }
   const names: Record<keyof typeof moduleUrls, string> = {
     shapes: 'more shapes', fx: 'effects', text: 'text', zip: 'unpacking', warp: 'rare effects', expr: 'expressions',
@@ -26,6 +28,6 @@ export function playerSizes(workerOf: (build: string) => string, workerFor: (bui
   const modules = Object.entries(names).map(([file, name]) => [name, size(`${file}.wasm`, ...scripts[file] ?? [])] as const)
   // A preview loads these and the engine of the player that a build would take.
   const preview = parts(['riv.js'], 'riv-worker.js', 'riv.wasm').map(([name, bytes]) => [name === 'engine' ? 'translator' : name, bytes] as const)
-  const previewModules = ['text', 'layouts', 'data', 'nested'].map(name => [name === 'nested' ? 'nested artboards' : name, size(`riv-${name}.wasm`)] as const)
+  const previewModules = ['text', 'layouts', 'data', 'nested', 'sound'].map(name => [name === 'nested' ? 'nested artboards' : name, size(`riv-${name}.wasm`, ...(name === 'sound' ? ['sound.js', 'riv-score.js'] : []))] as const)
   return { players, modules, preview, previewModules, zip: ZIP, sound: SOUND, rich: FX | WARP | EXPR | RARE }
 }

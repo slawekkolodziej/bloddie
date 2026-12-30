@@ -19,7 +19,7 @@ port.on('message', async (job: Job) => {
   if ('data' in job) return loaded!(job.data)
   try {
     const options = { ...job.options, ...(job.reports && { progress: (share: number, detail: string) => say({ share, detail }) }) }
-    if (job.riv) return say({ done: convertRiv(job.source, options, job.riv) })
+    if (job.riv) return say({ done: convertRiv(job.source, options, job.riv, workerData.precompile) })
     say({ done: await convertHere(job.source, { ...options, ...(job.loads && { load }), ...(job.paints && { paint }) }, (workerData as { precompile: WebAssembly.Module }).precompile) })
   } catch (error) {
     // Of a trap nobody would understand what the browser's word for it is.
