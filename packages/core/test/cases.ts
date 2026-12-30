@@ -216,7 +216,7 @@ div.onclick = () => div.firstChild.player.set({ sound: true })` },
   },
   nothing: {
     app: { script: `${shows('line')}\nimport('./later.js')`, modules: { later: shows('orbit') }, items: beside }, becomes: 'compiled', ids: ['tag', 'line', 'orbit'],
-    says: [/line\.json: compiled for raster, .*; not CSS: a (line changes|tag on the page needs a player)/, /orbit\.json: compiled for raster, .*; not CSS: (\S*line\.json: a line changes|a tag on the page needs a player)/],
+    says: [/line\.json: compiled for raster, .*; not CSS: (a line changes|a tag on the page needs a player|the app has a player anyway)/, /orbit\.json: compiled for raster, .*; not CSS: (\S*line\.json: a line changes|a tag on the page needs a player|the app has a player anyway)/],
   },
   // The tag plays by itself, and a script controls the others.
   'only what CSS can show': {

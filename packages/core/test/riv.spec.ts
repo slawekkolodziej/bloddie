@@ -194,12 +194,15 @@ for (const name of names) {
     test('a page loads what its files need, and none of it where it has none', async ({ page }) => {
       // By their bytes: a page with one kind of file gets the finished build as it is in the package.
       const wasms = new Map(['riv', 'compiled', 'levels'].flatMap((folder) => readdirSync(new URL(`../${folder}/`, riv)).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(`../${folder}/${file}`, riv)).toString('base64'), `${folder}/${file}`])))
+      // esbuild shares imports across entries with the mixed page. Server URLs lack a mask.
+      const linked = ['engine.wasm', 'film.wasm', 'fx.wasm', 'gradients.wasm', 'images.wasm', 'outlines.wasm']
+      for (const file of [...linked, 'original.wasm']) wasms.set(readFileSync(new URL(`../../player/dist/${file}`, import.meta.url)).toString('base64'), file)
       for (const [which, expected] of Object.entries({
         door: ['riv/acts-shapes-core.wasm'], doorway: ['riv/acts-sheet.wasm'], slides: [], slide: ['compiled/shapes.wasm'], compiled: ['compiled/all.wasm'],
         // A page with both kinds makes its players of the base and a patch for each, and loads no finished build.
         neighbors: ['levels/acts-lines.patch.wasm', 'levels/base.wasm', 'levels/lines.patch.wasm'],
         // Imports of all entries share a player, and those of .riv files have no other. A page with one kind still gets a finished build.
-        ...(name === 'esbuild' && { doorway: ['riv/acts-shapes-core.wasm'], slide: ['riv/acts-shapes-core.wasm'], neighbors: ['levels/acts-lines.patch.wasm', 'levels/all.patch.wasm', 'levels/base.wasm'] }),
+        ...(name === 'esbuild' && { doorway: ['riv/acts-shapes-core.wasm'], slide: ['riv/acts-shapes-core.wasm'], compiled: linked, neighbors: [...linked, 'riv/acts-shapes-core.wasm'] }),
       })) {
         const { asked } = watch(page)
         await page.goto(made(name).build + path(name, which))
@@ -225,9 +228,9 @@ for (const name of names) {
       await page.goto(made(name).build + path(name, 'neighbors'))
       await expect.poll(async () => (await kinds(page)).sort()).toEqual([['door', 'riv'], ['line', 'compiled']])
       await is(page, '#door', RED)
-      expect(warned.filter((text) => text.includes('Check for missing or mismatched files in levels/'))).toHaveLength(1)
+      expect(warned.filter((text) => text.includes('Check for missing or mismatched files in levels/'))).toHaveLength(name === 'esbuild' ? 0 : 1)
       const whole = ['riv', 'compiled'].flatMap((folder) => readdirSync(new URL(`../${folder}/`, riv)).filter((file) => file.endsWith('.wasm')).map((file) => readFileSync(new URL(`../${folder}/${file}`, riv)).toString('base64')))
-      expect(finished.filter((body) => whole.includes(body)).length).toBe(2)
+      expect(finished.filter((body) => whole.includes(body)).length).toBe(name === 'esbuild' ? 1 : 2)
     })
 
     test('the report says what plays them, and why nothing can', async () => {

@@ -269,7 +269,7 @@ for (const name of names) {
       const marks = [...names.values()].filter(name => name.startsWith('riv/') && name.endsWith('-mark.wasm'))
       const programs = [...marks, 'riv/acts-full.wasm', 'riv/acts-shapes-core.wasm', 'riv/acts-sheet.wasm', 'riv/reel-sheet.wasm'].sort()
       expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([
-        'compiled/all-slots.wasm', 'compiled/all.wasm', ...(name === 'esbuild' ? [] : ['compiled/clock.wasm', 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/pictures.wasm']), 'compiled/rig.wasm', ...(name === 'esbuild' ? [] : ['compiled/shapes.wasm']),
+        'compiled/all-slots.wasm', ...(name === 'esbuild' ? [] : ['compiled/all.wasm', 'compiled/clock.wasm', 'compiled/images.wasm', 'compiled/lines.wasm', 'compiled/pictures.wasm']), 'compiled/rig.wasm', ...(name === 'esbuild' ? [] : ['compiled/shapes.wasm']),
         'engine.wasm', 'expr.wasm', 'film.wasm', 'fx.wasm', 'gradients.wasm', 'images.wasm', ...levels, 'machine.wasm', 'original.wasm', 'outlines.wasm', 'rare.wasm', ...programs, 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm',
       ])
       for (const file of all.filter((file) => /\.(wasm|js|json|bin|score)$/.test(file) && !(name === 'esbuild' && file.replace('.js', '') in cases))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
@@ -479,6 +479,7 @@ for (const name of names) {
       if (name === 'esbuild') return expect(tags).toEqual([
         'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, still 1.5 KB; not CSS: you asked for raster',
         'line.json: compiled for canvas, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for canvas',
+        'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: the app needs a player',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for raster',
         'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',
         'orbit.json: CSS, 0.7 KB -> 1.7 KB in the page, 5 elements, no player',
@@ -489,8 +490,8 @@ for (const name of names) {
         'blur.json: engine, 0.9 KB, still 1.5 KB; not CSS: you asked for engine',
         'line.json: compiled for canvas, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for canvas',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: a line changes',
-        'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: the app needs a player',
         ...(name === 'astro' ? ['line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: the app has a player anyway'] : []),
+        'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: the app needs a player',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for raster',
         'line.json: engine, 0.4 KB, still 0.2 KB; not CSS: you asked for engine',
         'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',

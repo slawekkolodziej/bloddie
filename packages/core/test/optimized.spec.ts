@@ -436,7 +436,9 @@ test('all kinds share a page, also with files that nothing was done to', async (
   const { wrong, dist } = await open(page, (await tag('a', 'red.json')) + (await tag('b', 'blue.json')) + (await tag('c', 'red.json', {}, { attributes: how })) + '<bloddie-player id="d" src="/blue.json" autoplay loop></bloddie-player>')
   for (const [id, what] of [['a', 'red'], ['b', 'blue'], ['c', 'red'], ['d', 'blue']] as const) await shows(page, id, what)
   for (const id of ['a', 'b', 'd']) await moves(page, id)
-  expect([wrong, dist()]).toEqual([[], [...ENGINE, 'film.js', 'film.wasm'].sort()])
+  // Firefox omits dynamic worker imports from page requests. The server sees them.
+  expect(times['film.js']).toBeDefined()
+  expect([wrong, dist().filter(name => name !== 'film.js')]).toEqual([[], [...ENGINE, 'film.wasm'].sort()])
 })
 
 test('the first picture is there before any script, and nothing moves when the player comes', async ({ page }) => {
@@ -492,7 +494,8 @@ for (const [name, other] of [['bloddie/element', '<script type="module" src="/di
       for (const [id, what] of [['a', 'red'], ['b', 'blue'], ['c', 'blue']] as const) await moves(page, id).then(() => shows(page, id, what))
       if (rivs) await expect.poll(() => page.locator('#door').evaluate((it: any) => !!it.player.info)).toBe(true)
       expect(wrong).toEqual([])
-      expect(dist()).toEqual(expect.arrayContaining([...ENGINE, 'film.wasm', 'film.js']))
+      expect(times['film.js']).toBeDefined()
+      expect(dist()).toEqual(expect.arrayContaining([...ENGINE, 'film.wasm']))
       expect(page.workers()).toHaveLength(rivs ? 2 : 1)
       if (!rivs) return
       // Each has a canvas to itself, whatever came before.
