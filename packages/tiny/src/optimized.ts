@@ -28,6 +28,25 @@ export async function stats(): Promise<Stats | undefined> {
 /** One for the engine that the page already has. */
 let engine: Kind = live.Player
 const players = new Map<string, Kind>()
+const names = Object.keys(patches)
+
+interface Slot {
+  key: string
+  group: string
+  rank: number
+  api: ReturnType<typeof create>
+  /** True once this worker has actually begun loading (an animation entered its preload margin). */
+  started: boolean
+  /** `<bloddie-player>` hosts attached to this worker, paired with the player instance we created for them. */
+  hosts: Map<BloddiePlayer, Engine>
+  /** Direct `new Player(canvas)` instances without a custom-element host cannot be migrated automatically. */
+  raw: number
+  observer?: IntersectionObserver
+}
+
+const slotsByKind = new Map<Kind, Slot>()
+const activeSlots = new Set<Slot>()
+
 // A page with originals can use its renderer for tapes too. Leave Rive programs with their own runtime.
 let originals = !!globalThis.document && [...document.querySelectorAll('bloddie-player[src]:not([data-css])')].some(tag => {
   const url = tag.getAttribute('src')!
@@ -39,9 +58,81 @@ let base: Promise<ArrayBuffer> | undefined
 /** The canvases of what plays with the base alone. */
 const plain: HTMLCanvasElement[] = []
 /** As far away as the player starts to load a file. */
-const near = (canvas: HTMLCanvasElement) => {
-  const { top, bottom, width } = canvas.getBoundingClientRect()
+const near = (element: Element) => {
+  const { top, bottom, width } = element.getBoundingClientRect()
   return width > 0 && bottom > -300 && top < innerHeight + 300
+}
+const inView = (element: Element) => {
+  const { top, bottom, width } = element.getBoundingClientRect()
+  return width > 0 && bottom > 0 && top < innerHeight
+}
+
+const buildOf = (src: string) => /.*\.([a-z-]+)\.bin(?:[?#]|$)/.exec(src)?.[1]
+const isProgram = (name: string) => /^(acts|reel)/.test(name)
+
+function resolveSpec(build = 'all-slots', sound = false) {
+  const acts = build.endsWith('-acts')
+  if (acts) build = build.slice(0, -5)
+  const name = levels[build] ?? (files[build] ? build : levels['all-slots']!)
+  return { name, acts, sound, suffix: (acts ? '-' : '') + (sound ? '+' : ''), patched: !!patches[name] }
+}
+
+/**
+ * Highest patched level needed by any near `<bloddie-player>` of the same family and flags, or already running for it.
+ * Checking near elements upfront avoids spawning a chain of progressively larger workers when several animations load together.
+ */
+function targetLevel(spec: ReturnType<typeof resolveSpec>): string {
+  if (!spec.patched) return spec.name
+  const prog = isProgram(spec.name)
+  let rank = names.indexOf(spec.name)
+  for (let i = names.length - 1; i > rank; i--) {
+    const other = names[i]!
+    const existing = players.get(other + spec.suffix)
+    if (isProgram(other) === prog && existing && slotsByKind.get(existing)?.started) return other
+  }
+  if (globalThis.document) {
+    for (const tag of document.querySelectorAll<HTMLElement>('bloddie-player[src]:not([data-css])')) {
+      if (!near(tag)) continue
+      const url = tag.getAttribute('src')!
+      if (!isCompiled(url)) continue
+      const other = resolveSpec(buildOf(url), url.includes('#sound='))
+      if (!other.patched || other.suffix !== spec.suffix || isProgram(other.name) !== prog) continue
+      const at = names.indexOf(other.name)
+      if (at > rank) rank = at
+    }
+  }
+  return names[rank]!
+}
+
+/** Retires a superseded smaller worker once none of its animations are visible, switching its elements onto the master worker. */
+function tryRetire(old: Slot) {
+  if (!activeSlots.has(old) || old.raw > 0) return
+  for (const [host, player] of old.hosts) {
+    if (!host.isConnected || host.player !== player) old.hosts.delete(host)
+    else if (host.getAttribute('offscreen') === 'play' || inView(host)) return
+  }
+  activeSlots.delete(old)
+  old.observer?.disconnect()
+  const migrate = [...old.hosts.keys()]
+  old.hosts.clear()
+  for (const host of migrate) {
+    const { src } = host
+    if (host.isConnected && src) host.src = typeof src === 'string' ? null : src
+  }
+  const idx = copies.indexOf(old.api)
+  if (idx >= 0) copies.splice(idx, 1)
+  old.api.close()
+}
+
+function supersede(master: Slot) {
+  for (const old of [...activeSlots]) {
+    if (old === master || old.group !== master.group || old.rank >= master.rank) continue
+    players.delete(old.key)
+    tryRetire(old)
+    if (!activeSlots.has(old) || old.observer) continue
+    old.observer = new IntersectionObserver(() => tryRetire(old))
+    for (const host of old.hosts.keys()) old.observer.observe(host)
+  }
 }
 
 /**
@@ -60,18 +151,21 @@ function made(level: string, whole: string, priority?: RequestPriority) {
  * without one more worker. Results of versions before the levels name nothing, or a build that the browser draws.
  */
 function forBuild(canvas: HTMLCanvasElement, build = 'all-slots', sound = false) {
-  const acts = build.endsWith('-acts')
-  if (acts) build = build.slice(0, -5)
-  const suffix = (acts ? '-' : '') + (sound ? '+' : '')
-  const names = Object.keys(patches)
-  let name = levels[build] ?? (files[build] ? build : levels['all-slots']!)
-  if (patches[name]) name = names.slice(names.indexOf(name)).find((other) => players.has(other + suffix) && /^(acts|reel)/.test(other) === /^(acts|reel)/.test(name)) ?? name
-  const key = name + suffix
+  const spec = resolveSpec(build, sound)
+  const name = targetLevel(spec)
+  const key = name + spec.suffix
   if (!players.has(key)) {
     const level = name
-    const it = create(true, patches[level] && ((url, priority) => made(level, url, priority)))
+    let slot: Slot | undefined
+    const it = create(true, patches[level] && ((url, priority) => {
+      if (slot && !slot.started) {
+        slot.started = true
+        supersede(slot)
+      }
+      return made(level, url, priority)
+    }))
     const config = files[name]!()
-    if (acts) {
+    if (spec.acts) {
       const [worker, script, rig] = machine(sound)
       config.workerUrl = worker
       config.wasmUrl = [config.wasmUrl, script, rig].join('#')
@@ -80,6 +174,11 @@ function forBuild(canvas: HTMLCanvasElement, build = 'all-slots', sound = false)
     it.configure(config)
     copies.push(it)
     players.set(key, it.Player)
+    if (patches[level]) {
+      slot = { key, group: (isProgram(level) ? 'p' : 'l') + spec.suffix, rank: names.indexOf(level), api: it, started: false, hosts: new Map(), raw: 0 }
+      slotsByKind.set(it.Player, slot)
+      activeSlots.add(slot)
+    }
   }
   if (name === BASE) plain.push(canvas)
   return players.get(key)!
@@ -89,7 +188,7 @@ export const Player = function (canvas: HTMLCanvasElement, options: PlayerOption
   const { src } = options
   const compiled = typeof src === 'string' && isCompiled(src)
   // The last one counts: who keeps files under names of their own has it behind a `#`.
-  const build = compiled ? /.*\.([a-z-]+)\.bin(?:[?#]|$)/.exec(src)?.[1] : undefined
+  const build = compiled ? buildOf(src) : undefined
   if (!compiled) originals = true
   const shared = compiled && originals && !/^(acts|reel)/.test(build ?? '')
   const Kind = compiled && !shared ? forBuild(canvas, build, src.includes('#sound=')) : engine
@@ -99,7 +198,15 @@ export const Player = function (canvas: HTMLCanvasElement, options: PlayerOption
     const mask = masks[build?.replace(/-acts$/, '') ?? ''] ?? masks.all
     options = { ...options, src: (options.src as string).replace(/#sound=|$/, end => `#film=${mask}${end}`) }
   }
-  const player = new Kind(canvasFor(Kind, canvas, undefined), options) as Engine
+  const ownCanvas = canvasFor(Kind, canvas, undefined)
+  const player = new Kind(ownCanvas, options) as Engine
+  const slot = slotsByKind.get(Kind)
+  if (slot) {
+    const root = ownCanvas.getRootNode()
+    const host = root instanceof ShadowRoot && root.host.tagName === 'BLODDIE-PLAYER' ? (root.host as BloddiePlayer) : undefined
+    if (host) slot.hosts.set(host, player)
+    else slot.raw++
+  }
   // Kept results can be older than the player, or newer. The first picture stays.
   if (compiled) player.on('ready', (info) => {
     const { format = FORMAT } = info as { format?: number }

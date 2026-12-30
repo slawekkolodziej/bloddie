@@ -90,7 +90,7 @@ if (!process.argv.includes('--js')) {
 const external = ['./svg.js', './interact.js', './sound.js']
 const factory = await build({
   ...common, write: false, external, define: { FINISHED: 'false', ENGINE: 'true', ACTS: 'true', MAIN: 'false', COMPILED_SOUND: 'false' },
-  stdin: { contents: "import { configure, stats, Player } from './index.ts'; api = { configure, stats, Player }", resolveDir: player },
+  stdin: { contents: "import { configure, stats, Player } from './index.ts'; import { close } from './page.ts'; api = { configure, stats, Player, close }", resolveDir: player },
   plugins: [replace({ 'download.ts': 'optimized-download.ts' })],
   banner: { js: 'export function create(stream,level){let api;' }, footer: { js: 'return api}' },
 })

@@ -351,14 +351,15 @@ test('a program below a Lottie loop waits until it comes near', async ({ page })
   expect(wrong).toEqual([])
 })
 
-test('programs with different builds each get their own player', async ({ page }) => {
+test('near programs with different builds share the larger player instead of loading two patches', async ({ page }) => {
   const { wrong, dist } = await open(page, (await tag('a', 'door.riv')) + (await tag('b', 'glow.riv')))
   for (const id of ['a', 'b']) {
     await expect(page.locator(`#${id} > img`)).toHaveCSS('visibility', 'hidden')
     await page.locator(`#${id}`).click()
     await expect.poll(() => color(page, id)).toBe(GREEN.join())
   }
-  expect(dist().filter((name) => name.endsWith('.wasm'))).toEqual(['plugins/levels/acts-full.patch.wasm', 'plugins/levels/acts-lines.patch.wasm', 'plugins/levels/base.wasm'])
+  expect(dist().filter((name) => name.endsWith('.wasm'))).toEqual(['plugins/levels/acts-full.patch.wasm', 'plugins/levels/base.wasm'])
+  expect(page.workers()).toHaveLength(1)
   expect(wrong).toEqual([])
 })
 
@@ -369,25 +370,29 @@ test('a compiled animation plays without the engine', async ({ page }) => {
   expect([wrong, dist()]).toEqual([[], SMALL])
 })
 
-test('a file that needs more than the base gets one patch for it, when it comes near', async ({ page }) => {
+test('a file that needs more than the base gets one patch when it comes near, and retires the base worker once offscreen', async ({ page }) => {
   const { wrong, asked, dist } = await open(page, (await tag('a', 'red.json')) + '<div style="height:3000px"></div>' + (await tag('b', 'line.json')))
   await moves(page, 'a')
   expect(dist()).toEqual(SMALL)
   await page.locator('#b').scrollIntoViewIfNeeded()
   await moves(page, 'b')
   await shows(page, 'b', 'red')
-  // The animation at the top goes on in its player, which is the base still.
+  // #a is now 3000px offscreen, so the base worker is retired and #a switches to the master lines worker.
+  await expect.poll(() => page.workers().length).toBe(1)
   await page.locator('#a').scrollIntoViewIfNeeded()
   await moves(page, 'a')
+  await shows(page, 'a', 'red')
+  expect(page.workers()).toHaveLength(1)
   expect([wrong, dist()]).toEqual([[], [...SMALL, ...patch('lines')].sort()])
   expect(asked.filter((url) => url.endsWith('base.wasm')).length).toBe(1)
 })
 
 test('a patch waits for the base only where something plays with the base alone', async ({ page }) => {
   spoiled = { 'base.wasm': 500 }
-  await open(page, (await tag('a', 'red.json')) + (await tag('b', 'line.json')))
-  for (const id of ['a', 'b']) await moves(page, id)
-  expect(times['lines.patch.wasm']![0]).toBeGreaterThan(times['base.wasm']![1])
+  await open(page, (await tag('a', 'red.json')) + (await tag('b', 'door.riv')))
+  await moves(page, 'a')
+  await expect.poll(() => color(page, 'b')).toBe(RED.join())
+  expect(times['acts-lines.patch.wasm']![0]).toBeGreaterThan(times['base.wasm']![1])
   times = {}
   await open(page, await tag('b', 'line.json'))
   await moves(page, 'b')

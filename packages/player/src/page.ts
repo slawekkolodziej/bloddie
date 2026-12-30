@@ -201,7 +201,8 @@ function note(count: number, asked: number) {
 }
 
 function flush() {
-  worker!.postMessage(queue, transfers)
+  if (!worker) return
+  worker.postMessage(queue, transfers)
   queue = []
   transfers = []
 }
@@ -288,6 +289,16 @@ export function leave(id: number, canvas: Element) {
   byCanvas.delete(canvas)
   sizes?.unobserve(canvas)
   for (const observer of margins.values()) observer.unobserve(canvas)
+}
+
+/** Ends the worker when a larger player replaces this one. Tree-shaken out of single-worker builds. */
+export function close() {
+  worker?.terminate()
+  worker = starting = cached = undefined
+  queue = []
+  transfers = []
+  coming.length = 0
+  statsWaiters.splice(0).forEach((resolve) => resolve({ loaded: 0, playing: 0, visible: 0, scale: 1, renders: 0, drawn: 0, skipped: 0, dropped: 0, busy: 0 }))
 }
 
 export const workerFailure = () => failure

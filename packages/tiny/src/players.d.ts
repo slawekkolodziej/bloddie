@@ -2,7 +2,7 @@
 declare module 'players' {
   type Config = import('../../player/src/index.ts').Config
   /** `level`: what stands in for the download of the wasm file, see optimized-download.ts. */
-  export function create(stream?: boolean, level?: (url: string, priority?: RequestPriority) => Promise<Response>): typeof import('../../player/src/index.ts')
+  export function create(stream?: boolean, level?: (url: string, priority?: RequestPriority) => Promise<Response>): typeof import('../../player/src/index.ts') & { close(): void }
   /** Worker and finished build by level of ../levels.ts, and by build where the browser draws. */
   export const files: Record<string, () => Config>
   /** The file of each level: the base, and patches to it. */
