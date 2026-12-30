@@ -8,7 +8,13 @@ import { basename, dirname, join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { markup } from 'bloddie/markup'
 import { optimize } from 'bloddie/optimize'
+import { workerFor } from '../../core/src/program.ts'
+import { plain, workerOf } from '../../tiny/parts.ts'
 import type { Shown } from '../src/scripts/contestants.ts'
+
+/** Same early-fetch snippet that `packages/core/src/early.ts` (`hurry`) emits for `priority` animations. */
+const hurry = (urgent: string[], worker: string, name: string) =>
+  `if(!self.${name}){${name}={worker:fetch(${JSON.stringify(worker)}).then(r=>r.arrayBuffer())};for(let u of${JSON.stringify(urgent)})${name}[new URL(u,document.baseURI).href]=fetch(u)}`
 
 const here = join(import.meta.dirname, '..'), to = join(here, 'public/bench'), require = createRequire(import.meta.url)
 const files = {
@@ -41,7 +47,36 @@ for (const [format, names] of Object.entries(files) as [keyof typeof files, stri
   if (it.problem) console.warn(file, it.problem)
   // It needs no player then, and nobody can count its frames.
   if (it.player === 'css') throw new Error(`${file} becomes CSS`)
-  shown[format].push({ name, file: `/bench/files/${file}`, tag: markup(it, attributes) })
+  const tag = markup(it, attributes)
+  // Single-animation pages (`first/`) use the exact output of the build plugin: page.js, tailored worker, finished wasm and `priority` early fetches.
+  const build = /.*\.([a-z-]+)\.bin(?:[?#]|$)/.exec(it.src)?.[1]
+  let head = ''
+  let firstTag = tag.replace('<bloddie-player ', '<bloddie-player priority ').replaceAll('"/bench/files/', '"../files/')
+  if (build && (it.player === 'compiled' || it.player === 'program')) {
+    const riv = it.player === 'program'
+    const page = `../bloddie/plugins/${riv ? 'riv/page.js' : 'compiled/page.js'}`
+    const worker = `../bloddie/plugins/${riv ? workerFor(build) : `compiled/${workerOf(build)}.js`}`
+    const wasm = `../bloddie/plugins/${riv ? `riv/${build}.wasm` : `compiled/${plain(build)}.wasm`}`
+    const wasmAttr = riv ? `${wasm}#../bloddie/plugins/compiled/interact.js` : wasm
+    let firstSrc = it.src.replace('/bench/files/', '../files/')
+    if (riv) {
+      if (firstSrc.startsWith('data:application/octet-stream')) {
+        firstTag = firstTag.replace('data:application/octet-stream', 'data:application/x-rivb')
+        firstSrc = ''
+      } else {
+        const rivb = basename(it.src).replace(/\.bin$/, '.rivb')
+        cpSync(join(to, 'files', basename(it.src)), join(to, 'files', rivb))
+        firstTag = firstTag.replace(basename(it.src), rivb)
+        firstSrc = `../files/${rivb}`
+      }
+    } else if (firstSrc.startsWith('data:')) {
+      firstSrc = ''
+    }
+    const urgent = [wasm, ...(firstSrc ? [firstSrc] : [])]
+    const early = hurry(urgent, worker, riv ? 'bloddieEarlyRiv' : 'bloddieEarly')
+    head = `<script>${early}</script><script type="module" src="${page}" ${riv ? 'data-bloddie-riv' : 'data-bloddie'} data-worker-url="${worker}" data-wasm-url="${wasmAttr}"></script>`
+  }
+  shown[format].push({ name, file: `/bench/files/${file}`, tag, head, firstTag })
   console.log(file, it.player, gzipSync(bytes).length, 'bytes, built', it.src.length)
 }
 cpSync(join(here, 'benchmark/LICENSES.txt'), join(to, 'LICENSES.txt'))

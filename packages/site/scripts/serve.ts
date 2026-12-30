@@ -47,7 +47,8 @@ export async function serve(folder = fileURLToPath(new URL('../dist', import.met
     }
     response.writeHead(missing ? 404 : 200, {
       ...(path.startsWith('/bench/') ? loose : headers), 'content-type': type, 'content-length': data.length, vary: 'accept-encoding', ...(encoding && { 'content-encoding': encoding }),
-      'cache-control': path !== asked ? 'no-store' : file.includes('/_astro/') ? cached.hashed : cached.other,
+      // Each `/bench/fresh/<visit>/` path is unique per visit, so it is already cold across visits; `no-store` would also block same-page worker preloads (`bloddieEarly.worker`) and disagrees with `headers.ts`.
+      'cache-control': file.includes('/_astro/') ? cached.hashed : cached.other,
     }).end(data)
   })
   await new Promise<void>((done) => server.listen(port, '127.0.0.1', done))

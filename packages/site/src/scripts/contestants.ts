@@ -4,7 +4,7 @@
  */
 export type Format = 'lottie' | 'rive'
 /** A file as it is, and the tag that Bloddie's build makes of it. `machine` is its state machine that plays it, or empty if none does. */
-export interface Film { name: string; file: string; tag: string; machine?: string }
+export interface Film { name: string; file: string; tag: string; machine?: string; head?: string; firstTag?: string }
 export type Shown = Record<Format, Film[]>
 
 /** What the stage needs to steer a player, where the player has it. `part` is 0 at the first frame and 1 at the last. */
@@ -58,11 +58,15 @@ const built: Start = async (cells, films) => {
   const all = each(cells, films, (cell, { tag }) => {
     if (tag) cell.innerHTML = tag
     return new Promise<void>((done, lost) => {
-      cell.firstElementChild!.addEventListener('ready', () => done())
-      cell.firstElementChild!.addEventListener('error', (event) => lost((event as CustomEvent).detail))
+      const el = cell.firstElementChild! as HTMLElement & { player?: Ours; past?: Map<string, unknown> }
+      if (el.player?.info || el.past?.has('ready')) return done()
+      el.addEventListener('ready', () => done())
+      el.addEventListener('error', (event) => lost((event as unknown as CustomEvent).detail))
     })
   })
-  const { stats } = await load(`${home}bloddie/optimized.js`)
+  // Single-animation pages already have the build plugin's own page script in <head>; reuse that exact module instead of loading optimized.js.
+  const plugin = document.querySelector<HTMLScriptElement>('script[data-bloddie],script[data-bloddie-riv]')
+  const { stats } = await load(plugin ? plugin.src : `${home}bloddie/optimized.js`)
   await all
   return { drawn: async () => (await stats()).renders, among: async () => (await stats()).playing, ...ours(cells.map((cell) => (cell.firstElementChild as unknown as { player: Ours }).player)) }
 }

@@ -8,11 +8,16 @@ import type { Shown } from '../../../scripts/contestants.ts'
 export function getStaticPaths() {
   // From `pnpm build`.
   const from = 'public/bench/files.json', shown: Partial<Shown> = existsSync(from) ? JSON.parse(readFileSync(from, 'utf8')) : {}
-  return Object.entries(shown).flatMap(([format, films]) => films.flatMap(({ name, file, tag }) => players[format as keyof Shown].map((player) => ({
+  return Object.entries(shown).flatMap(([format, films]) => films.flatMap(({ name, file, tag, head, firstTag }) => players[format as keyof Shown].map((player) => ({
     params: { page: `${player.name}-${name}` },
     // Relative, as each visit has a path of its own.
-    props: { player: player.name, film: JSON.stringify({ name, file, tag: '' }), html: player.name === 'built' ? tag.replaceAll('"/bench/files/', '"../files/') : '' },
+    props: {
+      player: player.name,
+      film: JSON.stringify({ name, file, tag: '' }),
+      head: player.name === 'built' ? (head ?? '') : '',
+      html: player.name === 'built' ? (firstTag ?? tag.replaceAll('"/bench/files/', '"../files/')) : '',
+    },
   }))))
 }
 ---
-<Frame player={Astro.props.player} film={Astro.props.film}><div set:html={Astro.props.html} /></Frame>
+<Frame player={Astro.props.player} film={Astro.props.film}><Fragment slot="head" set:html={Astro.props.head} /><div set:html={Astro.props.html} /></Frame>

@@ -10,6 +10,7 @@ const { player, film } = Astro.props
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
     <title>One player of the benchmark</title>
+    <slot name="head" />
     <style>
       html, body { height: 100%; margin: 0; overflow: hidden }
       /* The stage takes it away, so that its own color shows through. */
