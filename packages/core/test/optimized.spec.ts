@@ -166,7 +166,7 @@ test('a machine action changes a solid color theme on the current frame', async 
   expect(wrong).toEqual([])
 })
 
-test('a compiled machine starts its sound at the chosen marker and silences it on hold', async ({ page }) => {
+function singingMachine() {
   const song = sounding()
   const jump = (toState: string, inputName: string) => ({ type: 'Transition', toState, guards: [{ type: 'Event', inputName }] })
   const archive = zip({
@@ -177,7 +177,33 @@ test('a compiled machine starts its sound at the chosen marker and silences it o
       { type: 'PlaybackState', name: 'play', animation: '', segment: 'high', autoplay: true, loop: true, transitions: [jump('hold', 'stop')] },
     ] }),
   })
-  const result = await optimize(archive, { attributes: { 'state-machine': 'm', sound: true }, put(name, data) { files[name] = data; return '/' + name } })
+  return optimize(archive, { attributes: { 'state-machine': 'm', sound: true }, put(name, data) { files[name] = data; return '/' + name } })
+}
+
+test('compiled dotLottie and Rive machines play independent sounds on one page', async ({ page }) => {
+  const song = await singingMachine()
+  const door = await optimize(bell(chirp(1)), { attributes: { sound: true }, put(name, data) { files[name] = data; return '/' + name } })
+  expect(song.src).toContain('-acts.bin#sound=')
+  expect(door).toMatchObject({ player: 'program', sound: true })
+  await page.addInitScript(tape)
+  const { asked, wrong } = await open(page, markup(song, { id: 'song', sound: true }) + markup(door, { id: 'door', sound: true }))
+  const fire = (name: string) => page.locator('#song').evaluate((it: any, name) => it.player.stateMachineFireEvent(name), name)
+  await expect.poll(() => page.evaluate(() => ['song', 'door'].every(id => !!(document.getElementById(id) as any).player?.info))).toBe(true)
+  await page.locator('#song').click()
+  await fire('go')
+  await expect.poll(() => page.evaluate(() => window.given.open)).toBeGreaterThan(0)
+  const before = await page.evaluate(() => window.given.all)
+  await page.locator('#door').click()
+  await expect.poll(() => page.evaluate(() => window.given.all)).toBeGreaterThan(before)
+  await fire('stop')
+  await expect.poll(() => page.evaluate(() => window.given.open)).toBe(0)
+  expect(asked.some(url => url.endsWith('/raster-acts-sound.js'))).toBe(true)
+  expect(asked.some(url => /\/riv\/acts[^/]*-sound\.js$/.test(url))).toBe(true)
+  expect(wrong).toEqual([])
+})
+
+test('a compiled machine starts its sound at the chosen marker and silences it on hold', async ({ page }) => {
+  const result = await singingMachine()
   expect(result).toMatchObject({ player: 'compiled', sound: true })
   expect(result.src).toContain('-acts.bin#sound=')
   await page.addInitScript(listen)

@@ -4,7 +4,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { sizes, type Measured } from '../scripts/measure.ts'
 import { serve } from '../scripts/serve.ts'
-import { slide } from '../../rive/test/make.ts'
+import { bell, slide } from '../../rive/test/make.ts'
+import { chirp } from '../../player/test/chirp.ts'
 
 /** Firefox says so if a test looks for something in a frame that still loads. */
 const FORCED = 'Layout was forced before the page was fully loaded'
@@ -564,6 +565,24 @@ test.describe('the page for own files', () => {
     await page.locator('#other').click()
     await page.locator('#rival').selectOption('lottie-svg')
     await expect(page.locator('#left span')).toHaveText(/^\d+ of \d+ fps$/, { timeout: 15000 })
+  })
+
+  test('Try overlays progress without moving the picture and compiles Rive sound', async ({ page }) => {
+    await page.goto('/try.html')
+    await expect(page.locator('#info')).toHaveText(/700/)
+    const bed = page.locator('#bed')
+    const before = await bed.boundingBox()
+    const progress = page.locator('#compiling')
+    await progress.evaluate(it => { it.removeAttribute('hidden'); it.classList.add('show') })
+    await expect(progress).toBeVisible()
+    expect(await bed.boundingBox()).toEqual(before)
+    const bar = await progress.boundingBox()
+    expect(bar!.y + bar!.height).toBeCloseTo(before!.y + before!.height, 0)
+    await progress.evaluate(it => { it.setAttribute('hidden', ''); it.classList.remove('show') })
+    await page.locator('#listen').check()
+    await page.locator('#file').setInputFiles({ name: 'bell.riv', mimeType: 'application/octet-stream', buffer: bell(chirp(1)) })
+    await expect(page.locator('#result')).toHaveAttribute('src', /\.acts-[\w-]+\.bin#sound=blob:/, { timeout: 30_000 })
+    await expect(page.locator('#score')).toHaveAttribute('download', /\.score$/)
   })
 
   test('Try compiles a selected machine and keeps its sound in a separate download', async ({ page }) => {
