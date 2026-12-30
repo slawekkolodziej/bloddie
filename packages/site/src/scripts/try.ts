@@ -242,6 +242,7 @@ async function build(file: File, original: ArrayBuffer, signal: AbortSignal, pro
     },
   })
   signal.throwIfAborted()
+  heard(report.sounds)
   const { player } = result
   const [src = '', sound] = result.src.split('#sound=')
   const audio = sound && files.get(sound)
@@ -382,6 +383,14 @@ function hear(node: Tag) {
   })
 }
 
+/** Whether the file has sounds. Nobody knows before it was read. */
+function heard(has?: boolean) {
+  const [none, choice] = by('heard').children as unknown as [HTMLElement, HTMLElement]
+  none.textContent = has === undefined ? '–' : 'none'
+  none.hidden = !!has
+  choice.hidden = !has
+}
+
 /** `pick`: the same file with another state machine, or in another state. */
 async function admit(file: File, pick?: Pick) {
   job?.abort()
@@ -400,6 +409,8 @@ async function admit(file: File, pick?: Pick) {
     machines = counted = undefined
     known = new Map()
     by('acts').hidden = true
+    heard()
+    listen.checked = false
     panel()
     said.textContent = ''
   }

@@ -52,7 +52,7 @@ export type Optimize = (source: string | URL | Bytes, options?: OptimizeOptions)
 export interface Host {
   compiler(): WebAssembly.Module | Promise<WebAssembly.Module>
   /** The browser can explain the choice without changing the saved animation. */
-  explain?(before: number, reason: string | undefined, modules: number): void
+  explain?(before: number, reason: string | undefined, modules: number, sounds: boolean): void
   film?(facts: NonNullable<Converted['film']>['facts']): void
   /** Fails after `most` milliseconds, if it can. */
   convert(source: Uint8Array, options: ConvertOptions, most: number): Promise<Converted>
@@ -192,7 +192,7 @@ export const optimizer = (host: Host): Optimize => async (from, { allow, attribu
   }
 
   const reason = refusal(attributes) ?? tooMuch(attributes, it) ?? (!put && elements && elements.images.reduce((sum, { data }) => sum + data.length, 0) > inline ? 'the images are too large to put in the page' : undefined)
-  host.explain?.(it.before, reason, it.modules)
+  host.explain?.(it.before, reason, it.modules, it.sounds)
   if (elements && !reason) {
     const { html, css, images, size: _, count: __, area: ___, ...rest } = elements
     const urls = await Promise.all(images.map(({ type, data }) => (put ? upload(data, `.${type}`, `image/${type}`) : `data:image/${type};base64,${data.toString('base64')}`)))
