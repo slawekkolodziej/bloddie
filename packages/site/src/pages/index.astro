@@ -166,7 +166,8 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
       <div class="about">
         <h2 id="parts">no overdose</h2>
         <p>Every page starts with the same <strong>minimal base</strong>. Images, effects, sound and state machines are extra <strong>modules</strong>. They load only if an animation needs them.</p>
-        <p>All Lottie animations on a page share this player, so visitors download it once.</p>
+        <p>The build marks each animation with the modules it needs, so the browser fetches them in parallel — no extra round trip.</p>
+        <p>All animations on a page share this player, so visitors download it once.</p>
       </div>
       <div>
         <table class="bars parts">
