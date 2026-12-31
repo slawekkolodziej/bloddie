@@ -314,6 +314,11 @@ You don't need `unsafe-eval` or inline styles. If you changed your bundler's set
 
 Bloddie needs Chrome 103, Firefox 114 or Safari 16.4. In Safari 16, give your own canvas a size in CSS. Older browsers show no animation, and you get an `error` event. You can import the package on a server. It does nothing there.
 
+## Known issues
+
+These are browser limits, not bugs in Bloddie.
+
+- **Safari on iOS over HTTP:** test on an iPhone over HTTPS. On plain HTTP (outside `localhost`), iOS Safari turns off the JIT compiler for JavaScript and WebAssembly ([WebKit bug 324968](https://bugs.webkit.org/show_bug.cgi?id=324968)). That makes JavaScript about 7× slower and WebAssembly about 10× slower, so animations and audio stutter. Use HTTPS on your local network, for example with Tailscale Serve or a local certificate.
 - **Firefox:** pause an animation before you copy its canvas, for example for a screenshot. Otherwise Firefox often freezes for 10 seconds.
 - **Safari:** a small canvas that grows later stays at 2 megapixels.
 

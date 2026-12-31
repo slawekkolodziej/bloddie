@@ -52,7 +52,7 @@ const once = (name: string) => (said.has(name) ? undefined : (said.add(name), `g
 /** Where the labels of a tube go. */
 const heights = (it: Layers) => `--css:${(it.css / HIGH).toFixed(4)};--rest:${(it.sediment / HIGH).toFixed(4)}`
 /** Two pages that load, with what has been measured of them. */
-const visits = [{ name: 'bloddie', ours: true, ...cost.raster }, { name: 'lottie-web light', ours: false, ...cost.light }]
+const visits = [{ name: 'bloddie', ours: true, ...cost.raster }, { name: 'lottie-web', ours: false, ...cost.lottie }]
 const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} s`
 const { players } = playerSizes(workerOf, workerFor), kb = (build: string) => Math.round(players[build]!.reduce((sum, [, bytes]) => sum + bytes, 0) / 1024)
 /** What a state machine and sound add to the player. */
@@ -222,8 +222,8 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
             </figcaption>
           </figure>
         ))}
-        <p class="actions"><button type="button" class="push" id="visit">load both again</button><span class="clock" aria-hidden="true">page clock: <b id="page-clock">{seconds(Math.max(cost.raster.ms, cost.light.ms))}</b></span></p>
-        <p class="fine">The same page on a slow phone, played back at a quarter of the speed. <span class="whole">lottie-web</span> light starts to move a little sooner, but leaves a hole until then. Measured in Chromium (CPU slowed down 4×, 1.6 Mbit/s, empty cache).</p>
+        <p class="actions"><button type="button" class="push" id="visit">load both again</button><span class="clock" aria-hidden="true">page clock: <b id="page-clock">{seconds(Math.max(cost.raster.ms, cost.lottie.ms))}</b></span></p>
+        <p class="fine">The same page on a slow phone, played back at a quarter of the speed. Both start to move at the same time, while Bloddie shows the first frame half a second earlier, with the text. Measured in Chromium (CPU slowed down 4×, 1.6 Mbit/s, empty cache).</p>
       </div>
     </section>
 

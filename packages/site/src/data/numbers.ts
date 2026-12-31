@@ -22,8 +22,8 @@ function table(text: string, title: string): string[][] {
 export const cost = measured.cost.pages
 /** KB of the player for compiled files. */
 export const player = Math.round(measured.cost.sizes.compiled / 1024)
-if (cost.raster.seen * 1.5 > cost.light.seen) throw new Error('src/pages/index.astro says that the first frame is there long before lottie-web draws it')
-if (cost.light.ms >= cost.raster.ms) throw new Error('src/pages/index.astro says that lottie-web light starts to move a little sooner')
+if (cost.raster.seen * 1.5 > cost.lottie.seen) throw new Error('src/pages/index.astro says that the first frame is there long before lottie-web draws it')
+if (Math.abs(cost.raster.ms - cost.lottie.ms) > 25) throw new Error('src/pages/index.astro says that both start to move at the same time')
 
 /** scripts/measure.ts: renderings at 80 px that match the reference picture of After Effects. */
 const { files, same } = measured.looks
