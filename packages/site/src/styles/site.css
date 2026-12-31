@@ -171,11 +171,11 @@ section { max-width: 1360px; margin: 150px auto 0; padding: 0 48px; display: gri
 .js .outcomes .hint { display: block; padding-top: 10px }
 
 /* Where one brings a file. All of the page takes it. */
-.slide { --shade-x: 34px; --shade-y: 26px; background: var(--box); padding: 48px 88px 66px 40px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 26px 56px }
+.slide { --shade-x: 34px; --shade-y: 26px; --shade-cut: 66px; background: var(--box); padding: 48px 88px 66px 40px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 26px 56px }
 .slide .about { display: block }
 .bring { display: grid; gap: 20px; justify-items: start; align-content: start }
-/* Shaded on the right and below, as the machine at the top. One seamless tile, clipped to an L inset from the edges. */
-.slide::after { content: ""; position: absolute; inset: 6px; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M-3 15L15 -3M-3 3L3 -3M9 15L15 9' stroke='%23332b27' stroke-width='2.4'/%3E%3C/svg%3E") 0 0 / 12px 12px; clip-path: polygon(calc(100% - var(--shade-x)) 0, 100% 0, 100% 100%, 0 100%, 0 calc(100% - var(--shade-y)), calc(100% - var(--shade-x)) calc(100% - var(--shade-y))) }
+/* Shaded on the right and below, as the machine at the top. Anchored bottom-right so the diagonal cut always sits cleanly between strokes. */
+.slide::after { content: ""; position: absolute; inset: 6px; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M-3 15L15 -3M-3 3L3 -3M9 15L15 9' stroke='%23332b27' stroke-width='2.4'/%3E%3C/svg%3E") 100% 100% / 12px 12px; clip-path: polygon(calc(100% - var(--shade-x)) 0, 100% 0, 100% 100%, 0 100%, 0 calc(100% - var(--shade-y)), calc(100% - var(--shade-x) - var(--shade-cut)) calc(100% - var(--shade-y)), calc(100% - var(--shade-x)) calc(100% - var(--shade-y) - var(--shade-cut))) }
 .slide .fine, .slide .actions { margin: 0 }
 .slide #lost { color: var(--red) }
 .js .slide .hint { display: block }
@@ -332,7 +332,7 @@ footer a { cursor: pointer }
   .logo { --wide: min(380px, 100%); margin: calc(-10px - 80 / 700 * var(--wide)) 0 0 -14px }
   .lead { margin-top: 20px; font-size: 15px }
   .eyepiece { margin-top: 44px }
-  .slide { --shade-x: 20px; --shade-y: 20px; padding: 28px 44px 46px 22px; grid-template-columns: minmax(0, 1fr) }
+  .slide { --shade-x: 20px; --shade-y: 20px; --shade-cut: 50px; padding: 28px 44px 46px 22px; grid-template-columns: minmax(0, 1fr) }
   .run bloddie-player { height: 250px }
   section { grid-template-columns: minmax(0, 1fr); gap: 26px; margin-top: 110px }
   .bars td { min-height: 0; padding: 0 0 10px; display: flex }
