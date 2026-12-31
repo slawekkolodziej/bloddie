@@ -162,9 +162,12 @@ section { max-width: 1360px; margin: 150px auto 0; padding: 0 48px; display: gri
 .singer { justify-self: center; display: block; width: 100%; max-width: 260px; cursor: pointer; -webkit-tap-highlight-color: transparent }
 .outcomes h3 { font-size: 19px; line-height: 28px; font-weight: 600; margin: 14px 0 6px }
 .outcomes dl { display: block; margin: 14px 0 0 }
-.outcomes dl div { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding: 5px 0 }
+.outcomes dl div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 10px; border-top: 1px solid var(--line); padding: 6px 0 }
 .outcomes :is(dt, dd) { font-size: 14px; line-height: 22px; margin: 0; font-weight: 400 }
-.outcomes dd { color: var(--bone); text-align: right }
+.outcomes dd { color: var(--bone); text-align: right; margin-left: auto }
+.outcomes dd data:first-of-type { color: var(--grey) }
+.outcomes dd data:last-of-type { color: #f0445c; font-weight: 600 }
+.outcomes dd small { display: block; font-size: 12px; line-height: 17px }
 .js .outcomes .hint { display: block; padding-top: 10px }
 
 /* Where one brings a file. All of the page takes it. */
