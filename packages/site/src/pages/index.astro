@@ -92,8 +92,7 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
     <section aria-labelledby="count" class="lying">
       <div class="about">
         <h2 id="count">lab results</h2>
-        <p>We collected {collected.lottie.files} Lottie and {collected.rive.files} Rive files from websites, apps and open source projects and tested Bloddie on every one of them.</p>
-        <p>Bloddie compares multiple frames of each optimized animation with the original. If they differ, it keeps the original file. <a class="out" href={`${repository}/blob/main/docs/corpus.md#what-a-build-makes-of-it`}>Read the lab report</a></p>
+        <p>We collected {collected.lottie.files} Lottie and {collected.rive.files} Rive files from websites, apps and open source projects and tested Bloddie on every one of them. <a class="out" href={`${repository}/blob/main/docs/corpus.md#what-a-build-makes-of-it`}>Read the lab report</a></p>
       </div>
       <div class="counts">
         <div class="flip" id="flip"><button type="button" aria-pressed="true">lottie</button><button type="button" aria-pressed="false">rive</button></div>
@@ -134,7 +133,7 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
         <ol>
           <li>It tries <strong>CSS</strong> first.</li>
           <li>If CSS can't play it, or gets too large, it <strong>compiles</strong> the file.</li>
-          <li>It compares the result with the original.</li>
+          <li>It compares multiple frames with the original.</li>
           <li>If they differ, it keeps the <strong>original</strong> file.</li>
         </ol>
       </div>
