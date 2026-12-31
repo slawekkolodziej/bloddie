@@ -71,7 +71,7 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
       </div>
       <h1>Meet the missing <span>animation optimizer.</span></h1>
       <p class="lead">Your build already shrinks images, CSS and JavaScript. Bloddie takes care of your <em>Lottie</em> and <em>Rive</em> animations. It makes lighter versions that look the same, and ships only the player code that your page needs. <span class="phrase">Sometimes that is none.</span></p>
-      <p class="actions"><a class="push" href={`${base}/try${html}`}>try your files</a><a class="push quiet" href={`${base}/benchmark${html}`}>benchmarks</a></p>
+      <p class="actions"><a class="push" href={`${base}/try${html}`}>try your files</a><a class="push quiet" href={`${base}/benchmark${html}`}>see benchmarks</a></p>
       <Tabs id="get" label="How to get it" tabs={{ npm: 'npm', pnpm: 'pnpm', yarn: 'yarn', bun: 'bun' }}>
         <div slot="npm"><pre tabindex="0"><code>npm install bloddie</code></pre></div>
         <div slot="pnpm"><pre tabindex="0"><code>pnpm add bloddie</code></pre></div>
@@ -91,9 +91,9 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
   <main id="main">
     <section aria-labelledby="count" class="lying">
       <div class="about">
-        <h2 id="count">blood count</h2>
-        <p>We collected {collected.lottie.files} Lottie and {collected.rive.files} Rive files from websites, apps and open source projects. We tested Bloddie on each of them. Here are the results.</p>
-        <p>Bloddie compares its frames with the original ones. If they differ, it keeps the original file. This catches most mistakes. We can't promise that every pixel is the same, but we're trying hard! <a class="out" href={`${repository}/blob/main/docs/corpus.md#what-a-build-makes-of-it`}>Read the clinical study</a></p>
+        <h2 id="count">lab results</h2>
+        <p>We collected {collected.lottie.files} Lottie and {collected.rive.files} Rive files from websites, apps and open source projects and tested Bloddie on every one of them.</p>
+        <p>Bloddie compares multiple frames of each optimized animation with the original. If they differ, it keeps the original file. <a class="out" href={`${repository}/blob/main/docs/corpus.md#what-a-build-makes-of-it`}>Read the lab report</a></p>
       </div>
       <div class="counts">
         <div class="flip" id="flip"><button type="button" aria-pressed="true">lottie</button><button type="button" aria-pressed="false">rive</button></div>
@@ -175,7 +175,7 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
           <thead><tr><th scope="col">what the page loads</th><th scope="col">enough for</th></tr></thead>
           <tbody>{needs.map(({ name, kb, enough }) => <tr class="ours"><th scope="row">{name}</th><td><span class="bar" style={`--w:${Math.round((kb / needs.at(-1)!.kb) * 100)}%`}></span><b>{kb} KB</b><span class="both">{enough}%</span></td></tr>)}</tbody>
         </table>
-        <p class="fine">With the compiled Lottie files from our blood count, gzipped. * Sound adds {sound} KB, and a state machine {machine} KB. Rive files add modules to the same base, for {Math.min(...riv)} to {Math.max(...riv)} KB in all.</p>
+        <p class="fine">With the compiled Lottie files from our lab results, gzipped. * Sound adds {sound} KB, and a state machine {machine} KB. Rive files add modules to the same base, for {Math.min(...riv)} to {Math.max(...riv)} KB in all.</p>
       </div>
     </section>
 
