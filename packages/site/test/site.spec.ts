@@ -261,25 +261,24 @@ for (const width of [320, 360, 402, 600, 768, 861, 1024, 1241, 1280, 1760, 1920,
   })
 }
 
-test('a phone has one tube at a time, and swiping or a tab brings the other', async ({ page }) => {
+test('a phone shows the two tubes one after the other', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
-  const [lottie, rive] = [page.locator('#flip button').first(), page.locator('#flip button').last()], tubes = page.locator('#tubes')
+  const tubes = page.locator('#tubes'), beads = page.locator('#tubes + .beads i')
   await scrollTo(tubes)
-  expect(await tubes.evaluate((it) => it.scrollWidth / it.clientWidth)).toBe(2)
+  await expect(beads).toHaveCount(2)
+  await expect(tubes.locator('h3').first()).toBeInViewport({ ratio: 1 })
   await expect(tubes.locator('ul').last()).not.toBeInViewport()
-  await rive.click()
-  await expect(tubes.locator('ul').last()).toBeInViewport()
-  await expect(rive).toHaveAttribute('aria-pressed', 'true')
-  await expect(lottie).toHaveAttribute('aria-pressed', 'false')
-  await expect(page.locator('#tubes + .beads i').last()).toHaveClass('on')
+  await beads.last().click()
+  await expect(tubes.locator('ul').last()).toBeInViewport({ ratio: 1 })
+  await expect(beads.last()).toHaveClass('on')
+  await expect(beads.first()).not.toHaveClass('on')
   await tubes.evaluate((it) => it.scrollTo({ left: 0 }))
-  await expect(lottie).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('#tubes + .beads i').first()).toHaveClass('on')
-  await expect(page.locator('#tubes + .beads i').last()).not.toHaveClass('on')
-  // Where there is room for both, nothing needs a tab.
+  await expect(beads.first()).toHaveClass('on')
+  await expect(beads.last()).not.toHaveClass('on')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  // Where there is room for both, nothing needs beads.
   await page.setViewportSize({ width: 1280, height: 800 })
-  await expect(lottie).toBeHidden()
   await expect(page.locator('#tubes + .beads')).toBeHidden()
   await expect(tubes.locator('ul').first()).toBeInViewport()
   await expect(tubes.locator('ul').last()).toBeInViewport()

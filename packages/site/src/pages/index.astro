@@ -95,7 +95,6 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
         <p>We collected {collected.lottie.files} Lottie and {collected.rive.files} Rive files from websites, apps and open source projects and tested Bloddie on every one of them. <a class="out" href={`${repository}/blob/main/docs/corpus.md#what-a-build-makes-of-it`}>Read the lab report</a></p>
       </div>
       <div class="counts">
-        <div class="flip" id="flip"><button type="button" aria-pressed="true">lottie</button><button type="button" aria-pressed="false">rive</button></div>
         <div class="pair swipe" id="tubes">
           <article aria-label="Lottie">
             <div class="count" style={heights(tubes.lottie)}>
@@ -143,19 +142,19 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
             <Bloddie src={platelet} data-name="platelet" autoplay loop role="img" aria-label="A platelet floats and waves." width={260} height={260} />
             <h3>pure css</h3>
             <p>The browser plays it without any player, even if JavaScript is off.</p>
-            <dl><div><dt>lottie</dt><dd><data value="platelet.json"></data></dd></div><div><dt>after</dt><dd><data value="platelet.size"></data></dd></div><div><dt>player</dt><dd>none</dd></div></dl>
+            <dl><div><dt>file</dt><dd><data value="platelet.json"></data> → <data value="platelet.size"></data></dd></div><div><dt>player</dt><dd>none</dd></div><div><dt>modules</dt><dd>none</dd></div></dl>
           </li>
           <li class="is-compiled">
             <Bloddie src={cells} data-name="cells" autoplay loop role="img" aria-label="Under a microscope: red blood cells drift by while a stern white one follows a germ." width={260} height={260} />
             <h3>compiled</h3>
             <p>The build does the math in advance, so the player only has to draw.</p>
-            <dl><div><dt>lottie</dt><dd><data value="cells.json"></data></dd></div><div><dt>after</dt><dd><data value="cells.size"></data></dd></div><div><dt>player</dt><dd>{player} KB, shared</dd></div></dl>
+            <dl><div><dt>file</dt><dd><data value="cells.json"></data> → <data value="cells.size"></data></dd></div><div><dt>player</dt><dd>{player} KB, shared</dd></div><div><dt>modules</dt><dd>none</dd></div></dl>
           </li>
           <li class="is-compiled">
             <button type="button" class="singer" id="singer" aria-label="Tap the cell"><Bloddie src={red} id="red" data-name="red" state-machine="alone" sound aria-hidden="true" width={260} height={260} /></button>
             <h3>compiled, with sound</h3>
             <p>It sings when you tap it. The player loads two more modules for that: sound and state machines.</p>
-            <dl><div><dt>lottie</dt><dd><data value="red.json"></data></dd></div><div><dt>after</dt><dd><data value="red.size"></data></dd></div><div><dt>player</dt><dd>{player} + {machine + sound} KB</dd></div></dl>
+            <dl><div><dt>file</dt><dd><data value="red.json"></data> → <data value="red.size"></data></dd></div><div><dt>player</dt><dd>{player} KB, shared</dd></div><div><dt>modules</dt><dd>+{machine + sound} KB</dd></div></dl>
           </li>
         </ul>
         <p class="beads" aria-hidden="true"><i class="on"></i><i></i><i></i></p>

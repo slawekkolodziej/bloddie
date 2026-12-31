@@ -50,14 +50,13 @@ addEventListener('dragover', (event) => { if (files(event)) { event.preventDefau
 addEventListener('dragleave', (event) => { if (!event.relatedTarget) over(false) })
 addEventListener('drop', (event) => { if (files(event)) { event.preventDefault(); over(false); void bring(event.dataTransfer!.files[0]) } })
 
-// On a phone there is one card at a time. The drops below, and tabs if there are some, say which, and bring the others.
+// On a phone there is one card at a time. The drops below say which, and bring the others.
 for (const cards of document.querySelectorAll<HTMLElement>('.swipe')) {
-  const beads = [...cards.nextElementSibling!.children] as HTMLElement[], flips = cards.previousElementSibling ? ([...cards.previousElementSibling.children] as HTMLElement[]) : []
+  const beads = [...cards.nextElementSibling!.children] as HTMLElement[]
   const far = () => cards.scrollWidth - cards.clientWidth, last = beads.length - 1
-  for (const all of [flips, beads]) all.forEach((it, i) => { it.onclick = () => cards.scrollTo({ left: (far() * i) / last }) })
+  beads.forEach((it, i) => { it.onclick = () => cards.scrollTo({ left: (far() * i) / last }) })
   cards.addEventListener('scroll', () => {
     const at = Math.round((cards.scrollLeft / far()) * last)
-    flips.forEach((flip, i) => { flip.ariaPressed = `${i === at}` })
     beads.forEach((bead, i) => bead.classList.toggle('on', i === at))
   }, { passive: true })
 }
