@@ -60,47 +60,20 @@ everything `<- engine`. At build time: `dlist <- still <- sheets`, `tween <- {sh
 
 ### Compiled files
 
-The Vite plugin turns most animations into files that need no engine ([what is in them](compiled-files.md), [why](decisions/0003-flat-files.md)). Pages with
-compiled files run the same element, `Player`, `Stage`, pacing and clock as all others. So a change to the worker reaches
-them too.
+The build plugins turn most animations into files that need no full JSON evaluator ([what is in them](compiled-files.md), [why](decisions/0003-flat-files.md), [unified player](decisions/0016-one-player.md)). All non-CSS animations — compiled Lottie, original Lottie, compiled Rive and raw `.riv` — run in one shared worker on one `engine.wasm` base.
 
-- `packages/tiny/build.ts` bundles the worker of the player, but replaces `engine.ts` with a file that calls `blood/tiny`.
-  For the 2D canvas it also replaces `animation.ts`.
-- Code that only the engine can run is behind `ENGINE`, which is `false` there.
-- State machines are behind `ACTS`. It is `true` for the engine and for `page-acts.js` and `raster-acts.js`, which a page gets if one of
-  its compiled files has a state machine. That worker loads `acts.js` and `rig.wasm` when the first such file starts
-  ([0013](decisions/0013-compiled-state-machines.md)). In all other scripts for compiled files it is `false`, and the bundler removes the code.
-  Only pages that need sound get the page and worker scripts with `COMPILED_SOUND`. They share the engine's timing and Web Audio code.
-- Files with images get a worker that also plays them before all images have arrived
-  ([0006](decisions/0006-images-while-playing.md)).
-  The compiler records the largest width and height it sees for each image as it checks frames.
-  The worker applies the canvas scale and halves the bitmap as in [Images](#images).
-  It keeps the old pixels until the new ones arrive after a resize. Both drawing backends use the same sizes.
-  Copies of a URL at the same scale share a decode in progress. Each raster surface owns its pixels after that.
-  Rive programs can change with user input, so they keep the full resolution.
-- `bloddie/optimized` creates a player for each kind of compiled file, program or engine that the page needs. The components without
-  a plugin load it ([0010](decisions/0010-optimize.md)).
-- It can't know which files come. So it starts with a base, the player for solid shapes, and makes each larger player of the base and a patch
-  ([0012](decisions/0012-patches.md)). `scripts/build-levels.sh` makes them from one build, and `packages/tiny/levels.ts` lists them.
-- A page of a plugin with compiled Lottie files and `.riv` programs gets its two players the same way. A page with one kind keeps its finished build.
+- Compiled files with only solid shapes use the `BasicFilm` reader inlined in `worker.js` directly on `engine.wasm`.
+- Files that need strokes, gradients, images, effects or state machines load only the `wasm-split` and JS modules they need (`lines.wasm`, `drawings.wasm`, `images.wasm`, `fx.wasm`, `film.js`, `acts.js`, `machine.js`, `machine.wasm`, `zip.wasm`, `score.js`, `sound.js`, `interact.js`).
+- Files with images stream playback before all images have arrived ([0006](decisions/0006-images-while-playing.md)). The compiler records the largest width and height it sees for each image. Copies of a URL at the same scale share a decode in progress; Rive programs keep the full resolution because user input can scale them.
+- `bloddie/optimized` wraps the same unified player (`index.js`) with still support and compiled format checks for animations produced by `optimize()` ([0010](decisions/0010-optimize.md)).
 
 ### Rive files
 
-`.riv` files have their own players, so pages without such files download nothing for them ([0008](decisions/0008-rive.md)).
+`.riv` files run in the same unified worker and `engine.wasm` core, loading their own modules only when a `.riv` animation is opened ([0008](decisions/0008-rive.md), [0016](decisions/0016-one-player.md)).
 
-- The build turns a file that only plays an animation into CSS or a compiled file, like a Lottie file.
-- A file with a state machine becomes a program. `packages/rive` plays it with the same `Player` and worker, but with `blood/reel` behind them.
-- `bloddie/riv` runs the program writer in the worker. It copies out the program and embedded images,
-  releases the translator instance, then loads the smallest raster player that fits.
-  The worker keeps one player per build and caches compiled wasm modules across translations.
-  Texts, layouts, data and artboards inside of others are modules, such as `riv-text.wasm`. Each loads for files that have some. `rive.parts_for` says which.
-  `scripts/split-wasm.sh` cuts them off, by the rules in `scripts/riv-modules.txt`.
-
-A page can have both kinds of files. There is one `<bloddie-player>` for both, and `static Player` of its class says who plays. `packages/rive` puts a
-function there that picks a player by the file (`teach.ts`). Each player has its own worker.
-
-If a page has another player anyway, its head only gets `gate.ts` (1.1 KB). It loads the rest when a `.riv` file comes near the viewport. Until then the tag
-has `data-css`, which keeps the other player away, and `data-rivb` with the URL.
+- The build turns a `.riv` file that only plays an animation into CSS or a compiled file, like a Lottie file.
+- A `.riv` file with a state machine compiles into a program played by `reel.js`, `reel.wasm` and `acts.wasm` on the shared `engine.wasm` core.
+- Opening a raw `.riv` file directly in `<bloddie-player>` or `Player` loads `translate.js` and `riv.wasm` on demand in the worker. It translates the file into a program, loads any needed `riv-*.wasm` modules (`text`, `layouts`, `data`, `nested`, `sound`, `watermark`) listed in `scripts/riv-modules.txt`, releases the translator instance, and runs the program on the shared `engine.wasm` + `reel.wasm`/`acts.wasm` pipeline.
 
 ### Components
 

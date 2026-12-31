@@ -150,6 +150,9 @@ export function prepare(url: string | undefined, priority?: 'high' | 'low') {
         if (mask & (2 | (1 << 26))) want.add(at('fx'))
         if (mask & ((1 << 28) | (1 << 29))) want.add(at('reel'))
         if (mask & (1 << 29)) want.add(at('acts'))
+      } else if (url && /\.riv([?#]|$)/i.test(url)) {
+        want.add(at('lines'))
+        want.add(at('reel'))
       } else {
         want.add(at('original'))
       }

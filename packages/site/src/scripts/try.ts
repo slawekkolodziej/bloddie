@@ -428,7 +428,6 @@ async function admit(file: File, pick?: Pick) {
     if (!pick) loose = undefined
     bytes = await file.arrayBuffer()
     if (rive && new TextDecoder().decode(bytes.slice(0, 4)) !== 'RIVE') throw new Error('This is not a Rive file.')
-    if (rive) counters.add((await import('bloddie/riv')).stats)
     if (rive || archive) {
       const { machinesIn, animationIn } = await import('./machines.ts')
       // Whatever is wrong with them, the file may still play.

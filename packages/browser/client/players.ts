@@ -8,7 +8,6 @@ export const PLAYERS = {
   build: 'Bloddie build: its choice',
   css: 'Bloddie build: CSS',
   raster: 'Bloddie build: raster',
-  canvas: 'Bloddie build: 2D canvas',
   'lottie-svg': 'lottie-web SVG',
   'lottie-canvas': 'lottie-web canvas',
   thorvg: 'dotlottie-web (ThorVG)',
@@ -121,15 +120,6 @@ const bloddie = (file: string) => `/bloddie/${setup.bloddie.id}/${file}`
 const engine = once((): Promise<Runtime> => import(/* @vite-ignore */ bloddie('index.js')))
 /** The one for the results of `bloddie/optimize`. It brings the tag, and has to do so before anybody else. */
 const optimized = once((): Promise<Runtime> => import(/* @vite-ignore */ bloddie('optimized.js')))
-/** .riv files as they are. */
-const riv = once((): Promise<Runtime> => optimized().then(() => import(/* @vite-ignore */ bloddie('riv.js'))))
-/** The player for compiled files, in the build that can play all of them, as Bloddie has it while one develops. */
-const compiled = Object.fromEntries((['raster', 'canvas'] as const).map((backend) => [backend, once(async (): Promise<Runtime> => {
-  const it: Bloddie = await import(/* @vite-ignore */ bloddie(`plugins/compiled/page.js?${backend}`))
-  const files = { raster: ['raster-images-slots.js', 'all-slots.wasm'], canvas: ['canvas-images-slots.js', 'clock.wasm'] }[backend]
-  it.configure({ workerUrl: bloddie(`plugins/compiled/${files[0]}`), wasmUrl: bloddie(`plugins/compiled/${files[1]}`) })
-  return it
-})])) as Record<'raster' | 'canvas', () => Promise<Runtime>>
 /** Those that run, and how many animations each has. */
 const runtimes = new Map<Runtime, number>()
 
@@ -249,7 +239,7 @@ async function openBuilt(place: Place, way: Way): Promise<Playing> {
   const made = await builtOf(place.entry, way, place.signal)
   if (made.kind === 'css') return openPage(place, made)
   if (made.kind === 'riv') return openRivBuild(place, made)
-  return openBloddie(place, made.kind === 'engine' ? engine : compiled[made.kind], made.url, made)
+  return openBloddie(place, engine, made.url, made)
 }
 
 /** CSS that the build has made: a page without scripts, whose animations this one can move. */
@@ -717,9 +707,9 @@ function withGlyphs(text: string): string {
 export async function open(name: PlayerName, place: Place): Promise<Playing> {
   try {
     switch (name) {
-      case 'engine': return await openBloddie(place, formatOf(place.entry) === 'rive' ? riv : engine, urlOf(place.entry))
+      case 'engine': return await openBloddie(place, engine, urlOf(place.entry))
       case 'build': return await openBuilt(place, 'auto')
-      case 'css': case 'raster': case 'canvas': return await openBuilt(place, name)
+      case 'css': case 'raster': return await openBuilt(place, name)
       case 'lottie-svg': return await openLottieWeb(place, 'svg')
       case 'lottie-canvas': return await openLottieWeb(place, 'canvas')
       case 'thorvg': return await openDotLottie(place)

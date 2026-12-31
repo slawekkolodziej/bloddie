@@ -4,8 +4,7 @@ import { relative } from 'node:path'
 import { autos } from './auto.ts'
 import { ask, atEnd, canAsk, isEditable, session, type Offer, type Terminal } from './ask.ts'
 import { CSS, forced, refusal as refused, tooMuch, type CssLimits } from './css.ts'
-import { asksTooMuch, compile, FULL, opens, RIV_FULL, rivPlayer, together } from './compiled.ts'
-import { hasSlots } from '../../tiny/parts.ts'
+import { asksTooMuch, compile } from './compiled.ts'
 import type { Colors, Moment } from './convert.ts'
 import { fontFiles, missingFonts, systemFonts, textIn, type FontFile, type Fonts, type FontUse, type Letters, type Saving } from './fonts.ts'
 import { whole } from './beside.ts'
@@ -14,7 +13,7 @@ import { convert, loader, shrinker } from './disk.ts'
 import { segmentOf, type Attributes, type Backend, type Render } from './elements.ts'
 import { kb, prepare, type Limits, type Prepared } from './prepare.ts'
 import { isRivFile, momentOf } from './attributes.ts'
-import { machineOf, type RivImport } from './scripts.ts'
+import { machineOf } from './scripts.ts'
 import { busy } from './busy.ts'
 
 export interface BloddieOptions {
@@ -23,9 +22,8 @@ export interface BloddieOptions {
   /** When an animation becomes elements that only CSS moves, if it can: `false` is never, except with `render="css"`. */
   css?: boolean | Partial<CssLimits>
   /**
-   * What plays the others, where `render` on the element does not say. `'raster'`, the default, and `'canvas'` play files
-   * that the build has compiled, with Bloddie's rasterizer or the browser's 2D canvas. `'engine'` is the live player,
-   * which both leave the pages to that need it.
+   * What plays the others, where `render` on the element does not say. `'raster'`, the default, plays files
+   * that the build has compiled in the unified player. `'engine'` keeps the original file.
    */
   render?: Render
   /**
@@ -207,17 +205,17 @@ export function choices(options: BloddieOptions, host: () => Host) {
    */
   const open = (file: string, colors: Colors) => compiled(file, { ...colors, slots: true })
   /** Whether scripts can change colors in imports. */
-  const isOpen = () => !app || app.backend === 'raster' || hasSlots(app.build)
+  const isOpen = () => true
 
-  /** What compiled imports ask for, and tags on the same page: all of them share one player, whichever chunk comes first. */
+  /** What compiled imports ask for, and tags on the same page: all of them share one unified player. */
   const shared = new Map<string, { path: string; backend: Backend; colors: Colors; free: boolean }>()
   /** `free`: what the code of the app does to its colors is not known yet. */
   const share = (path: string, backend: Backend, colors: Colors = {}, free = false) => void shared.set(JSON.stringify([backend, path, colors, free]), { path, backend, colors, free })
   /** Code that is not among the modules of the browser: scripts in pages, and what makes pages on a server. */
   const loose = new Set<string>()
   let app: { backend: Backend; build: string; sound: boolean } | undefined
-  /** Decides which player that is, once all are known, with the code of the app. `full`: one that can play whatever comes next. */
-  async function settle(code: string, full = false) {
+  /** Checks compiled imports against the code of the app and settles on the unified player. */
+  async function settle(code: string) {
     code = [code, ...loose].join('\n')
     const all = [...shared.values()]
     const films = await Promise.all(all.map(async ({ path, colors, free }) => (await (free ? open(path, colors) : compiled(path, colors))).film))
@@ -228,11 +226,7 @@ export function choices(options: BloddieOptions, host: () => Host) {
       if (problem) throw new Error(`${name(path)} is imported as a compiled file, but ${problem}. Remove "render=${backend}" from the import to use the engine.`)
       if (warning) warn(path, warning)
     }
-    // Without a word about colors, a player that cannot change them plays the same file.
-    const plain = ({ film, free, colors }: (typeof both)[number]) => (free && !film.facts.acted && !opens(code, colors) ? { ...film, facts: { ...film.facts, slots: 0 } } : film)
-    const { backend, build, notes } = together(both.map(plain), both.map(({ backend }) => backend))
-    notes.forEach((note, i) => note && warn(both[i]!.path, `can't use "canvas" and uses "raster" instead: ${note}`))
-    return (app = { backend, build: backend === 'raster' ? 'linked' : full ? FULL[backend] : build, sound: both.some(({ film }) => !!film.score) })
+    return (app = { backend: 'raster', build: 'linked', sound: both.some(({ film }) => !!film.score) })
   }
 
   /** For a page with a player of its own: forgets what the others share, until somebody calls the answer. */
@@ -246,26 +240,11 @@ export function choices(options: BloddieOptions, host: () => Host) {
     }
   }
 
-  /** The same for .riv files, whose programs have a player of their own: what scripts import, and tags on pages with those. */
-  const rivs = new Map<string, RivImport>()
-  const rivSound = () => [...rivs.values()].some(it => it.sound)
-  let rivApp: string | undefined
-  const shareRiv = (it: RivImport) => void rivs.set(JSON.stringify(it), it)
-  /** Which player that is, once all are known. `full` as for `settle`. */
-  async function settleRiv(full = false) {
-    const all = [...rivs.values()]
-    const made = await Promise.all(all.map(async ({ path, machine }) => (await compiled(path, { ...(machine !== undefined && { machine }) })).riv!))
-    const some = all.flatMap((it, i) => (made[i]!.program ? [{ ...it, riv: made[i]! }] : []))
-    const { build, notes } = rivPlayer(some.map(({ riv }) => riv), some.map(({ render }) => render))
-    notes.forEach((note, i) => note && warn(some[i]!.path, `can't use "canvas" and uses "raster" instead: ${note}`))
-    return (rivApp = build.endsWith('-sheet') ? (full ? RIV_FULL : build) : 'linked')
-  }
-
   /** How to get the fonts that a file lacks. */
   const lacking = (file: string, fonts: FontUse[] = []) => missingFonts(fonts.map((use) => ({ ...use, name: name(file) })), place())
 
   /** What plays imports that do not say it. */
   const auto = autos({ render: options.render ?? 'raster', name, get, open, unfit: (attributes, it, used) => objection(attributes, it, css.page - used, true), letter: (path, fonts) => void letters.push(...fonts.map((use) => ({ ...use, name: name(path), file: path }))) })
 
-  return { auto, aside, limits, lacking, rivs, rivSound, shareRiv, settleRiv, rivApp: () => rivApp, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, live, compile: compiled, objection, moved, tell, warn, report }
+  return { auto, aside, limits, lacking, share, shared, loose, settle, open, isOpen, save, saveAtEnd, app: () => app, page: css.page, render: options.render ?? 'raster', name, forced, ahead, get, live, compile: compiled, objection, moved, tell, warn, report }
 }

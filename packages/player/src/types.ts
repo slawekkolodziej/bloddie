@@ -55,7 +55,7 @@ export interface PlayerOptions {
   maxPixelRatio?: number
   /**
    * Upper bound for the pixels of the canvas; a larger canvas is scaled up by CSS. Default `8_294_400`,
-   * which is 4K, or `2_073_600` in a compiled file that the browser's canvas draws.
+   * which is 4K.
    */
   maxPixels?: number
   /**

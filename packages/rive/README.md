@@ -25,21 +25,20 @@ The build turns the file into something smaller and adds a still: a picture of i
 - A tag gets a warning. Visitors see nothing in its place.
 - An import stops the build. In Astro, every animation is an import.
 
-Lottie and `.riv` files can be on the same page. Each kind then loads a player of its own, when one of its files comes near the viewport.
-The two players have most of their code in common. So the page downloads that part once, and a smaller file for each player.
+Lottie and `.riv` files can be on the same page. They share one worker and one WebAssembly core, and load only the extra modules each file needs.
 
 ## Without a build
 
-Use this for development, or to preview an upload. The browser downloads a translator first, and then a player.
+Use this for development, or to preview an upload. The player loads a translator on demand when it opens a `.riv` file.
 For production, use a build plugin, or [optimize each file once on your server](../../docs/optimize.md#choose-what-plays-in-a-riv-file).
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/bloddie@0.2.0/dist/riv.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/bloddie@0.2.0/dist/element.js"></script>
 
 <bloddie-player src="toggle.riv" width="400" height="300" autoplay loop></bloddie-player>
 ```
 
-With a bundler, write `import 'bloddie/riv'` instead. If you also have Lottie files on the page, add `bloddie/element` as well.
+With a bundler, write `import 'bloddie/element'` instead. The same tag plays both Lottie and `.riv` files.
 
 ## Play sound
 

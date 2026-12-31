@@ -85,10 +85,6 @@ export class BloddiePlugin {
     options.module.rules.push({ resourceQuery: new RegExp(`^\\${SHOWN}`), type: 'javascript/auto', use: [{ loader: app, options: { choices: all, shown } }] })
     // Whatever other rules say: inlined, the rarely needed parts of the worker would always be downloaded, a third larger.
     options.module.rules.push({ include: [player, own], dependency: 'url', type: 'asset/resource' })
-    // optimized.js and riv.js refer to the same workers and wasm as tags and
-    // compiled imports. Give all three the same file name, even after minification.
-    const players = ['compiled', 'riv'].map(folder => join(player, 'plugins', folder) + sep)
-    options.module.rules.push({ include: players, dependency: 'url', type: 'javascript/auto', use: [app] })
     // Each import brings its player, so the components of the package must not bring the engine to all of them.
     options.resolve.alias = { ...(options.resolve.alias || {}), 'bloddie/element$': element, [`${player}engine.js`]: false }
 
@@ -169,10 +165,10 @@ export class BloddiePlugin {
         const template = templateOf(settings, context)
         return { settings, html: typeof settings.templateContent === 'string' ? settings.templateContent : template && existsSync(template) ? readFileSync(template, 'utf8') : '' }
       })
-    /** Whether tags need the live player, and no script brings it. */
+    /** Whether tags need the unified player, and no script brings it. */
     const lacksElement = async (compilation: Compilation, marked: string, settings: HtmlOptions) => {
       const said = all.auto.settled(await scripts(compilation, settings))
-      const brought = said.element || (said.compiled.length > 0 && all.app()?.backend === 'raster') || (said.rivs.length > 0 && all.rivApp() === 'linked')
+      const brought = said.element || said.compiled.length > 0 || said.rivs.length > 0
       return needsElement(marked, writtenFor(said)) && !brought && !marked.includes('data-compiled="auto/')
     }
     /** Says nothing yet. */
@@ -203,8 +199,6 @@ export class BloddiePlugin {
       }
       // Some may be gone since the last time.
       all.shared.clear()
-      all.rivs.clear()
-      rivs.filter((it) => it.render === 'canvas').forEach(all.shareRiv)
       for (const { path, backend, colors } of compiled) all.share(path, backend, colors, true)
       for (const { html, settings } of sites(compilation)) {
         code.push(inline(html))
@@ -214,9 +208,7 @@ export class BloddiePlugin {
         const [name] = namesOf(compilation, settings)
         if (found.size && name) shown.set(name, [...(shown.get(name) ?? []), ...found])
       }
-      // In development the next edit may bring another one.
-      if (compiled.length) await all.settle(code.join('\n'), !production)
-      if (rivs.length) await all.settleRiv(!production)
+      if (compiled.length) await all.settle(code.join('\n'))
       for (const query of [APP, CSS_APP, AUTO]) {
         for (const start of [...compilation.modules].filter((module) => (module as { resource?: string }).resource?.endsWith(query))) {
           await new Promise<void>((done, fail) => compilation.rebuildModule(start, (error) => (error ? fail(error) : done())))

@@ -5,8 +5,6 @@ import Nav from '../components/Nav.astro'
 import Page from '../components/Page.astro'
 import Stage from '../components/Stage.astro'
 import { playerSizes } from '../../scripts/player-sizes.ts'
-import { workerOf } from '../../../tiny/parts.ts'
-import { workerFor } from '../../../core/src/program.ts'
 import { repository } from '../data/links.ts'
 import { samples } from '../data/samples.ts'
 ---
@@ -37,7 +35,7 @@ import { samples } from '../data/samples.ts'
         <div><dt>sound</dt><dd id="heard"><span>none</span><label hidden><input id="listen" type="checkbox" /> play it</label></dd></div>
       </dl>
     </Stage>
-    <div id="build" data-sizes={JSON.stringify(playerSizes(workerOf, workerFor))} aria-live="polite">
+    <div id="build" data-sizes={JSON.stringify(playerSizes())} aria-live="polite">
       <h2>stats</h2>
       <p id="became">became <em>not known yet</em></p>
       <table class="sizes" id="sizes" hidden>

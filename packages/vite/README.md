@@ -61,7 +61,6 @@ Add `render` to the tag:
 |---|---|
 | `render="css"` | CSS, even if the file is large or plays only once. |
 | `render="raster"` | A compiled file. This is the normal compiled version. |
-| `render="canvas"` | A compiled file for [a smaller player](#save-more-kilobytes-with-canvas). |
 | `render="engine"` | The full engine. |
 
 If the version you ask for can't play the file, the build warns you and chooses another one.
@@ -105,7 +104,6 @@ To force what plays an animation, add `render` to the import:
 | `./hero.json?bloddie` | What the build chooses. Start with this one. |
 | `./hero.json?bloddie&render=css` | CSS without any script. `play()`, events and refs don't work. |
 | `./hero.json?bloddie&render=raster` | Always a compiled file. |
-| `./hero.json?bloddie&render=canvas` | Always a compiled file, for [a smaller player](#save-more-kilobytes-with-canvas). |
 | `./hero.json?bloddie&render=engine` | The full engine. Also for your own canvas: `new Player(canvas, { src: hero.src })`. |
 
 - If you force CSS or a compiled file and that is not possible, the build stops and tells you why.
@@ -247,7 +245,7 @@ Add `sound` to the tag. The build compiles the picture and keeps the sound in a 
 import hero from './party.json?bloddie&sound'
 ```
 
-Use `&sound` to include sounds next to the JSON or to turn sound on later. This also works with `&render=raster` and `&render=canvas`.
+Use `&sound` to include sounds next to the JSON or to turn sound on later. This also works with `&render=raster`.
 Pass `sound` to the component or call `player.set({ sound: true })`. The picture can start before the sound arrives.
 
 The build compresses ordinary uncompressed WAV and AIFF sounds to FLAC when that saves at least 10%.
@@ -278,15 +276,6 @@ Add [`priority`](../player#load-an-important-animation-first) to an animation th
 
 On a slow connection, the animation starts about 350 ms earlier. A photo can come up to 700 ms later. If your server doesn't send urgent files first, both are slower. If your Content-Security-Policy forbids inline scripts, `priority` has no effect.
 
-## Save more kilobytes with canvas
-
-`render="canvas"` uses a smaller player: 16 to 47 KB less to download. It is for pages with one or two small animations. It starts about 0.1 seconds earlier on a slow phone. But:
-
-- It needs twice the GPU time.
-- The edges of shapes look slightly different in each browser.
-- Canvases have at most 2 megapixels. You can change that with [`max-pixels`](../player#options).
-- Some files don't work with it: files with blurs, shadows, blend modes, or many shapes and layers. The build then uses `raster` for all animations of the page.
-
 ## Rive files
 
 The plugin also plays some Rive files (`.riv`). Use them like a Lottie file. [Rive files](../rive) says which ones play.
@@ -315,7 +304,7 @@ You don't need any of these for most projects.
 
 | Option | Default | What it does |
 |---|---|---|
-| `render` | `'raster'` | The version for tags that don't become CSS and have no `render`: `'raster'`, `'canvas'` or `'engine'`. |
+| `render` | `'raster'` | The version for tags that don't become CSS and have no `render`: `'raster'` or `'engine'`. |
 | `css` | `true` | `false` only makes CSS if you force it. An object changes the limits below. |
 | `css.most` | `10240` | Maximum size of one CSS animation, in bytes of gzip. |
 | `css.page` | `30720` | Maximum size of all CSS animations on a page. |

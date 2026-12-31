@@ -87,12 +87,12 @@ export const NPM = ['lottie-web', '@lottiefiles/dotlottie-web', 'canvaskit-wasm'
 export type Npm = (typeof NPM)[number]
 
 /** How the build is asked to make a file: `auto` is what it chooses by itself. */
-export const WAYS = ['auto', 'css', 'raster', 'canvas'] as const
+export const WAYS = ['auto', 'css', 'raster'] as const
 export type Way = (typeof WAYS)[number]
 
 /** What the build has made of a file. */
 export interface Made {
-  kind: 'css' | 'raster' | 'canvas' | 'engine' | 'riv'
+  kind: 'css' | 'raster' | 'engine' | 'riv'
   /** A page for CSS, HTML for `bloddie/optimized` for a .riv file, and what a player loads for the others. */
   url: string
   /** What plays a .riv file: `css`, `compiled` or `program`. */

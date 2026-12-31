@@ -40,7 +40,19 @@ const BITS: Record<string, number> = {
 export const bit = (part: Part): number => BITS[part] ?? 1 << parts.indexOf(part)
 export const loadFilm = (): Promise<typeof import('./film.ts')> => script(new URL('./film.js', import.meta.url))
 export const loadReel = (): Promise<typeof import('./reel.ts')> => script(new URL('./reel.js', import.meta.url))
+export const loadTranslate = (): Promise<typeof import('./translate.ts')> => script(new URL('./translate.js', import.meta.url))
 export const loadActs = (): Promise<typeof import('../../../tiny/src/acts.ts')> => script(new URL('./acts.js', import.meta.url))
+
+/** Translator wasm and its on-demand parts, declared here so bundlers rewrite and emit them alongside worker.js. */
+export const rivUrls = [
+  /* @__PURE__ */ new URL('./riv.wasm', import.meta.url),
+  /* @__PURE__ */ new URL('./riv-text.wasm', import.meta.url),
+  /* @__PURE__ */ new URL('./riv-layouts.wasm', import.meta.url),
+  /* @__PURE__ */ new URL('./riv-data.wasm', import.meta.url),
+  /* @__PURE__ */ new URL('./riv-nested.wasm', import.meta.url),
+  /* @__PURE__ */ new URL('./riv-sound.wasm?no-inline', import.meta.url),
+  /* @__PURE__ */ new URL('./riv-watermark.wasm?no-inline', import.meta.url),
+]
 
 /**
  * A file without a module it needs is better than one that keeps waiting for it. This is a third of the wait: when the
@@ -51,7 +63,8 @@ const MODULE_TIMEOUT_MS = 3000
 /** Resolves to the same time, so that another pause can follow with `then(pause)`. */
 const pause = (ms: number) => new Promise<number>((done) => setTimeout(done, ms, ms))
 
-const load = (url: string, keep?: number) => once(compiled, url, async () => ((await take(url)) as WebAssembly.Module | undefined) ?? compile(url), keep)
+export const compileWasm = (url: string, keep?: number) => once(compiled, url, async () => ((await take(url)) as WebAssembly.Module | undefined) ?? compile(url), keep)
+const load = compileWasm
 
 /** Modules of a `wasmUrl` of its own are next to that. */
 const urlOf = (part: Part, wasmUrl: string | undefined) => (wasmUrl ? new URL(`./${part}.wasm`, wasmUrl) : urls[part]).href
@@ -89,6 +102,11 @@ export function foresee(content: string, wasmUrl: string | undefined) {
   } else if (film !== undefined) {
     if (film & RICH_FILM) loadFilm().catch(() => {})
     m = film & FILM_PARTS
+  } else if (MAIN && /\.riv([?#]|$)/i.test(content)) {
+    loadTranslate().catch(() => {})
+    loadReel().catch(() => {})
+    load(wasmUrl ? new URL('./riv.wasm', wasmUrl).href : rivUrls[0]!.href, 3 * MODULE_TIMEOUT_MS).catch(() => {})
+    m = bit('reel')
   } else {
     for (const part of parts) if (allHints[part]?.test(content)) m |= bit(part)
   }
@@ -108,6 +126,7 @@ export async function instantiate(wasmUrl: string | undefined): Promise<Core> {
   const build = new TextDecoder().decode(WebAssembly.Module.customSections(core, 'build')[0])
   return {
     exports: exports as unknown as Exports,
+    wasmUrl,
     async extend(part) {
       const module = await Promise.race([load(urlOf(part, wasmUrl)), pause(MODULE_TIMEOUT_MS).then(pause).then(pause)])
       if (!(module instanceof WebAssembly.Module)) throw new Error('timeout')

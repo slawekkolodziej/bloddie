@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { GREEN, RED } from '../../rive/test/make.ts'
-import { rivPlayer, rivPlays } from '../src/compiled.ts'
+import { rivPlayer } from '../src/compiled.ts'
 import { kinds, middle, watch } from './page.ts'
 import type { Made } from './setup.ts'
 
@@ -14,16 +14,11 @@ const close = (color: number[]) => (shown: number[]) => shown.every((x, i) => Ma
 /** Under load, a screenshot of a canvas that was just replaced can stop all of Firefox for 10 s, the page and its worker too. */
 const LOOK = { timeout: 15_000 }
 const is = (page: Page, what: string, color: number[]) => expect.poll(async () => close(color)(await middle(page, what)), { ...LOOK, message: `${what} is ${color}` }).toBe(true)
-const riv = new URL('../dist/riv/', import.meta.url)
 
 test('one program needing extra operations selects them for the whole page', () => {
   const file = (core: number) => ({ acts: true, program: { data: Buffer.alloc(0), facts: { core } } })
-  const small = rivPlayer([file(1)], ['raster']).build
-  expect(small).toBe('acts-shapes-core')
-  expect(rivPlays(small, file(0))).toBe(false)
-  const both = rivPlayer([file(1), file(0)], ['raster', 'raster']).build
-  expect(both).toBe('acts-shapes')
-  expect(rivPlays(both, file(1))).toBe(true)
+  expect(rivPlayer([file(1)]).build).toBe('acts-shapes-core')
+  expect(rivPlayer([file(1), file(0)]).build).toBe('acts-shapes')
 })
 
 for (const name of names) {
@@ -170,13 +165,13 @@ for (const name of names) {
     })
 
     test('a page loads what its files need, and none of it where it has none', async ({ page }) => {
-      // Raster pages share the single unified engine.wasm + wasm-split modules; only render="canvas" uses *-sheet.wasm.
-      const wasms = new Map(['riv', 'compiled'].flatMap((folder) => readdirSync(new URL(`../${folder}/`, riv)).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(`../${folder}/${file}`, riv)).toString('base64'), `${folder}/${file}`])))
+      // All pages share the single unified engine.wasm + wasm-split modules.
+      const wasms = new Map<string, string>()
       const unified = ['engine.wasm', 'lines.wasm', 'drawings.wasm', 'images.wasm', 'fx.wasm', 'reel.wasm', 'acts.wasm', 'original.wasm']
       for (const file of unified) wasms.set(readFileSync(new URL(`../../player/dist/${file}`, import.meta.url)).toString('base64'), file)
       for (const [which, expected] of Object.entries({
         door: ['acts.wasm', 'engine.wasm', 'lines.wasm', 'reel.wasm'],
-        doorway: ['riv/acts-sheet.wasm'],
+        doorway: ['acts.wasm', 'engine.wasm', 'lines.wasm', 'reel.wasm'],
         slides: [],
         slide: name === 'esbuild' ? ['acts.wasm', 'engine.wasm', 'lines.wasm', 'reel.wasm'] : ['engine.wasm'],
         compiled: ['drawings.wasm', 'engine.wasm', 'fx.wasm', 'lines.wasm'],
@@ -213,7 +208,6 @@ for (const name of names) {
       ])
       expect(lines).toEqual([
         'door.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.3 KB, still 0.2 KB; not CSS: a state machine controls it',
-        'door.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.3 KB, still 0.2 KB; not CSS: you asked for canvas',
         'idle.riv: CSS, 0.2 KB -> 0.2 KB in the page, 1 elements, no player',
         'idle.riv: compiled for the .riv player with its state machine, 0.2 KB -> 0.2 KB, still 0.2 KB; not CSS: a state machine controls it',
         'slide.riv: CSS, 0.1 KB -> 0.2 KB in the page, 1 elements, no player',

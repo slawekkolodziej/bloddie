@@ -15,7 +15,7 @@ import { gzipSync } from 'node:zlib'
 export interface Cost { kb: number; text: number; seen: number; ms: number; busy: number }
 export interface Measured {
   /** `kb` is the whole page in gzip, `text` the ms until there is text, `seen` until there is the first frame of the animation, `ms` until it moves, `busy` what the main thread works in each second while it plays, in ms. */
-  cost: { date: string; commit: string; sizes: Record<string, number>; pages: Record<'none' | 'css' | 'canvas' | 'raster' | 'light' | 'lottie' | 'live', Cost> }
+  cost: { date: string; commit: string; sizes: Record<string, number>; pages: Record<'none' | 'css' | 'raster' | 'light' | 'lottie' | 'live', Cost> }
   /** How many of `files` look as in After Effects, and what Bloddie gets wrong. */
   looks: { date: string; commit: string; files: number; same: Record<'engine' | 'lottie-svg' | 'lottie-canvas' | 'skottie', number>; wrong: string[]; alone: string[] }
 }
@@ -25,14 +25,14 @@ const to = fileURLToPath(new URL('../src/data/measured.json', import.meta.url))
 
 /** What decides how much a page has to download, in bytes of gzip. */
 export function sizes(): Record<string, number> {
-  const all = { canvas: ['player/dist/plugins/compiled/page.js', 'player/dist/plugins/compiled/canvas.js'], compiled: ['player/dist/index.js', 'player/dist/element.js', 'player/dist/worker.js', 'player/dist/engine.wasm'], engine: ['player/dist/index.js', 'player/dist/worker.js', 'player/dist/engine.wasm', 'player/dist/original.wasm'] }
+  const all = { compiled: ['player/dist/index.js', 'player/dist/element.js', 'player/dist/worker.js', 'player/dist/engine.wasm'], engine: ['player/dist/index.js', 'player/dist/worker.js', 'player/dist/engine.wasm', 'player/dist/original.wasm'] }
   return Object.fromEntries(Object.entries(all).map(([name, files]) => [name, files.reduce((sum, file) => sum + gzipSync(readFileSync(`${root}packages/${file}`), { level: 9 }).length, 0)]))
 }
 
 function cost(): Measured['cost'] {
   const load = loadavg()[0]!
   if (load > availableParallelism() / 2) throw new Error(`a load of ${load.toFixed(0)} is too much to measure anything, try again later`)
-  const names = { none: 'none', css: 'css', canvas: 'canvas', raster: 'raster', light: 'lottie-light', lottie: 'lottie', live: 'live' }
+  const names = { none: 'none', css: 'css', raster: 'raster', light: 'lottie-light', lottie: 'lottie', live: 'live' }
   const said = execFileSync('node', ['test/page-cost.ts', '../site/src/anim/hop.json'], { cwd: `${root}packages/vite`, encoding: 'utf8', env: { ...process.env, RUNS: '7', VARIANTS: Object.values(names).join(',') } })
   console.log(said)
   const pages = Object.fromEntries(Object.entries(names).map(([id, name]) => {

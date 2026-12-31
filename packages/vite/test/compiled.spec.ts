@@ -22,8 +22,7 @@ const url = (player: string, page: string) => `http://localhost:${process.env.SE
 const ready = (page: Page) => page.waitForFunction(() => [...document.querySelectorAll('bloddie-player')].every((each) => each.player?.info))
 
 test('a large canvas gets as many pixels as its player can do with, unless the page says how many', async ({ page }) => {
-  // The browser's canvas cannot draw fewer where the device is too slow, so it has the lower limit.
-  for (const [player, most] of [['raster', 8_294_400], ['canvas', 2_073_600]] as const) {
+  for (const [player, most] of [['raster', 8_294_400]] as const) {
     await page.goto(url(player, 'api'))
     await ready(page)
     const pixels = () => page.evaluate(() => {
@@ -279,20 +278,12 @@ test('a page has one wasm file, and none of the engine', async ({ page }) => {
 })
 
 const film = (facts: Record<string, number> = {}): Compiled => ({ film: { data: new Uint8Array(1), facts } })
-const page = (all: [Attributes, Compiled?][], render: 'raster' | 'canvas' | 'engine' = 'raster') =>
+const page = (all: [Attributes, Compiled?][], render: 'raster' | 'engine' = 'raster') =>
   plan(all.map(([attributes, it = film()], i) => ({ name: `${i}.json`, attributes, compile: async () => it })), render)
 
 test('one player for a whole page: the smallest that can play all of it', async () => {
   expect(await page([[{}], [{}, film({ stroke: 1 })]])).toMatchObject({ backend: 'raster', build: 'lines' })
   expect(await page([[{}, film({ image: 1 })], [{}, film({ blur: 1 })]])).toMatchObject({ build: 'all' })
-  expect(await page([[{}], [{}]], 'canvas')).toMatchObject({ backend: 'canvas', build: 'clock' })
-  // The rasterizer has to be there anyway.
-  const both = await page([[{ render: 'canvas' }], [{ render: 'raster' }]])
-  expect(both).toMatchObject({ backend: 'raster', notes: [expect.stringMatching(/another/), undefined] })
-  expect(await page([[{ render: 'canvas' }], [{}]], 'engine')).toMatchObject({ compiled: [{ film: expect.anything() }, { problem: expect.any(String) }] })
-  // What browsers would show differently, or too slowly.
-  for (const [name, much] of Object.entries({ blur: 1, cut: 1, layers: 40, area: 9, draw: 3000 })) expect(await page([[{}, film({ [name]: much })], [{}]], 'canvas')).toMatchObject({ backend: 'raster', notes: [expect.stringMatching(/^it /), expect.stringMatching(/another/)] })
-  expect(await page([[{}, film({ draw: 300, clip: 9, area: 2 })]], 'canvas')).toMatchObject({ backend: 'canvas' })
   expect(await page([[{}], [{ render: 'engine' }]])).toMatchObject({ compiled: [{ film: expect.anything() }, { problem: 'you asked for engine' }] })
   expect(await page([[{}], [{}, { problem: 'it is odd' }]])).toMatchObject({ compiled: [{ film: expect.anything() }, { problem: 'it is odd' }] })
   expect(await page([[{ onclick: 'this.pause()' }]])).toMatchObject({ backend: 'raster' })
@@ -655,7 +646,7 @@ test('development shows what a build will, and a build says what became of each'
   // What a script does counts here, too.
   writeFileSync(root + 'script.html', tag('id="hero"') + `<script type="module" src="./script.js"></script>`)
   writeFileSync(root + 'script.js', `document.querySelector('#hero').player.info?.warnings`)
-  writeFileSync(root + 'theme.html', tag('render="canvas" theme="dark"'))
+  writeFileSync(root + 'theme.html', tag('render="raster" theme="dark"'))
   const { default: bloddie } = await import('bloddie/vite')
   const server = await createServer({ root, configFile: false, logLevel: 'error', cacheDir: root + 'cache', server: { host: '127.0.0.1', port: 0, watch: null, ws: false, hmr: false }, plugins: [bloddie({ css: false })] })
   try {
@@ -674,10 +665,9 @@ test('development shows what a build will, and a build says what became of each'
   const said: string[] = []
   const say = (text: string) => void said.push(text)
   const logger = { info: say, warn: say, warnOnce: say, error: () => {}, clearScreen: () => {}, hasErrorLogged: () => false, hasWarned: false }
-  await build({ root, configFile: false, customLogger: logger, cacheDir: root + 'cache', build: { rollupOptions: { input: ['asked', 'other', 'theme'].map((name) => `${root}${name}.html`) } }, plugins: [bloddie({ css: false, render: 'canvas' })] })
+  await build({ root, configFile: false, customLogger: logger, cacheDir: root + 'cache', build: { rollupOptions: { input: ['asked', 'other', 'theme'].map((name) => `${root}${name}.html`) } }, plugins: [bloddie({ css: false })] })
   const text = said.join('\n')
   expect(text).toMatch(/hero\.json: compiled for raster, [\d.]+ KB -> [\d.]+ KB, still/)
-  expect(text).toMatch(/hero\.json: compiled for canvas/)
   expect(text).toMatch(/hero\.json is not compiled: it has no theme "dark"/)
   rmSync(root, { recursive: true })
 })
@@ -807,7 +797,7 @@ test('themes and slots for colors need no engine, and look as with it', async ({
   }
   const input: string[] = []
   for (const [name, [attributes, after]] of Object.entries(pages)) {
-    for (const [kind, more] of Object.entries({ raster: '', canvas: 'render="canvas"', engine: 'render="engine"' })) {
+    for (const [kind, more] of Object.entries({ raster: '', engine: 'render="engine"' })) {
       const file = `${root}${name}-${kind}.html`
       input.push(file)
       writeFileSync(file, `<!doctype html><body style="margin:0"><bloddie-player src="./it.lottie" style="width:300px;height:300px" ${attributes} ${more}></bloddie-player>${after}`)
@@ -823,7 +813,7 @@ test('themes and slots for colors need no engine, and look as with it', async ({
     const seen: Buffer[] = []
     for (const [name, [, , player]] of Object.entries(pages)) {
       const shots: Buffer[] = []
-      for (const kind of ['engine', 'raster', 'canvas']) {
+      for (const kind of ['engine', 'raster']) {
         wasm = []
         await page.goto(`${server.resolvedUrls!.local[0]}${name}-${kind}.html`)
         await ready(page)
@@ -833,7 +823,6 @@ test('themes and slots for colors need no engine, and look as with it', async ({
         await page.waitForTimeout(250)
         shots.push(await page.screenshot())
         if (kind === 'raster') expect(wasm[0], name).toMatch(player)
-        if (kind === 'canvas' && !`${player}`.includes('engine')) expect(wasm, name).toEqual(['clock.wasm'])
       }
       for (const shot of shots.slice(1)) expect((await apart(page, shots[0]!, shot)).visible, name).toBeLessThan(0.002)
       seen.push(shots[0]!)
@@ -859,7 +848,7 @@ test('imports can change colors where the code of the app says so, and nobody ha
     plain: [app('&render=raster', ''), /^lines\.wasm/, 'sea'],
     given: [app('&render=raster', `, theme: 'sun'`), /^lines-slots/, 'sun'],
     baked: [app('&render=raster&theme=sun', ''), /^lines\.wasm/, 'sun'],
-    set: [app('&render=canvas', '', `${ready}.setSlot('ink', { k: [0, 0.6, 0.3] }))`), /^clock/, 'green'],
+    set: [app('&render=raster', '', `${ready}.setSlot('ink', { k: [0, 0.6, 0.3] }))`), /^lines-slots/, 'green'],
     // A script that no bundler sees, in the page's own HTML and in public/.
     inline: [app('&render=raster', ''), /^lines-slots/, 'green', `<script>document.addEventListener('ready', ({ target }) => target.player.setSlot('ink', { k: [0, 0.6, 0.3] }), true)</script>`],
     public: [app('&render=raster', ''), /^lines-slots/, 'green', `<script src="/paint.js"></script>`],

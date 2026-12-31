@@ -174,8 +174,11 @@ export class Animation implements Paced {
 
   /** Parses the file in `engine`. Answers false if the animation was removed meanwhile. */
   async open(engine: Engine, bytes: Promise<Uint8Array>, alive: () => boolean): Promise<boolean> {
-    if (MAIN) engine = await engine.reader(this.url)
-    const data = await bytes
+    const [data, picked] = await Promise.all([bytes, MAIN ? engine.reader(this.url) : engine])
+    if (!alive()) return false
+    engine = MAIN && picked === engine && data instanceof Uint8Array && ((data[0] === 82 && data[1] === 73 && data[2] === 86 && data[3] === 69) || (!!this.url && /\.riv([?#]|$)/i.test(this.url)))
+      ? await engine.riv(data, this.options.stateMachine, this.options.sound)
+      : picked
     if (!alive()) return false
     const pre: [string[], number] = [[], 0]
     const handle = (this.handle = await engine.load(data, pre))

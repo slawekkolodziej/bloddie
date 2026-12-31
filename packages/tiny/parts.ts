@@ -33,10 +33,8 @@ export function maskOfBuild(build: string): number {
 /** How many of the files that are like the corpus pay for the picture of what lies still: 20 in 200 of the larger builds, 1 in 110 of the others. */
 const rich: Part[] = ['PIXELS', 'LINES', 'RAMPS', 'LAYERS', 'BACKDROP']
 
-/** From small to large, the last with everything. These serve the files of the corpus best: a build for each mix would save 2 KB more. */
+/** From small to large, the last with everything. */
 export const BUILDS: Record<string, Part[]> = {
-  /** For a canvas that the browser draws, with `-images` and `-slots` behind it for the same wasm with other workers. */
-  clock: [],
   shapes: ['PIXELS'],
   images: ['PIXELS', 'IMAGES'],
   lines: ['PIXELS', 'LINES'],
@@ -44,7 +42,6 @@ export const BUILDS: Record<string, Part[]> = {
   pictures: [...rich, 'IMAGES'],
   effects: [...rich, 'FX'],
   all: [...rich, 'IMAGES', 'FX'],
-  /** Where a script or a theme changes colors. Their workers are others, too. */
   'lines-slots': ['PIXELS', 'LINES', 'SLOTS'],
   'all-slots': [...rich, 'IMAGES', 'FX', 'SLOTS'],
 }
@@ -57,9 +54,6 @@ export const hasImages = (build: string) => /images/.test(build) || !!BUILDS[pla
 export const ACTING = '-acts'
 export const isActing = (build: string) => build.endsWith(ACTING)
 export const plain = (build: string) => (isActing(build) ? build.slice(0, -ACTING.length) : build)
-
-/** Both parts of the worker cost only where they are needed. The browser draws where there is just a clock. */
-export const workerOf = (build: string) => isActing(build) ? 'raster-acts' : `${/^clock/.test(build) ? 'canvas' : 'raster'}${hasImages(build) ? '-images' : ''}${hasSlots(build) ? '-slots' : ''}`
 
 /** What it takes to draw a file. Blend modes are in the same part as effects, and those need layers. */
 export function partsOf(n: Film['facts']): Part[] {

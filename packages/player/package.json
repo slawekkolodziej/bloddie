@@ -41,12 +41,9 @@
     "./dist/element.js",
     "./dist/engine.js",
     "./dist/optimized.js",
-    "./dist/riv.js",
     "./dist/plugins/element.js",
     "./dist/plugins/still.css",
     "./dist/plugins/compiled/css.js",
-    "./dist/plugins/compiled/page.js",
-    "./dist/plugins/riv/page.js",
     "./dist/plugins/Bloddie.astro"
   ],
   "exports": {
@@ -57,10 +54,6 @@
     "./element": {
       "types": "./dist/element.d.ts",
       "default": "./dist/element.js"
-    },
-    "./riv": {
-      "types": "./dist/riv.d.ts",
-      "default": "./dist/riv.js"
     },
     "./react": {
       "types": "./dist/react.d.ts",
@@ -118,7 +111,6 @@
       "types": "./dist/plugins/types.d.ts"
     },
     "./worker.js": "./dist/worker.js",
-    "./riv-worker.js": "./dist/riv-worker.js",
     "./fonts.js": "./dist/fonts.js",
     "./images.js": "./dist/images.js",
     "./score.js": "./dist/score.js",

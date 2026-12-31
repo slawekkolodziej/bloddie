@@ -205,7 +205,6 @@ test('the artboard and machine select a program and its player', async () => {
   const attributes = { artboard: 'Board', 'state-machine': 'Door' }
   const made = await optimize(nested(), { attributes })
   expect(made).toMatchObject({ player: 'program', src: expect.stringMatching(/#\.acts-shapes-core\.bin$/), stillFrame: 0 })
-  expect(await web(door())({ attributes: { render: 'canvas' } })).toMatchObject({ player: 'program', src: expect.stringMatching(/#\.acts-sheet\.bin$/) })
   expect((await optimize(door(), { attributes: { 'state-machine': false } })).player).toBe('compiled')
   await expect(optimize(door(), { attributes: { artboard: 'Other' } })).rejects.toThrow('no artboard "Other"')
   await expect(optimize(door(), { attributes: { 'state-machine': 'Missing' } })).rejects.toThrow('no state machine "Missing"')

@@ -92,7 +92,7 @@ class Panel {
     if (before) this.#stage.prepend(host)
     else this.#stage.replaceChildren(host)
     this.#stage.classList.add('busy')
-    if (!before) this.#line.textContent = ['build', 'css', 'raster', 'canvas'].includes(this.name) ? 'Building…' : 'Loading…'
+    if (!before) this.#line.textContent = ['build', 'css', 'raster'].includes(this.name) ? 'Building…' : 'Loading…'
     try {
       const playing = await open(this.name, { host, entry, signal, failed, warned: told, ...(run && { run }), ...(heard && { heard }) })
       if (signal.aborted) return playing.destroy()
@@ -122,7 +122,7 @@ class Panel {
     const work = await playing.work()
     const at = performance.now()
     const { made } = playing
-    const parts = [made && `${{ css: 'CSS', raster: 'compiled, raster', canvas: 'compiled, 2D canvas', engine: 'the engine', riv: { css: 'CSS', compiled: 'compiled', program: 'a program' }[made.as!] }[made.kind]}, ${kb(made.file)}${made.player ? ` + player ${kb(made.player)}` : ''}`]
+    const parts = [made && `${{ css: 'CSS', raster: 'compiled, raster', engine: 'the engine', riv: { css: 'CSS', compiled: 'compiled', program: 'a program' }[made.as!] }[made.kind]}, ${kb(made.file)}${made.player ? ` + player ${kb(made.player)}` : ''}`]
     if (work && this.#last) {
       const frames = work.frames - this.#last.work.frames
       const seconds = (at - this.#last.at) / 1000

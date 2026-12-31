@@ -42,7 +42,6 @@ The build chooses the smallest version that surely works: CSS with a small scrip
 |---|---|
 | `./hero.json?bloddie` | What the build chooses. Start with this one. |
 | `./hero.json?bloddie&render=raster` | A compiled file and a small player. If that isn't possible, the build stops and tells you why. |
-| `./hero.json?bloddie&render=canvas` | A compiled file for [a smaller player](../vite#save-more-kilobytes-with-canvas). |
 | `./hero.json?bloddie&render=css` | CSS without any script. `play()`, events and refs don't work. |
 | `./hero.json?bloddie&render=engine` | The full engine. |
 
@@ -101,7 +100,7 @@ The plugin also plays some Rive files (`.riv`). Import them like a Lottie file: 
 
 ## Details
 
-- **One player for each page.** Don't combine `render=raster` or `render=canvas` with imports that need the full engine. The build stops if one entry point has both. CSS works with everything.
+- **One player for each page.** Compiled files, original files and Rive files share one worker and one WebAssembly core. CSS works with everything.
 - **All entry points of a build share one compiled player.** It can play all animations of that build. If one page has a rare effect, the others get a slightly larger player, too. To avoid that, build that page on its own.
 - **`splitting: true`** is best if you have several entry points. Without it, each has a copy of the player's script.
 - **File names** follow `assetNames`, and URLs follow `publicPath`. Without `publicPath`, use `format: 'esm'`: then scripts find the files wherever they are. In other formats, the page has to be in the same folder as the files.

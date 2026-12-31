@@ -110,7 +110,7 @@ function look(it: Followed, hidden: boolean, time: number) {
 const skipped = (error: Error) => console.warn(`bloddie: Sound was skipped: ${error.message}`)
 
 async function readCompiled({ url: source, handle }: Animation, port: MessagePort, send: (file: number, data: ArrayBuffer) => void) {
-  if (ENGINE && !MAIN) {
+  if (ENGINE) {
     type Recordings = { plan: ArrayBuffer; files: Uint8Array[] }
     const film = handle as unknown as { recordings?: Recordings | (() => Promise<Recordings | undefined>) }
     if (film.recordings) {

@@ -12,7 +12,7 @@ const KINDS = {
 const RIVE = { frames: 'rive/Amiventra-Apps-juice.riv', machine: 'rive/Amiventra-Apps-click_event.riv', inputs: 'rive/aalishan808-flutter_teddy_bear_animation_login-animated_login_character_.riv', scripts: 'rive/Amiventra-Apps-animascript.riv' }
 /** Firefox has no WebGL2 without a screen. */
 const rivePlayers = (browser: string) => ['engine', 'build', 'rive-canvas', ...(browser === 'firefox' ? [] : ['rive-webgl2'])]
-const PLAYERS = ['engine', 'build', 'css', 'raster', 'canvas', 'lottie-svg', 'lottie-canvas', 'thorvg', 'skottie']
+const PLAYERS = ['engine', 'build', 'css', 'raster', 'lottie-svg', 'lottie-canvas', 'thorvg', 'skottie']
 
 const cells = (page: Page) => page.locator('#grid li')
 const ready = (page: Page) => expect.poll(() => page.locator('#grid .host > :is(canvas, iframe)').count()).toBeGreaterThan(5)
@@ -215,7 +215,7 @@ test('says how to get the files when there are none', async ({ page }) => {
 
 test('the buttons stay in their place while players load and count', async ({ page }) => {
   const top = () => page.locator('.transport').evaluate((it) => Math.round(it.getBoundingClientRect().top + scrollY))
-  for (const players of ['engine', 'build', 'canvas,lottie-svg,lottie-canvas,thorvg', 'engine,build,css,raster']) {
+  for (const players of ['engine', 'build', 'lottie-svg,lottie-canvas,thorvg', 'engine,build,css,raster']) {
     await page.goto(`/?file=${KINDS.json}&players=${players}`)
     await expect(page.locator('.panel')).toHaveCount(players.split(',').length)
     const before = await top()

@@ -8,7 +8,7 @@ import type { Plugin, ResolvedConfig, Rolldown, ViteDevServer } from 'vite'
 import { QUERY } from './attributes.ts'
 import type { Choices } from './choice.ts'
 import type { BuiltAnimation } from './markup.ts'
-import { FULL, RIV_FULL, rivRuntime, runtime } from './compiled.ts'
+import { runtime } from './compiled.ts'
 import { filmUrl, linkedUrl, imported, styledFor } from './pages.ts'
 import { autoImport, bringsEngine, codeOf, compiledImport, follow, slashes, type Auto } from './scripts.ts'
 import type { Backend } from './elements.ts'
@@ -30,14 +30,12 @@ const STYLE = /\.(css|s[ac]ss|less|styl|stylus|pcss|postcss)(\?|$)|[?&]type=styl
 /** Whether what a module says is not about the animations of a page. */
 export const isOurs = (id: string, folders: string[]) => folders.some((folder) => slashes(id).startsWith(slashes(folder))) || QUERY.test(id) || STYLE.test(id)
 
-/** Starts the player for compiled imports. In development the backend follows. */
+/** Starts the player for compiled imports. */
 export const APP = 'virtual:bloddie/app'
 /** Lets a script control imports that CSS moves. */
 const CSS_APP = 'virtual:bloddie/css'
 /** Starts what plays imports that do not say it. */
 export const AUTO = '/@bloddie-auto'
-/** The same for .riv files. */
-export const RIV_APP = 'virtual:bloddie/riv'
 const NOTHING = '\0bloddie:nothing'
 /** What stands for `bloddie/element` in a page, where only a URL can. */
 export const ELEMENT = '/@bloddie-element'
@@ -52,14 +50,12 @@ export function serveScore(config: ResolvedConfig, data: Uint8Array) {
   return config.base + served(slashes(file))
 }
 /** Stand for URLs until all modules are known. */
-const LATE = { workerUrl: 'bloddie:late:worker', wasmUrl: 'bloddie:late:wasm' }
 const LATE_FILMS = 'bloddie:late:films'
 const LATE_SHEETS = '__bloddieSheets__'
-const LATE_RIV = { workerUrl: 'bloddie:late:rivworker', wasmUrl: 'bloddie:late:rivwasm' }
 
 /** The file that starts the player, if the bundler has made one of it alone. */
 export const appIn = (bundle: Rolldown.OutputBundle, app = APP) =>
-  Object.values(bundle).find((it) => it.type === 'chunk' && it.moduleIds.includes(`\0${app}`) && it.moduleIds.every((id) => id[0] === '\0' || (app === APP ? /\/compiled\/(page|films)(-acts)?(-sound)?\.js$/ : /\/riv\/page\.js$/).test(id)))?.fileName
+  Object.values(bundle).find((it) => it.type === 'chunk' && it.moduleIds.includes(`\0${app}`) && it.moduleIds.every((id) => id[0] === '\0'))?.fileName
 
 /** Reads a module as soon as it is there. Else its imports are missing if it is just being loaded, and with Rollup always. */
 export async function read(context: Pick<Rolldown.PluginContext, 'load'>, id: string) {
@@ -153,7 +149,7 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       if (id === './engine.js' && importer?.startsWith(player)) return NOTHING
       // In modules that are not called .json, Vite resolves what is written for browsers.
       const plain = id.replace(/^(\0|.*\/@id\/__x00__)/, '')
-      if ([APP, RIV_APP, CSS_APP].some((it) => plain.startsWith(it))) return `\0${plain}`
+      if ([APP, CSS_APP].some((it) => plain.startsWith(it))) return `\0${plain}`
       if (id === ELEMENT) return element
       if (id === 'bloddie/element') return config.command === 'serve' && importer && !isOurs(importer, folders) ? asked : element
       if (id.replace('\0', '') === AUTO) return `\0${AUTO}`
@@ -171,22 +167,10 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       // Vite does not look for imports in modules that are called .json, so in development browsers get these as they are.
       const at = (path: string) => JSON.stringify(build || server ? path : `${config.base}${path[0] === '\0' ? `@id/__x00__${path.slice(1)}` : served(path)}`)
       if (id === `\0${AUTO}`) return `import ${JSON.stringify((await decide(this)) ? APP : choices.auto.styled() ? CSS_APP : element)}`
-      if (id === `\0${CSS_APP}`) return `import { start } from ${JSON.stringify(runtime('').css)}\nstart(${LATE_SHEETS})`
-      const riv = id === `\0${RIV_APP}`
-      if (riv || id.startsWith(`\0${APP}`)) {
-        const backend = (id.split('?')[1] ?? 'raster') as Backend
-        const films = !riv && build && (plain ? choices.auto.free : await decide(this))
-        if (!riv && (choices.auto.linked || backend !== 'canvas')) return `import { start } from ${at(element)}\nstart(${JSON.stringify(LATE_FILMS)}, ${!choices.auto.linked})`
-        const requested = [...choices.shared.values()].filter(({ path, colors }) => colors.sound || path.endsWith('.lottie'))
-        // A server can receive another import later. In a build an option on a silent file costs nothing.
-        const made = build && !riv ? await Promise.all(requested.map(({ path, colors, free }) => free ? choices.open(path, colors) : choices.compile(path, colors))) : []
-        const selected = [...made, ...choices.auto.films()]
-        const sound = !build || selected.some(({ film }) => film?.score)
-        const files = riv ? rivRuntime(RIV_FULL, !build || choices.rivSound()) : runtime(FULL.canvas, sound)
-        const page = films && 'films' in files ? files.films : files.page
-        const assets = [files.wasm, ...files.helpers]
-        const urls = build ? `start(${JSON.stringify(riv ? LATE_RIV : LATE)}${films ? `, ${JSON.stringify(LATE_FILMS)}` : ''})` : `import workerUrl from ${JSON.stringify(files.worker + '?url')}\n${assets.map((path, i) => `import url${i} from ${JSON.stringify(path + '?url')}`).join('\n')}\nstart({ workerUrl, wasmUrl: [${assets.map((_, i) => `url${i}`)}].join('#') })`
-        return `import { start } from ${JSON.stringify(page)}\n${urls}`
+      if (id === `\0${CSS_APP}`) return `import { start } from ${JSON.stringify(runtime().css)}\nstart(${LATE_SHEETS})`
+      if (id.startsWith(`\0${APP}`)) {
+        if (build && !plain) await decide(this)
+        return `import { start } from ${at(element)}\nstart(${JSON.stringify(LATE_FILMS)}, ${!choices.auto.linked})`
       }
       if (id === asked) return `import { own } from ${JSON.stringify(slashes(strays))}\nexport * from ${JSON.stringify(element)}\nown()`
       if (!QUERY.test(id)) return
@@ -197,11 +181,11 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       const [path, query] = id.split('?') as [string, string]
       this.addWatchFile(path)
       const put = (name: string, source: Uint8Array | string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source })}__`
-      const { all, backend, auto, riv: own, rivLinked } = await imported(path, query, choices, build ? put : undefined, plain && !build, build ? undefined : (data) => serveScore(config, data))
+      const { all, backend, auto, rivLinked } = await imported(path, query, choices, build ? put : undefined, plain && !build, build ? undefined : (data) => serveScore(config, data))
       // The development server serves the file itself.
-      const src = build || all.src || all.elements || backend || own || rivLinked ? '' : `import src from ${at(`${path}?url`)}\n`
+      const src = build || all.src || all.elements || backend || rivLinked ? '' : `import src from ${at(`${path}?url`)}\n`
       const style = all.still ? `import ${at(join(dirname(element), 'still.css'))}\n` : ''
-      const start = server ? '' : own ? `import ${at(`\0${RIV_APP}`)}\n` : rivLinked ? `import ${at(element)}\n` : backend ? `import ${at(`\0${APP}${build ? '' : `?${backend}`}`)}\n` : auto && build ? (plain ? '' : `import ${at(`\0${AUTO}`)}\n`) : compiledImport(id) || bringsEngine(id) ? `import ${at(element)}\n` : ''
+      const start = server ? '' : rivLinked ? `import ${at(element)}\n` : backend ? `import ${at(`\0${APP}${build ? '' : `?${backend}`}`)}\n` : auto && build ? (plain ? '' : `import ${at(`\0${AUTO}`)}\n`) : compiledImport(id) || bringsEngine(id) ? `import ${at(element)}\n` : ''
       if (either && !server) {
         const own = `const own = document.querySelector('meta[name=bloddie-player]')\nawait (own ? import(${at(element)}) : import(${at(`\0${APP}?${backend}`)}))\n`
         return { code: `import src from ${at(`${path}?url`)}\n${style}${register[0]}${own}const it = { ...${JSON.stringify(all)}, ...(own && { src }) }${register[1]}\nexport default it`, moduleType: 'js' as const }
@@ -238,32 +222,16 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       for (const { path, colors } of more) choices.share(path, choices.render as Backend, colors, true)
       const put = (name: string, source: Uint8Array | string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source })}__`
       if (ids.includes(`\0${CSS_APP}`)) late.set(this.environment ?? config, { [LATE_SHEETS]: JSON.stringify(await styledFor(choices, put)) })
-      const rivBuild = ids.includes(`\0${RIV_APP}`) ? await choices.settleRiv() : undefined
-      let rivMain = '', rivExtra = ''
-      const extraFor = (paths: string[]) => paths.map((path) => '#' + put(basename(path), readFileSync(path))).join('')
-      if (rivBuild) {
-        const { worker, wasm, helpers } = rivRuntime(rivBuild, choices.rivSound())
-        rivMain = put(basename(wasm), readFileSync(wasm))
-        rivExtra = extraFor(helpers)
-        late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_RIV.workerUrl]: put(basename(worker), readFileSync(worker)), [LATE_RIV.wasmUrl]: rivMain + rivExtra })
-      }
       if (!choices.shared.size) return
-      const { backend, build, sound } = await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))
+      await choices.settle(code.join('\n')).catch((error: Error) => this.error(error.message))
       if (!ids.includes(`\0${APP}`)) return
       // The first of the two is there already, under the name that its import has.
       const films = await Promise.all([...choices.auto.films(), ...more].map(async ({ path, film, loud, colors }) => {
         const original = put(basename(path), (await choices.live(path, loud, colors.machine)).data)
         const url = filmUrl(basename(path, extname(path)), film, put)
-        return [original, choices.auto.linked || backend !== 'canvas' ? linkedUrl(url, film) : url]
+        return [original, linkedUrl(url, film)]
       }))
-      if (choices.auto.linked || backend !== 'canvas') {
-        late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_FILMS]: films.flat().join('|') })
-        return
-      }
-      const { worker, wasm, helpers } = runtime(build, sound || choices.auto.films().some(({ film }) => film.score))
-      const main = put(`${build}.wasm`, readFileSync(wasm))
-      const extra = extraFor(helpers)
-      late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE.workerUrl]: put(`${backend}.js`, readFileSync(worker)), [LATE.wasmUrl]: main + extra, [LATE_FILMS]: films.flat().join('|') })
+      late.set(this.environment ?? config, { ...late.get(this.environment ?? config), [LATE_FILMS]: films.flat().join('|') })
     },
 
     renderChunk(code) {

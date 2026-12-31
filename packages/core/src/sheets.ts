@@ -11,4 +11,4 @@ export const factsOf = ({ width, height, first, last, rate, rests, settings: { l
 
 let size: string | undefined
 /** For the report. */
-export const controlled = () => `a script of ${(size ??= kb(gzipSync(readFileSync(runtime('').css)).length))} for all of them`
+export const controlled = () => `a script of ${(size ??= kb(gzipSync(readFileSync(runtime().css)).length))} for all of them`

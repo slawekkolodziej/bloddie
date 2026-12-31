@@ -123,8 +123,7 @@ export async function open({ convert: run, encode, compiler, film: describe }: H
         const { film, filmProblem, riv } = await convert(small, { film: true, slots: true, sound: wantsSound(attributes), ...(!about.riv && actsOf(attributes)), format: FORMAT, paint, ...(theme && { theme }), ...(load && { load: find }) })
         if (riv && !film) {
           if (!riv.program) return { problem: riv.problem ?? filmProblem! }
-          const { build, notes } = rivPlayer([riv], [attributes.render])
-          if (notes[0]) problems.push(notes[0])
+          const { build } = rivPlayer([riv])
           return { data: deflateRawSync(riv.program.data, { level: 9 }), extension: `.${build}.bin`, program: true, ...(riv.program.score && { score: riv.program.score }) }
         }
         if (film?.unacted) return { problem: film.unacted }

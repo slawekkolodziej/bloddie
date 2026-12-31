@@ -33,7 +33,7 @@ The development server uses the full engine for everything. Look at the report o
 
 ## Force a version
 
-Add `render="raster"`, `render="canvas"` or `render="engine"` to the component. [The Vite plugin](../vite#force-a-version) explains them.
+Add `render="raster"` or `render="engine"` to the component. [The Vite plugin](../vite#force-a-version) explains them.
 
 To force CSS, write it into the import:
 

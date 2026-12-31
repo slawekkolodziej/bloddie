@@ -7,9 +7,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
-import { ACTING, buildFor, BUILDS, hasImages, hasSlots, isActing, partsOf, plain, workerOf } from '../../tiny/parts.ts'
-import { canvasProblem, workerFor } from './program.ts'
-export { canvasProblem, rivPlayer, rivPlays } from './program.ts'
+import { buildFor, BUILDS, isActing, partsOf, plain } from '../../tiny/parts.ts'
+export { rivPlayer } from './program.ts'
 import type { Colors, ConvertOptions, Film, Paint, Riv } from './convert.ts'
 import { isRiv } from './attributes.ts'
 import type { FontFile, FontUse } from './fonts.ts'
@@ -22,30 +21,9 @@ import { about, escaped, ownScripts, placeOf, slashes, type About, type Said } f
 export type Compiled = ({ film: Film; problem?: undefined } | { film?: undefined; problem: string }) & { fonts?: FontUse[]; riv?: Riv }
 
 const dist = slashes(fileURLToPath(new URL('../dist/', import.meta.url)))
-/** Optional URLs follow the wasm URL in the order read by page.ts and the worker loaders. */
-const helpers = (machine: boolean, sound: boolean, riv = false) => [
-  ...(machine && !riv ? [`${dist}compiled/acts.js`, `${dist}compiled/rig.wasm`] : []),
-  ...(machine ? [`${dist}compiled/interact.js`] : []),
-  ...(sound ? [`${dist}compiled/sound.js`, `${dist}${riv ? 'riv' : 'compiled'}/score.js`] : []),
-]
 
-/** What controls CSS, the page's side of the player and its element, also with a place for what auto.ts decides, a worker for each backend, and the wasm of each build. */
-export const runtime = (build: string, sound = false) => {
-  const acts = isActing(build) ? ACTING : ''
-  const suffix = sound ? '-sound' : ''
-  return {
-    css: `${dist}compiled/css.js`, page: `${dist}compiled/page${acts}${suffix}.js`, films: `${dist}compiled/films${acts}${suffix}.js`, worker: `${dist}compiled/${workerOf(build)}${suffix}.js`, wasm: `${dist}compiled/${plain(build).replace(/^clock.*/, 'clock')}.wasm`,
-    helpers: helpers(!!acts, sound),
-  }
-}
-
-/** The same for browser-canvas programs of .riv files: `acts-sheet` or `reel-sheet`. */
-export const rivRuntime = (build: string, sound = false) => {
-  const script = (path: string) => dist + (sound ? path.replace(/\.js$/, '-sound.js') : path)
-  return { helpers: helpers(true, sound, true), page: script('riv/page.js'), worker: script(workerFor(build)), wasm: `${dist}riv/${build}.wasm` }
-}
-/** With everything, for development (only canvas sheet builds use rivRuntime now). */
-export const RIV_FULL = 'acts-sheet'
+/** Controlled-CSS script for pages where scripts call play()/pause() on pure CSS animations. */
+export const runtime = () => ({ css: `${dist}compiled/css.js` })
 
 let version: string | undefined
 let rivVersion: string | undefined
@@ -305,30 +283,16 @@ export function attributesNeed(attributes: Attributes) {
 /** Decide per file. Only the files with tapes take part in selecting a finished build. */
 export async function plan(all: { attributes: Attributes; compile(): Promise<Compiled> }[], render: Render) {
   const compiled: Compiled[] = []
-  const films: Film[] = [], wanted: Backend[] = []
+  const films: Film[] = []
   for (const { attributes, compile } of all) {
     const reason = attributesNeed(attributes) ?? (render === 'engine' && !asksToCompile(attributes) ? 'the option "render" is "engine"' : undefined)
     const it = reason ? { problem: reason } : await compile()
     compiled.push(it)
-    if (it.film) {
-      films.push(it.film)
-      wanted.push((asksToCompile(attributes) ? attributes.render : render) as Backend)
-    }
+    if (it.film) films.push(it.film)
   }
-  const result = together(films, wanted)
-  let i = 0
-  return { ...result, compiled, notes: compiled.map(it => it.film ? result.notes[i++] : undefined) }
+  return { backend: 'raster' as Backend, build: buildFor(...films.map(({ facts }) => facts)), compiled }
 }
 
-/** One player for some files: where one needs the rasterizer, all get it. */
-export function together(films: Film[], wanted: Backend[]) {
-  const acts = films.some(({ facts }) => facts.acted)
-  const notes = films.map(({ facts }, i) => (wanted[i] !== 'canvas' ? undefined : acts ? (facts.acted ? 'its state machine needs "raster"' : 'an animation with a state machine on the page needs "raster"') : canvasProblem(facts)))
-  if (wanted.every((backend) => backend === 'canvas') && !notes.some(Boolean)) return { backend: 'canvas' as Backend, build: `clock${films.some(({ facts }) => facts.image) ? '-images' : ''}${films.some(({ facts }) => facts.slots) ? '-slots' : ''}`, notes }
-  return { backend: 'raster' as Backend, build: buildFor(...films.map(({ facts }) => facts)), notes: notes.map((note, i) => note ?? (wanted[i] === 'canvas' ? 'another animation on the page needs "raster"' : undefined)) }
-}
-
-/** The builds with everything, for development. */
-export const FULL = { raster: 'linked', canvas: 'clock-images-slots' }
-/** Whether a build can play a file. */
-export const plays = (build: string, { facts }: Film) => build === 'linked' ? true : /^clock/.test(build) ? !canvasProblem(facts) && (!facts.slots || hasSlots(build)) && (!facts.image || hasImages(build)) : (!facts.acted || isActing(build)) && partsOf(facts).every((part) => BUILDS[plain(build)]!.includes(part))
+/** Unified player plays every compiled file. */
+export const FULL = { raster: 'linked' }
+export const plays = (build: string, { facts }: Film) => build === 'linked' ? true : (!facts.acted || isActing(build)) && partsOf(facts).every((part) => BUILDS[plain(build)]!.includes(part))

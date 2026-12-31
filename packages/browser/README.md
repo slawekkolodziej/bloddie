@@ -17,7 +17,7 @@ Without any download you still see our own animations from `packages/visual/made
 | | Lottie | Rive |
 |---|---|---|
 | Bloddie engine: plays the file as it is | yes | yes |
-| Bloddie build: what the plugin or `optimize()` makes of it | yes, also as CSS, raster or 2D canvas | yes |
+| Bloddie build: what the plugin or `optimize()` makes of it | yes, also as CSS or raster | yes |
 | lottie-web, as SVG and as canvas | yes | |
 | dotlottie-web (ThorVG) | yes | |
 | Skottie | yes | |

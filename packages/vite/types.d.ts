@@ -26,11 +26,6 @@ declare module '*&render=raster' {
   export default animation
 }
 
-declare module '*&render=canvas' {
-  const animation: import('bloddie/markup').BuiltAnimation
-  export default animation
-}
-
 /** For the component of Astro. */
 declare module 'virtual:bloddie/where' {
   export const folder: string

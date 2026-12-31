@@ -12,10 +12,8 @@ import { folder } from '../core/adapter.ts'
 
 const root = folder(import.meta.url)
 const player = join(root, '../player/')
-/** Bytes, packed and unpacked. What is larger has something in it that should not be. The base and its patches are 0.33 MB of the first, and the
- * players for compiled files with a state machine 0.03 MB (docs/decisions/0013-compiled-state-machines.md). */
-// The live Rive worker needs the core and watermark readers at their own URLs.
-const LIMITS = [5_800_000, 12_300_000] as const
+/** Bytes, packed and unpacked. What is larger has something in it that should not be (docs/decisions/0016-one-player.md). */
+const LIMITS = [3_800_000, 7_500_000] as const
 
 export function pack() {
   const dist = join(root, 'dist/')
@@ -48,9 +46,9 @@ export function pack() {
   console.log(`${filename}: ${(size / 1e6).toFixed(2)} MB, ${(unpackedSize / 1e6).toFixed(2)} MB unpacked, ${files.length} files`)
   const packed = files.map(({ path }) => path)
   if (packed.includes('dist/engine.whole.wasm')) throw new Error('The visual test engine is in the package')
-  // The live worker can fetch any of these readers directly, including the small ones.
-  for (const [, path] of readFileSync(join(into, 'dist/riv-worker.js'), 'utf8').matchAll(/\.\/(plugins\/riv\/[\w-]+\.wasm)/g))
-    if (!packed.includes(`dist/${path}`)) throw new Error(`Missing Rive reader: ${path}`)
+  // The live `.riv` translator fetches these wasm files on demand.
+  for (const [, path] of readFileSync(join(into, 'dist/worker.js'), 'utf8').matchAll(/\.\/(riv(?:-[\w-]+)?\.wasm)/g))
+    if (!packed.includes(`dist/${path}`)) throw new Error(`Missing Rive translator module: ${path}`)
   // Whatever a package says that nobody else can find, or that says too much about this machine.
   const private_ = ['@bloddie/', homedir(), join(root, '../..')]
   const telling = packed.filter((path) => private_.some((each) => readFileSync(join(into, path), 'latin1').includes(each)))

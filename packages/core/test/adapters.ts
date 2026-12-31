@@ -276,7 +276,7 @@ function esbuild(all: Pages = cases, folder = 'esbuild'): Adapter {
   // An import that nothing can play ends the build.
   const pages = Object.fromEntries(Object.entries(all).map(([page, it]) => [page, { ...it, items: it.items.filter(({ becomes }) => becomes !== 'nothing') }]))
   const { root, write } = site('esbuild', folder, '', pages)
-  const queries = (items: Item[]) => items.map((item) => `./${/\./.test(item.file) ? item.file : `${item.file}.json`}${asks(item.attributes.render === 'canvas' ? { ...item, becomes: 'engine' } : item)}${item.attributes.render === 'canvas' ? '&render=canvas' : ''}`)
+  const queries = (items: Item[]) => items.map((item) => `./${/\./.test(item.file) ? item.file : `${item.file}.json`}${asks(item)}`)
   for (const [page, it] of Object.entries(pages)) {
     write(`browser/${page}.js`, `${queries(it.items).map((path, i) => `import it${i} from '.${path}'`).join('\n')}\nwindow.shown = [${it.items.map((_, i) => `it${i}`)}]${it.script ? `\nimport '../${page}.js'` : ''}`)
     const tags = it.items.map(({ attributes: { render: _, ...rest } }, i) => `markup(it${i}, ${JSON.stringify(rest)})`)

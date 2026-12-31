@@ -104,7 +104,7 @@ const projects: Record<string, Project> = {
     packages: [VITE], build: ['vite', 'build'], dev: ['vite', '--port', '0', '--host', '127.0.0.1'], out: 'dist', shows: { hero: 'compiled', door: 'riv', whole: 'riv' },
     files: {
       'index.html': page(`${TAGS.split('\n')[0]}\n${DOOR}\n<bloddie-player id="whole" src="/files/door.riv" autoplay width="200" height="200"></bloddie-player>\n<script type="module" src="./main.js"></script>`),
-      'main.js': `import 'bloddie/riv'\n`,
+      'main.js': `import 'bloddie/element'\n`,
       'vite.config.js': `import bloddie from 'bloddie/vite'\nexport default { plugins: [bloddie()] }\n`,
     },
   },
@@ -215,7 +215,6 @@ import { optimize, type Optimized } from 'bloddie/optimize'
 import { BloddiePlayer } from 'bloddie/optimized'
 import hero from './hero.json?bloddie'
 import door from './door.riv?bloddie'
-import 'bloddie/riv'
 const animation: BuiltAnimation = hero
 export const all: [string, object, object, object, object, typeof Player] = [markup(animation, { loop: true }) + markup(door), vite({ images: 90 }), new BloddiePlugin({ css: false }), esbuild({ images: false }), bun({ render: 'engine' }), Player]
 // @ts-expect-error
@@ -291,7 +290,7 @@ async function look(browser: Browser, url: string, shows: Record<string, string>
           await new Promise((done) => setTimeout(done, 100))
           if (it.hasAttribute('data-css')) return [it.id, it.getAnimations({ subtree: true }).some((each) => Number(each.currentTime) > 0) ? 'css' : 'still']
           if (!it.player?.info) return [it.id, 'nothing']
-          if (/\.rivb?(\?|$)|^data:application\/x-rivb|\.acts-[\w-]+\.bin$/.test(it.getAttribute('src')!)) {
+          if (/\.rivb?([?#]|$)|^data:application\/x-rivb|\.acts-[\w-]+\.bin$/.test(it.getAttribute('src')!)) {
             const opens = new Promise((done) => (it.addEventListener('stateMachineCustomEvent', () => done('riv'), { once: true }), setTimeout(done, 2000, 'does not open')))
             for (const open of [false, true]) {
               it.player.stateMachineSetInput('open', open)
@@ -300,7 +299,7 @@ async function look(browser: Browser, url: string, shows: Record<string, string>
             return [it.id, await opens]
           }
           const moves = await Promise.race([new Promise((done) => { let last: number; it.player.on('frame', (frame: number) => { if (last !== undefined && frame !== last) done(true); last = frame }) }), new Promise((done) => setTimeout(done, 2000))])
-          return [it.id, !moves ? 'stands still' : /\.bin(\?|$)|^data:application\/octet-stream/.test(it.getAttribute('src')!) || (customElements.get('bloddie-player') as { compiled?: unknown } | undefined)?.compiled === true ? 'compiled' : 'engine']
+          return [it.id, !moves ? 'stands still' : /\.bin([?#]|$)|^data:application\/octet-stream/.test(it.getAttribute('src')!) || (customElements.get('bloddie-player') as { compiled?: unknown } | undefined)?.compiled === true ? 'compiled' : 'engine']
         }))),
       ).catch(() => ({}))
     const wanted = JSON.stringify(shows)
@@ -366,7 +365,7 @@ if (!wanted || wanted.includes('package'))
     install(at, 'npm', ['publint@0.3.25', '@arethetypeswrong/cli@0.18.5', 'typescript@6.0.3'], packed)
     run(at, 'npx', ['publint', '--strict', packed])
     // Nobody imports files of the engine from a script, attw does not know .astro, and old resolution is not for packages with `exports`.
-    run(at, 'npx', ['attw', packed, '--profile', 'esm-only', '--exclude-entrypoints', 'astro/Bloddie.astro', 'worker.js', 'riv-worker.js', 'fonts.js', 'images.js', 'score.js', 'clock.js'])
+    run(at, 'npx', ['attw', packed, '--profile', 'esm-only', '--exclude-entrypoints', 'astro/Bloddie.astro', 'worker.js', 'fonts.js', 'images.js', 'score.js', 'clock.js'])
     write(at, { 'check.ts': TYPES, 'hero.json': '{}' })
     for (const how of ['nodenext', 'bundler']) {
       const compilerOptions = { noEmit: true, strict: true, skipLibCheck: true, types: [], target: 'es2022', lib: ['es2023', 'dom', 'dom.iterable'], module: how === 'bundler' ? 'esnext' : how, moduleResolution: how }

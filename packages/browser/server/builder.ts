@@ -64,7 +64,8 @@ async function make({ path, way, to }: Job) {
     if (!script) return { kind: 'engine' as const, file_: save(name, data), report, file: gzipSync(data).length }
     const parts = ['src', 'data-worker-url', 'data-wasm-url'].map((it) => new RegExp(`\\s${it}="([^"]*)"`).exec(script)?.[1])
     const player = parts.reduce((sum, url) => sum + (find(url) ? gzipSync(bytesOf(find(url)!)).length : 0), 0)
-    return { kind: /\bcanvas/.test(parts[1]!) ? ('canvas' as const) : ('raster' as const), file_: save('animation.bin', data), report, file: data.length, player }
+    const hash = src.includes('#') ? src.slice(src.indexOf('#')) : ''
+    return { kind: 'raster' as const, file_: save('animation.bin', data) + hash, report, file: data.length, player }
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

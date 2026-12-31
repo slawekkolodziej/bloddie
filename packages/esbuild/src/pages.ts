@@ -6,7 +6,7 @@ import type { Choices } from '../../core/src/choice.ts'
 import { fill, intoHead, mark, needsElement, type Page } from '../../core/src/pages.ts'
 import { codeOf, slashes, withPage, type Said } from '../../core/src/scripts.ts'
 import { rewrite, type Output } from './host.ts'
-import { APP, ELEMENT, RIV_APP, type Pages, type Shared } from './plugin.ts'
+import { APP, ELEMENT, type Pages, type Shared } from './plugin.ts'
 
 /**
  * Bun gives names to files at the very end, and puts them into images, but not into animations. So a page has a list of
@@ -31,7 +31,6 @@ export function pages({ host, files, choices, report }: Shared): Pages {
       find: (src) => [src[0] === '/' ? join(root, src) : join(dirname(path), src), join(root, 'public', src)].find((path) => existsSync(path)),
       put: (name, data) => (serves ? dataUrl(name, data) : used ? put(files.add(name, data)) : ''),
       said: async () => withPage(scripts, slashes(relative(root, path)), html),
-      rivApp: RIV_APP,
       ...(used && { app: APP, part: (name: string) => put(files.part(name)) }),
     }
   }

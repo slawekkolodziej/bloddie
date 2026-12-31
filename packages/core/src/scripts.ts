@@ -48,7 +48,7 @@ export interface Said {
   settled?: Auto[]
   /** Which .riv files they bring, and with them their own player. */
   rivs: RivImport[]
-  /** They bring `bloddie/riv` or `bloddie/optimized`, which have players of their own. */
+  /** They bring `bloddie/optimized`, which brings the unified player with format checks. */
   others?: boolean
 }
 
@@ -81,7 +81,7 @@ export function compiledImport(id: string) {
   const all = new URLSearchParams(QUERY.test(id) && !isRivFile(path) ? query : '')
   const [render, theme] = [all.get('render'), all.get('theme')]
   const attributes = Object.fromEntries(all)
-  return render === 'raster' || render === 'canvas' ? { path, backend: render as Backend, colors: { ...actsOf(attributes), ...(theme && { theme }), ...(all.has('slots') && { slots: true }), ...(wantsSound(attributes) && { sound: true }) } as Colors } : undefined
+  return render === 'raster' ? { path, backend: render as Backend, colors: { ...actsOf(attributes), ...(theme && { theme }), ...(all.has('slots') && { slots: true }), ...(wantsSound(attributes) && { sound: true }) } as Colors } : undefined
 }
 
 /** An import that says nothing about what is to play it. */
@@ -130,8 +130,8 @@ export async function follow<T>(starts: Iterable<T>, { at, read, isOurs, name, i
       return
     }
     // In whatever copy, also without the element: `Player` alone is the engine, too.
-    const [, part] = /\/dist\/(?:plugins\/)?(element|index|riv|optimized)\.js$/.exec(slashes(path)) ?? []
-    if (part === 'riv' || part === 'optimized') {
+    const [, part] = /\/dist\/(?:plugins\/)?(element|index|optimized)\.js$/.exec(slashes(path)) ?? []
+    if (part === 'optimized') {
       if (isOurs(id) || slashes(path).includes('/bloddie/')) all.others = true
     } else if (part && (isOurs(id) || slashes(path).includes('/bloddie/'))) {
       all.element ||= part === 'element'

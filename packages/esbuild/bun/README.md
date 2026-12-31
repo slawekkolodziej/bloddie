@@ -107,7 +107,7 @@ The plugin also plays some Rive files (`.riv`). Use them like a Lottie file, in 
 
 ## Details
 
-- **One player for each page.** Don't combine `render=raster` or `render=canvas` with something that needs the full engine. The build stops if a page has both. CSS works with everything.
+- **One player for each page.** Compiled files, original files and Rive files share one worker and one WebAssembly core. CSS works with everything.
 - **File names** follow `naming`, and URLs follow `publicPath`.
 - **A server and its scripts** use the same file names if both builds have the same `publicPath`.
 - **Cache:** later builds use `node_modules/.cache/bloddie`. Keep that folder between builds on your CI server.

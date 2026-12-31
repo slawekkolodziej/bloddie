@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { adapters, photo, poster } from './adapters.ts'
-import { ALBUM, broken, canvas, cases, free, halfBroken, hot, NO_CSS, painted, stray } from './cases.ts'
+import { ALBUM, broken, cases, free, halfBroken, hot, NO_CSS, painted, stray } from './cases.ts'
 import { follow, kinds, look, middle, watch } from './page.ts'
 import { drip, serve } from './serve.ts'
 import type { Made } from './setup.ts'
@@ -82,10 +82,12 @@ for (const name of names) {
         // This one has compiled files, but the next brings the engine itself.
         // What that one still loads is no concern of the next: WebKit complains about each request that a new page ends.
         if (mode === 'dev') await open(page, 'late').then(() => page.waitForLoadState('networkidle'))
-        const { wrong } = watch(page)
+        const { asked, wrong } = watch(page)
         await open(page, 'imports')
         await expect.poll(() => kinds(page)).toEqual([['line', 'engine'], ['orbit', 'css']])
-        expect(await page.locator('#line>img').getAttribute('src')).toMatch(/^data:image\/svg/)
+        // The inline SVG still is present before handoff and releases its src once playing.
+        expect(await page.locator('#line>img').getAttribute('data-still')).toBe('0')
+        expect(asked.filter((url) => /\.svg/.test(url))).toEqual([])
         expect(wrong).toEqual([])
       })
 
@@ -176,7 +178,8 @@ for (const name of names) {
       expect(said).toMatch(/photo\.json: engine, [\d.]+ KB, images [\d.]+ KB -> [\d.]+ KB/)
     })
 
-    for (const [which, backend] of [['album', 'raster'], ['gallery', 'canvas']] as const) test(`${which} plays before all of its images are there, and stands still where one is missing`, async ({ page }) => {
+    test('album plays before all of its images are there, and stands still where one is missing', async ({ page }) => {
+      const which = 'album'
       const { asked, wrong } = watch(page)
       const { url, send, close } = await drip(made(name).folder)
       const colors = await look(page)
@@ -199,7 +202,7 @@ for (const name of names) {
       // All of them, in their order, and never none.
       expect([...new Set(await colors())]).toEqual([0, 1, 2, 3])
       expect(asked.filter((it) => /\.bin/.test(it))).toHaveLength(1)
-      expect(made(name).said).toContain(`album.json: compiled for ${backend}`)
+      expect(made(name).said).toContain('album.json: compiled for raster')
       expect(wrong).toEqual([])
       close()
     })
@@ -258,39 +261,28 @@ for (const name of names) {
     test('the player is in files of its own, each of them once and with a hash in its name', async () => {
       const all = readdirSync(made(name).folder, { recursive: true, encoding: 'utf8' })
       const wasm = all.filter((file) => file.endsWith('.wasm'))
-      const names = new Map(['../../player/dist/', '../dist/compiled/', '../dist/riv/'].flatMap((from) => {
-        const folder = new URL(from, import.meta.url)
-        return readdirSync(folder).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(file, folder)).toString('base64'), (/compiled|riv/.exec(from)?.[0].concat('/') ?? '') + file] as const)
-      }))
-      const unified = ['acts.wasm', 'drawings.wasm', 'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'lines.wasm', 'machine.wasm', 'original.wasm', 'rare.wasm', 'reel.wasm', 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm']
-      const canvasWasms = name === 'esbuild' ? ['riv/acts-sheet.wasm'] : ['compiled/clock.wasm', 'riv/acts-sheet.wasm', ...(name === 'astro' ? ['riv/reel-sheet.wasm'] : [])]
-      expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual([...canvasWasms, ...unified].sort())
+      const folder = new URL('../../player/dist/', import.meta.url)
+      const names = new Map(readdirSync(folder).filter((file) => file.endsWith('.wasm')).map((file) => [readFileSync(new URL(file, folder)).toString('base64'), file] as const))
+      const unified = ['acts.wasm', 'drawings.wasm', 'engine.wasm', 'expr.wasm', 'fx.wasm', 'images.wasm', 'lines.wasm', 'machine.wasm', 'original.wasm', 'rare.wasm', 'reel.wasm', 'riv-data.wasm', 'riv-layouts.wasm', 'riv-nested.wasm', 'riv-sound.wasm', 'riv-text.wasm', 'riv-watermark.wasm', 'riv.wasm', 'shapes.wasm', 'sound.wasm', 'text.wasm', 'warp.wasm', 'zip.wasm']
+      expect(wasm.map((file) => names.get(readFileSync(join(made(name).folder, file)).toString('base64'))).sort()).toEqual(unified)
       for (const file of all.filter((file) => /\.(wasm|js|json|bin|score)$/.test(file) && !(name === 'esbuild' && file.replace('.js', '') in cases))) expect(file).toMatch(/[-.\/\w]*[\w-]{8,}/)
       const scripts = all.filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(made(name).folder, file), 'utf8'))
       expect(scripts.filter((script) => script.includes('AGFzbQ') || script.includes('data:text/javascript'))).toEqual([])
       // Without our plugin, Vite would inline them if they were smaller.
-      for (const part of ['fonts', 'images', 'score', 'plugins/compiled/score', 'plugins/riv/score']) expect(readFileSync(new URL(`../../player/dist/${part}.js`, import.meta.url)).length).toBeGreaterThanOrEqual(4096)
+      for (const part of ['fonts', 'images', 'score']) expect(readFileSync(new URL(`../../player/dist/${part}.js`, import.meta.url)).length).toBeGreaterThanOrEqual(4096)
     })
 
-    test('imports for the canvas get it, unless another one needs the rasterizer, and those whose colors change can do that', async ({ page, browserName }) => {
+    test('compiled imports whose colors change can do that with the unified player', async ({ page, browserName }) => {
       test.skip(browserName !== 'chromium', 'the others have the page with a tag for it')
       test.setTimeout(60_000)
-      const compiled = new URL('../dist/compiled/', import.meta.url)
-      const players = new Map(readdirSync(compiled).map((file) => [readFileSync(new URL(file, compiled)).toString('base64'), file]))
-      // Only pure canvas imports emit compiled/clock.wasm + canvas.js; raster and slots use the unified player.
-      const cases = [[canvas[0]![0], ['canvas.js', 'clock.wasm']], [canvas[1]![0], []], [painted, []]] as const
-      for (const [i, [it, expected]] of cases.entries()) {
-        const { folder } = await adapters[name]!({ page: it }, `canvas-${name}-${i}`).build()
-        const files = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((file) => /\.(js|wasm)$/.test(file))
-        expect(files.flatMap((file) => players.get(readFileSync(join(folder, file)).toString('base64')) ?? []).filter((file) => file !== 'page.js').sort()).toEqual(expected)
-        const host = await serve(folder)
-        const { wrong } = watch(page)
-        await page.goto(host.url + path(name, 'page'))
-        await expect.poll(() => kinds(page).then((all) => all.map(([, kind]) => kind))).toEqual(i === 1 ? ['compiled', 'compiled'] : ['compiled'])
-        if (it === painted) await expect.poll(() => middle(page, '#inked')).toEqual([0, 128, 51])
-        expect(wrong).toEqual([])
-        host.close()
-      }
+      const { folder } = await adapters[name]!({ page: painted }, `painted-${name}`).build()
+      const host = await serve(folder)
+      const { wrong } = watch(page)
+      await page.goto(host.url + path(name, 'page'))
+      await expect.poll(() => kinds(page).then((all) => all.map(([, kind]) => kind))).toEqual(['compiled'])
+      await expect.poll(() => middle(page, '#inked')).toEqual([0, 128, 51])
+      expect(wrong).toEqual([])
+      host.close()
     })
 
     for (const [i, [what, { app, becomes, ids, says }]] of Object.entries(free).entries()) test(`an import that does not say what plays it gets what works, with ${what}`, async ({ page, browserName }) => {
@@ -471,7 +463,6 @@ for (const name of names) {
       // Without tags, the import says it all.
       if (name === 'esbuild') return expect(tags).toEqual([
         'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, still 1.5 KB; not CSS: you asked for raster',
-        'line.json: compiled for canvas, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for canvas',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: the app needs a player',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for raster',
         'orbit.json: CSS, 0.7 KB -> 1.2 KB in the page, 5 elements, no player',
@@ -481,7 +472,6 @@ for (const name of names) {
       expect(tags).toEqual([
         'blur.json: compiled for raster, 0.9 KB -> 0.9 KB, still 1.5 KB; not CSS: you asked for raster',
         'blur.json: engine, 0.9 KB, still 1.5 KB; not CSS: you asked for engine',
-        'line.json: compiled for canvas, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: you asked for canvas',
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: a line changes',
         ...(name === 'astro' ? ['line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: the app has a player anyway'] : []),
         'line.json: compiled for raster, 0.4 KB -> 0.2 KB, still 0.2 KB; not CSS: the app needs a player',

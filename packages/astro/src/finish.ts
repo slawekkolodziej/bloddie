@@ -24,8 +24,6 @@ export interface Site {
   app: string | undefined
   /** The one that starts the engine for imports that do not say what plays them. */
   live: string | undefined
-  /** The same as `app` for .riv files. */
-  rivApp: string | undefined
   /** What the scripts of a page say, by its HTML, and that without those which are written into it. */
   said(html: string): { scripts: Promise<Said>; rest: string }
   choices: Choices
@@ -38,7 +36,7 @@ const OURS = '/@bloddie-file/'
 const SCRIPT = /<!--bloddie(-riv)?-->([^]*?)<!--\/bloddie-->/g
 
 /** Tells which files it has found in pages. */
-export async function finish({ config, root, folder, player, app, live, rivApp, said, choices, warn }: Site) {
+export async function finish({ config, root, folder, player, app, live, said, choices, warn }: Site) {
   const { assets, assetsPrefix } = config.build
   const seen = new Set<string>()
   const names = new Map<string, string>()
@@ -127,7 +125,6 @@ export async function finish({ config, root, folder, player, app, live, rivApp, 
       whole,
       ...(!config.security.csp && { part }),
       ...(app && { app: url(basename(app)) }),
-      ...(rivApp && { rivApp: url(basename(rivApp)) }),
       styled: true,
       known: free || together.compiled.length ? (src) => known.has(src) : undefined,
     }
@@ -143,18 +140,11 @@ export async function finish({ config, root, folder, player, app, live, rivApp, 
         const films = choices.auto.films().flatMap(({ path, film, colors }) => [urls.get(colors)!, linkedUrl(filmUrl(basename(path, extname(path)), film, put), film)])
         start = `<script type="module" src="${url(basename(live))}" data-films="${films.join('|')}"></script>`
       } else if (compiled && (own || !app)) {
-        const player = own ? await choices.settle(codeOf(together)) : choices.app()!
-        if (player.backend === 'raster' && live) {
-          const films = choices.auto.films().flatMap(({ path, film, colors }) => [urls.get(colors)!, linkedUrl(filmUrl(basename(path, extname(path)), film, put), film)])
-          start = `<script type="module" src="${url(basename(live))}" data-films="${films.join('|')}" data-compiled-only></script>`
-        } else {
-          const { films: page, worker, wasm, helpers } = runtime(player.build, player.sound)
-          const ours = (path: string) => put(basename(path), readFileSync(path))
-          const films = choices.auto.films().flatMap(({ path, film, colors }) => [urls.get(colors)!, filmUrl(basename(path, extname(path)), film, put)])
-          start = `<script type="module" src="${ours(page)}" data-bloddie data-worker-url="${ours(worker)}" data-wasm-url="${[wasm, ...helpers].map(ours).join('#')}" data-films="${films.join('|')}"></script>`
-        }
+        if (own) await choices.settle(codeOf(together))
+        const films = choices.auto.films().flatMap(({ path, film, colors }) => [urls.get(colors)!, linkedUrl(filmUrl(basename(path, extname(path)), film, put), film)])
+        start = `<script type="module" src="${url(basename(live!))}" data-films="${films.join('|')}" data-compiled-only></script>`
       } else if (choices.auto.styled()) {
-        const css = put('css.js', readFileSync(runtime('').css))
+        const css = put('css.js', readFileSync(runtime().css))
         start = `<script type="module" src="${put('animations.js', `import{start}from"./${css.slice(css.lastIndexOf('/') + 1)}";start(${JSON.stringify(await styledFor(choices, put))})`)}"></script>`
       } else start = `<script type="module" src="${url(basename((compiled ? app : live)!))}"></script>`
       for (const it of together.auto) {

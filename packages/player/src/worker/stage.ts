@@ -141,8 +141,11 @@ export class Stage {
     const url = animation.url
     const look = (content: string) => foresee(content, this.#wasmUrl)
     look(url ?? '')
-    if (!MAIN || !url || (filmMask(url) === undefined && rivMask(url) === undefined)) {
-      bytes.then((data) => data instanceof Uint8Array && look(new TextDecoder('latin1').decode(data))).catch(() => {})
+    if (!MAIN || !url || (filmMask(url) === undefined && rivMask(url) === undefined && !/\.riv([?#]|$)/i.test(url))) {
+      bytes.then((data) => {
+        if (!(data instanceof Uint8Array)) return
+        look(data[0] === 82 && data[1] === 73 && data[2] === 86 && data[3] === 69 ? '.riv' : new TextDecoder('latin1').decode(data))
+      }).catch(() => {})
     }
     this.#open(animation, bytes, this.#load())
   }
@@ -337,7 +340,7 @@ export class Stage {
       run()
     } catch (error) {
       // The engine said no to one request, such as an unknown slot. The animation itself is fine.
-      if (error instanceof EngineError) this.#emit(animation, 'error', error.message)
+      if (error instanceof EngineError || (error as Error)?.name === 'EngineError') this.#emit(animation, 'error', (error as Error).message)
       else this.#fail(animation, error)
     }
   }

@@ -33,7 +33,7 @@ await Promise.all([
   build({ ...common, entryPoints: { film: 'src/worker/film.ts', acts: '../tiny/src/acts.ts' }, define: { ...common.define, ENGINE: 'false' } }),
   build({
     ...common,
-    entryPoints: { reel: 'src/worker/reel.ts' },
+    entryPoints: { reel: 'src/worker/reel.ts', translate: 'src/worker/translate.ts' },
     define: { ...common.define, ENGINE: 'false', PROGRAMS: 'true' },
     plugins: [{ name: 'pictured', setup: (b) => b.onResolve({ filter: /tiny\/src\/engine\.ts$/ }, ({ importer }) => (importer.endsWith('/rive/src/acting.ts') ? { path: fileURLToPath(new URL('../tiny/src/raster-images.ts', import.meta.url)) } : undefined)) }],
   }),
@@ -42,12 +42,12 @@ await Promise.all([
   build({ ...common, entryPoints: { fonts: 'src/worker/fonts.ts', images: 'src/worker/images.ts', machine: 'src/worker/machine.ts', score: 'src/worker/score.ts', clock: 'src/worker/clock.ts' } }),
 ])
 
-for (const name of ['index.js', 'element.js', 'svg.js', 'interact.js', 'machine.js', 'sound.js', 'fonts.js', 'images.js', 'score.js', 'clock.js', 'film.js', 'reel.js', 'acts.js']) await shrink(new URL(name, dist))
+for (const name of ['index.js', 'element.js', 'svg.js', 'interact.js', 'machine.js', 'sound.js', 'fonts.js', 'images.js', 'score.js', 'clock.js', 'film.js', 'reel.js', 'translate.js', 'acts.js']) await shrink(new URL(name, dist))
 
 // Minifying removes the comments that keep bundlers from resolving these imports themselves.
 await shrink(new URL('worker.js', dist), true)
 
-for (const name of ['fonts.js', 'images.js', 'machine.js', 'score.js', 'clock.js', 'film.js', 'reel.js', 'acts.js']) separate(new URL(name, dist))
+for (const name of ['fonts.js', 'images.js', 'machine.js', 'score.js', 'clock.js', 'film.js', 'reel.js', 'translate.js', 'acts.js']) separate(new URL(name, dist))
 
 const types = spawnSync('node_modules/.bin/tsrs', ['-p', 'tsconfig.build.json'], { cwd: root, stdio: 'inherit' })
 if (types.error) throw types.error
@@ -58,7 +58,7 @@ for (const name of readdirSync(dist).filter((name) => name.endsWith('.d.ts'))) {
   writeFileSync(file, readFileSync(file, 'utf8').replace(/(from '\.\/[\w-]+)\.ts'/g, "$1.js'"))
 }
 
-const budgets: Record<string, number> = { 'index.js': 3.9, 'element.js': 1.6, 'svg.js': 0.5, 'interact.js': 0.75, 'sound.js': 3.35, 'worker.js': 10.0, 'fonts.js': 2.25, 'images.js': 1.9, 'machine.js': 2.55, 'score.js': 2.7, 'clock.js': 1.2, 'film.js': 4, 'reel.js': 5.5, 'acts.js': 1 }
+const budgets: Record<string, number> = { 'index.js': 3.9, 'element.js': 1.6, 'svg.js': 0.5, 'interact.js': 0.75, 'sound.js': 3.35, 'worker.js': 10.35, 'fonts.js': 2.25, 'images.js': 1.9, 'machine.js': 2.55, 'score.js': 2.8, 'clock.js': 1.2, 'film.js': 4, 'reel.js': 5.8, 'translate.js': 3.5, 'acts.js': 1 }
 // The wasm files have theirs in the list of modules.
 const modules = readFileSync(new URL('../../scripts/modules.txt', import.meta.url), 'utf8')
 for (const [, name, limit] of modules.matchAll(/^(\w+) +([\d.]+) /gm)) budgets[name === 'core' ? 'engine.wasm' : `${name}.wasm`] = Number(limit)

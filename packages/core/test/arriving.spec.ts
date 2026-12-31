@@ -32,7 +32,7 @@ async function nap(page: Page) {
 
 const last = async (all: () => Promise<number[]>) => (await all()).at(-1)
 
-for (const which of ['album', 'gallery']) {
+for (const which of ['album']) {
   for (const plan of ['fail', 'hang', 'fail&times=2']) {
     test(`${which} shows all of its images when decoding goes wrong: ${plan}`, async ({ page }) => {
       const { send, colors, close } = await open(page, which, plan)

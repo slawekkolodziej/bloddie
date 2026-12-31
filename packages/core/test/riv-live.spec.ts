@@ -1,4 +1,4 @@
-/** `bloddie/riv`: files that no build has seen, alone and next to the players for Lottie files. */
+/** Raw `.riv` files that no build has seen, played directly by the unified player alongside Lottie files. */
 import { cpSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
@@ -11,42 +11,40 @@ import { chirp, tape } from '../../player/test/chirp.ts'
 const root = fileURLToPath(new URL('./.site/live/', import.meta.url))
 const tag = (id: string, src: string, more = '') => `<bloddie-player id="${id}" src="${src}" style="width:200px" autoplay loop ${more}></bloddie-player>`
 const pages: Record<string, [script: string, body: string]> = {
-  ringing: [`import 'bloddie/riv'`, tag('bell', './files/ringing.riv', 'sound')],
-  duet: [`import 'bloddie/riv'`, tag('bell', './files/duet.riv', 'sound')],
+  ringing: [`import 'bloddie/element'`, tag('bell', './files/ringing.riv', 'sound')],
+  duet: [`import 'bloddie/element'`, tag('bell', './files/duet.riv', 'sound')],
   'ringing-built': ['', tag('bell', './ringing.riv', 'sound')],
-  audio: [`import 'bloddie/riv'`, tag('bell', './files/bell.riv', 'sound')],
-  silent: [`import 'bloddie/riv'`, tag('bell', './files/bell.riv')],
+  audio: [`import 'bloddie/element'`, tag('bell', './files/bell.riv', 'sound')],
+  silent: [`import 'bloddie/element'`, tag('bell', './files/bell.riv')],
   'audio-built': ['', tag('bell', './bell.riv', 'sound')],
   'audio-import': [`import it from './bell.riv?bloddie&sound'
 document.querySelector('#bell').src = it.src`, '<bloddie-player id="bell" sound style="width:200px"></bloddie-player>'],
   'nested-built': ['', tag('bell', './nested.riv', 'sound')],
-  alone: [`import 'bloddie/riv'`, tag('door', './files/door.riv')],
-  marked: [`import 'bloddie/riv'`, tag('mark', './files/marked.riv')],
-  skipped: [`import 'bloddie/riv'`, tag('bare', './files/bare.riv') + tag('missing', './files/missing.riv')],
+  alone: [`import 'bloddie/element'`, tag('door', './files/door.riv')],
+  marked: [`import 'bloddie/element'`, tag('mark', './files/marked.riv')],
+  skipped: [`import 'bloddie/element'`, tag('bare', './files/bare.riv') + tag('missing', './files/missing.riv')],
   'marked-built': ['', tag('mark', './marked.riv', 'state-machine="false"')],
-  preview: [`import 'bloddie/riv'`, tag('still', './files/still.riv') + tag('door', './files/door.riv')],
-  // In a bundle, both run before the page is looked at once more.
-  before: [`import 'bloddie/riv'\nimport 'bloddie/element'`, tag('door', './files/door.riv') + tag('line', './files/line.json')],
-  after: [`import 'bloddie/element'\nimport 'bloddie/riv'`, tag('door', './files/door.riv') + tag('line', './files/line.json')],
-  inside: [`import 'bloddie/riv'\nwindow.heard = []\nfor (const name of ['CustomEvent', 'Transition', 'StateEntered', 'Error']) document.querySelector('bloddie-player').addEventListener('stateMachine' + name, ({ detail }) => heard.push(name))`, tag('inside', './files/inside.riv')],
-  late: [`import 'bloddie/element'\nsetTimeout(() => import('bloddie/riv'), 700)`, tag('door', './files/door.riv') + tag('line', './files/line.json')],
-  lottie: [`import 'bloddie/riv'\nsetTimeout(() => import('bloddie/element'), 700)`, tag('door', './files/door.riv') + tag('line', './files/line.json')],
-  images: [`import 'bloddie/riv'`, tag('photo', './files/photo.riv') + tag('bent', './files/bent.riv') + tag('curtain', './files/curtain.riv')],
-  data: [`import 'bloddie/riv'\nwindow.heard = []\ndocument.querySelector('bloddie-player').addEventListener('stateMachineError', ({ detail }) => heard.push(detail.error))`, tag('lamp', './files/lamp.riv')],
+  preview: [`import 'bloddie/element'`, tag('still', './files/still.riv') + tag('door', './files/door.riv')],
+  // One unified player handles both `.riv` and Lottie on the same page.
+  together: [`import 'bloddie/element'`, tag('door', './files/door.riv') + tag('line', './files/line.json')],
+  inside: [`import 'bloddie/element'\nwindow.heard = []\nfor (const name of ['CustomEvent', 'Transition', 'StateEntered', 'Error']) document.querySelector('bloddie-player').addEventListener('stateMachine' + name, ({ detail }) => heard.push(name))`, tag('inside', './files/inside.riv')],
+  images: [`import 'bloddie/element'`, tag('photo', './files/photo.riv') + tag('bent', './files/bent.riv') + tag('curtain', './files/curtain.riv')],
+  data: [`import 'bloddie/element'\nwindow.heard = []\ndocument.querySelector('bloddie-player').addEventListener('stateMachineError', ({ detail }) => heard.push(detail.error))`, tag('lamp', './files/lamp.riv')],
   'data-built': [`window.heard = []\ndocument.querySelector('bloddie-player').addEventListener('stateMachineError', ({ detail }) => heard.push(detail.error))`, tag('lamp', './lamp.riv')],
-  text: [`import 'bloddie/riv'`, tag('letter', './files/letter.riv') + tag('again', './files/letter.riv') + tag('door', './files/door.riv')],
+  text: [`import 'bloddie/element'`, tag('letter', './files/letter.riv') + tag('again', './files/letter.riv') + tag('door', './files/door.riv')],
   'text-built': ['', tag('letter', './letter.riv')],
-  soft: [`import 'bloddie/riv'`, tag('glow', './files/glow.riv')],
+  soft: [`import 'bloddie/element'`, tag('glow', './files/glow.riv')],
   'soft-built': ['', tag('glow', './glow.riv')],
-  row: [`import 'bloddie/riv'`, tag('row', './files/row.riv')],
+  row: [`import 'bloddie/element'`, tag('row', './files/row.riv')],
   'row-built': ['', tag('row', './row.riv')],
   photo: ['', tag('photo', './photo.riv')],
   pictures: ['', tag('photo', './photo.riv', 'render="raster"') + tag('bent', './bent.riv') + tag('curtain', './curtain.riv')],
   // The page of a build, with a file that it could not know.
-  compiled: [`import 'bloddie/riv'`, tag('door', './door.riv') + tag('other', './files/door.riv') + tag('inside', './inside.riv')],
-  odd: [`import 'bloddie/riv'`, tag('words', './files/words.riv') + tag('damaged', './files/damaged.riv') + tag('json', './files/line.json')],
+  compiled: [`import 'bloddie/element'`, tag('door', './door.riv') + tag('other', './files/door.riv') + tag('inside', './inside.riv')],
+  odd: [`import 'bloddie/element'`, tag('words', './files/words.riv') + tag('damaged', './files/damaged.riv') + tag('json', './files/not-riv.riv')],
   bytes: [
-    `import { Player } from 'bloddie/riv'
+    `import { Player } from 'bloddie'
+import 'bloddie/element'
 const data = await (await fetch('./files/door.riv')).arrayBuffer()
 document.querySelector('#bytes').src = data
 window.player = new Player(document.querySelector('canvas'), { src: './files/slide.riv', autoplay: true })
@@ -79,6 +77,7 @@ test.beforeAll(async ({ browserName }) => {
   writeFileSync(`${at}public/files/bell.riv`, bell(chirp(1)))
   for (const [name, data] of Object.entries({ row: row(), glow: glow(), inside: inside(), lamp: lamp(), letter: letter(), photo: photo(), bent: bent(), curtain: curtain() })) writeFileSync(`${at}${name}.riv`, data)
   cpSync(new URL('../../vite/example/check.json', import.meta.url), `${at}public/files/line.json`)
+  cpSync(new URL('../../vite/example/check.json', import.meta.url), `${at}public/files/not-riv.riv`)
   for (const [name, [script, body]] of Object.entries(pages)) {
     writeFileSync(`${at}${name}.js`, script)
     writeFileSync(`${at}${name}.html`, `<!doctype html><html><head><meta charset="utf-8"><title>test</title></head><body>${body}<script type="module" src="./${name}.js"></script></body></html>`)
@@ -93,7 +92,7 @@ test.afterAll(() => host?.close())
 const is = (page: Page, what: string, color: number[]) => expect.poll(async () => (await middle(page, what)).every((x, i) => Math.abs(x - color[i]!) < 4), { message: `${what} is ${color}`, timeout: 10_000 }).toBe(true)
 const plays = (page: Page, id: string) => expect.poll(() => page.evaluate((id) => document.querySelector<HTMLElementTagNameMap['bloddie-player']>(id)?.player?.info?.width, id), { message: `${id} plays`, timeout: 10_000 }).toBe(200)
 
-for (const name of ['alone', 'before', 'after', 'late', 'lottie', 'built/compiled']) {
+for (const name of ['alone', 'together', 'built/compiled']) {
   test(`${name}: a file as it is plays, and a click opens it`, async ({ page }) => {
     const { wrong, wasm } = watch(page)
     await page.goto(`${host.url}${name}.html`)
@@ -102,7 +101,7 @@ for (const name of ['alone', 'before', 'after', 'late', 'lottie', 'built/compile
       await page.locator(id).click()
       await is(page, id, GREEN)
     }
-    if (/before|after|late|lottie/.test(name)) await plays(page, '#line')
+    if (name === 'together') await plays(page, '#line')
     if (name === 'alone') {
       expect(wasm()).toHaveLength(5)
       expect(wasm().some(url => /engine/.test(url))).toBe(true)
@@ -110,8 +109,7 @@ for (const name of ['alone', 'before', 'after', 'late', 'lottie', 'built/compile
       expect(wasm().some(url => /reel/.test(url))).toBe(true)
       expect(wasm().some(url => /acts/.test(url))).toBe(true)
     }
-    // Until both are there, one cannot know the files of the other.
-    expect(wrong.filter((text) => !/late|lottie/.test(name) || !/^bloddie:/.test(text))).toEqual([])
+    expect(wrong).toEqual([])
   })
 }
 

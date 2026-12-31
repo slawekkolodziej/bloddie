@@ -325,5 +325,4 @@ These are browser limits, not bugs in Bloddie.
 ## Sharpness and monitoring
 
 - **Sharpness:** `adaptiveResolution` goes down to 0.7 of the width and height. Canvases over 2 megapixels start with 2 and can go down to about 1. An animation that stands still is always sharp.
-- **Compiled files** with `render="canvas"` have a `maxPixels` of `2073600`.
 - **Monitoring:** `await stats()` from `bloddie` gives you the drawing time, the number of frames, the memory, and in `scale` how sharp the least sharp animation is.

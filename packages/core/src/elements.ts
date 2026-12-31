@@ -25,10 +25,10 @@ export interface Settings {
 }
 
 export type Attributes = Record<string, string | undefined>
-/** `raster` and `canvas` play compiled files, with the pixels from Bloddie's rasterizer or from the browser's 2D canvas. */
-export type Backend = 'raster' | 'canvas'
+/** `raster` plays compiled files in the unified WebAssembly player. */
+export type Backend = 'raster'
 export type Render = Backend | 'engine'
-export const asksToCompile = ({ render }: Attributes) => render === 'raster' || render === 'canvas'
+export const asksToCompile = ({ render }: Attributes) => render === 'raster'
 
 /** Whether a state machine controls it, by its attributes, or what the file says if they say nothing. */
 export const isActed = (attributes: Attributes, file = false) => (attributes['state-machine'] === undefined ? file : attributes['state-machine'] !== 'false')

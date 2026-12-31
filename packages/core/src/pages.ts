@@ -2,7 +2,7 @@
 import { partsOf, rendererMask } from '../../tiny/parts.ts'
 import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { attributesNeed, colorsOf, cssNeeds, FULL, plan, plays, RIV_FULL, rivPlayer, rivPlays, rivRuntime, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
+import { attributesNeed, colorsOf, cssNeeds, FULL, plan, plays, runtime, scriptNeeds, stiffness, type Compiled } from './compiled.ts'
 import type { Colors, Riv } from './convert.ts'
 import { asksToCompile, ends, wantsSound, write, type Attributes, type Backend } from './elements.ts'
 import { picture, type BuiltAnimation } from './markup.ts'
@@ -42,8 +42,6 @@ export interface Page {
   part?(name: string): string | undefined
   /** The script that starts the player for compiled imports, if it is a file of its own. Else tags bring theirs. */
   app?: string
-  /** The same for .riv files. */
-  rivApp?: string
   /** The page has the styles of the pictures already. */
   styled?: boolean
   /** Where scripts import what they show: whether a server has written the tag with this URL for them. */
@@ -240,23 +238,14 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
   if (open && (rest.length || rivs.length || strangers)) choices.auto.play()
   if (needsEngine && (imports.length || open)) choices.auto.linked = true
 
-  // Raster .riv programs share the unified player; only explicit render="canvas" uses a sheet player.
-  const ready = rivs.filter(({ riv }) => riv.program)
-  const own = ready.length ? rivPlayer(ready.map(({ riv }) => riv), ready.map(({ attributes }) => attributes.render ?? choices.render)) : undefined
-  const rivLinked = !!own && !own.build.endsWith('-sheet')
-  // Whichever script comes first starts it, so all of them have to bring the same.
-  const shares = own && !rivLinked && ((page.whole && choices.rivs.size > 0) || (await said()).rivs.length > 0)
-  const rivSound = ready.some(({ riv }) => riv.program?.score)
-  if (shares) for (const { path, attributes } of ready) choices.shareRiv({ path, ...machineOf(attributes), ...(rivSound && { sound: true }), ...(attributes.render && { render: attributes.render }) })
+  // All compiled .riv programs play in the unified player.
   rivs.forEach(({ path, it, attributes, no, riv }) => {
     if (!riv.program) {
       choices.warn(path, `can't be played: ${riv.problem}`)
       return choices.tell(path, it, no, `can't be played: ${riv.problem}`)
     }
-    const note = own!.notes[ready.findIndex((other) => other.riv === riv)]
-    if (note && attributes.render === 'canvas') choices.warn(path, `can't use "canvas" and uses "raster" instead: ${note}`)
     if (choices.forced(attributes)) choices.warn(path, `can't become CSS: ${no}`)
-    choices.tell(path, it, no, `${programFor(it, riv)}${note ? `; not for canvas: ${note}` : ''}`)
+    choices.tell(path, it, no, programFor(it, riv))
   })
 
   const together = page.whole && choices.shared.size > 0
@@ -279,9 +268,8 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
       if (attributes.render !== 'engine') how = `engine, ${it.report}; not compiled: ${made.compiled[i]!.problem}`
       if (asksToCompile(attributes)) choices.warn(path, `is not compiled: ${made.compiled[i]!.problem}`)
     } else if (made) {
-      const { compiled, notes, backend } = made
-      how = `${compiledFor(needsEngine ? 'raster' : backend, it, compiled[i]!)}${notes[i] ? `; not for canvas: ${notes[i]}` : ''}`
-      if (notes[i] && attributes.render === 'canvas') choices.warn(path, `can't use "canvas" and uses "raster" instead: ${notes[i]}`)
+      const { compiled } = made
+      how = compiledFor('raster', it, compiled[i]!)
     }
     if (live[i]?.note) how = ((how as string | undefined) ?? `engine, ${it.report}`).replace(it.report, () => it.report + live[i]!.note)
     if (choices.forced(attributes)) choices.warn(path, `can't become CSS: ${no}`)
@@ -289,14 +277,12 @@ export async function mark(htmls: string[], page: Page, choices: Choices): Promi
     choices.tell(path, it, no, how, !made?.compiled[i]?.film ? fonts?.filter(({ path }) => !path) : fonts)
   })
   return htmls.map((html, i) => {
-    // The element is there without theirs, and pages that turn into others would not hear of new ones.
-    const near = !rivLinked && !shares && !page.whole && all[i]!.some((tag) => rest.includes(tag)) && !all[i]!.some(({ match, attributes }) => 'priority' in attributes && rivs.some((it) => it.match === match))
     for (const tag of all[i]!.reverse()) {
       const { match, path, it, no } = tag
       if (no === undefined) choices.tell(path, it, no, tag.steers ? () => choices.moved(it, controlled()) : undefined)
       const at = rest.indexOf(tag as (typeof rest)[number])
       const riv = rivs.find((it) => it.match === tag.match)?.riv
-      const mark = no === undefined ? ` data-css${tag.steers ? `="${factsOf(it.elements!)}"` : ''}` : riv ? ` data-riv="${!riv.program ? 'none' : rivLinked ? 'linked' : !page.put ? RIV_FULL : shares ? 'app' : own!.build}${riv.program && near ? '/near' : ''}${riv.program && !rivLinked && rivSound ? '/sound' : ''}"${riv.program?.score ? ` ${HEARD}` : ''}` : player && made?.compiled[at]?.film ? ` data-compiled="${player}${colors[at]?.slots ? '/open' : ''}${colors.some((it) => it.sound) ? '/sound' : ''}"${colors[at]?.sound ? ` ${HEARD}` : ''}` : loud[at] ? ` ${HEARD}` : ''
+      const mark = no === undefined ? ` data-css${tag.steers ? `="${factsOf(it.elements!)}"` : ''}` : riv ? ` data-riv="${riv.program ? 'linked' : 'none'}"${riv.program?.score ? ` ${HEARD}` : ''}` : player && made?.compiled[at]?.film ? ` data-compiled="${player}${colors[at]?.slots ? '/open' : ''}${colors.some((it) => it.sound) ? '/sound' : ''}"${colors[at]?.sound ? ` ${HEARD}` : ''}` : loud[at] ? ` ${HEARD}` : ''
       html = html.slice(0, match.index) + match[0].replace(/\s*>$/, `${mark}>`) + html.slice(match.index + match[0].length)
     }
     return html
@@ -334,11 +320,8 @@ export async function fill(html: string, page: Page, choices: Choices) {
   let left = PICTURES
   let result = ''
   let at = 0
-  let start = ''
   let worker: string | undefined
-  let startRiv = ''
   let startCss = ''
-  let rivUrgent: { worker: string; urls: Set<string | undefined>; restful: boolean } | undefined
   /** The picture for before the player. */
   function stillFor({ name, still }: Pick<Prepared, 'name' | 'still'>, attributes: Attributes) {
     if (!still) return {}
@@ -364,62 +347,40 @@ export async function fill(html: string, page: Page, choices: Choices) {
       // What ends waits for the script, which starts it when somebody sees it.
       const waits = !!attributes['data-css'] && ends(attributes, elements.settings)
       tag = match[0].replace(SRC, '') + (fresh.length ? `<style>${fresh.join('')}</style>` : '') + write(elements, attributes).replace(waits ? '<div style="' : '', (start) => start + (waits ? '--p:paused;' : ''))
-      if (attributes['data-css']) startCss = `<script type="module" src="${ours(runtime('').css)}" data-bloddie-css></script>`
+      if (attributes['data-css']) startCss = `<script type="module" src="${ours(runtime().css)}" data-bloddie-css></script>`
     } else if (RIV.exec(match[0])?.[1] === 'none') tag = match[0].replace(RIV, '').replace(SRC, '')
     else if (RIV.test(match[0])) {
-      const [, known, , sound] = RIV.exec(match[0])!
       const riv = (await choices.compile(path, { ...machineOf(attributes), sound: HEARD in attributes })).riv!
-      const build = known === 'linked' ? 'linked' : known === 'app' ? (choices.rivApp() ?? (await choices.settleRiv())) : known!
-      if (build === 'linked' || !build.endsWith('-sheet')) {
-        const src = rivLinkedUrl(filmUrl(it.name, riv.program!, page.put, page.score, true), riv)
-        const animation: BuiltAnimation = { src, width: it.width, height: it.height, ...stillFor(it, attributes) }
-        if (page.part && 'priority' in attributes) {
-          restful &&= isRestful(!!it.still, attributes)
-          worker = page.part('worker.js')
-          urgent.add(page.part('engine.wasm')).add(src)
-          modules.add(page.part('reel.js'))
-          for (const name of filmModuleNames(rivMaskOf(riv))) urgent.add(page.part(name))
-        }
-        tag = written(match[0].replace(RIV, '').replace(` ${HEARD}`, ''), animation, attributes)
-      } else {
-        const files = rivRuntime(build, !!sound || (known === 'app' && choices.rivSound()))
-        if (!rivPlays(build, riv)) throw new Error(`${choices.name(path)} needs another .riv player than the imports in the scripts of this page. Import this file in one of these scripts too, with "?bloddie".`)
-        const src = filmUrl(it.name, riv.program!, page.put, page.score, true)
-        const urls = `data-worker-url="${ours(files.worker)}" data-wasm-url="${[files.wasm, ...files.helpers].map(ours).join('#')}"`
-        startRiv = known === 'app' && page.rivApp ? `<script type="module" src="${page.rivApp}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie-riv ${urls}></script>`
-        const animation: BuiltAnimation = { src, width: it.width, height: it.height, ...stillFor(it, attributes) }
-        if (page.part && 'priority' in attributes) {
-          const restful = isRestful(!!it.still, attributes)
-          rivUrgent = { worker: ours(files.worker), urls: (rivUrgent?.urls ?? new Set()).add(ours(files.wasm)).add(src), restful: (rivUrgent?.restful ?? true) && restful }
-        }
-        tag = written(match[0].replace(RIV, '').replace(` ${HEARD}`, ''), animation, attributes)
+      const src = rivLinkedUrl(filmUrl(it.name, riv.program!, page.put, page.score, true), riv)
+      const animation: BuiltAnimation = { src, width: it.width, height: it.height, ...stillFor(it, attributes) }
+      if (page.part && 'priority' in attributes) {
+        restful &&= isRestful(!!it.still, attributes)
+        worker = page.part('worker.js')
+        urgent.add(page.part('engine.wasm')).add(src)
+        modules.add(page.part('reel.js'))
+        for (const name of filmModuleNames(rivMaskOf(riv))) urgent.add(page.part(name))
       }
+      tag = written(match[0].replace(RIV, '').replace(` ${HEARD}`, ''), animation, attributes)
     } else {
-      const [, kind, build, open, sound] = COMPILED.exec(match[0]) ?? []
+      const [, kind, , open] = COMPILED.exec(match[0]) ?? []
       // By now it is known.
       const backend = kind === 'auto' && choices.auto.linked ? 'linked' : kind
       const app = backend === 'app' || backend === 'auto' ? choices.app()! : undefined
-      const files = backend && backend !== 'linked' && backend !== 'raster' && app?.backend !== 'raster' && runtime(app?.build ?? build!, !!sound || !!app?.sound)
       const animation: BuiltAnimation = { src: attributes.src!, width: it.width, height: it.height }
       let compiledFilm: NonNullable<Compiled['film']> | undefined
       if (backend) {
         const colors = { slots: !!open, sound: HEARD in attributes, ...(attributes.theme && { theme: attributes.theme }) }
         const film = (compiledFilm = (await choices.compile(path, { ...colors, ...(!isRivFile(path) && actsOf(attributes)) })).film!)
         if (app && !plays(app.build, film)) throw new Error(`The player of this page can't play ${choices.name(path)}. The build chose it for the animations that scripts import. Also import this file in a script, with "?bloddie&render=${app.backend}${film.facts.slots ? '&slots' : ''}".`)
-        animation.src = filmUrl(it.name, film, page.put, page.score)
-        if (!files) animation.src = linkedUrl(animation.src, film)
+        animation.src = linkedUrl(filmUrl(it.name, film, page.put, page.score), film)
       } else if (page.put) animation.src = page.put(it.name + it.extension, (await choices.live(path, HEARD in attributes)).data)
-      if (files) {
-        // It finds the other two by its own tag; see packages/tiny/src/page.ts.
-        start = backend === 'auto' ? '' : app && page.app ? `<script type="module" src="${page.app}"></script>` : `<script type="module" src="${ours(files.page)}" data-bloddie data-worker-url="${ours(files.worker)}" data-wasm-url="${[files.wasm, ...files.helpers].map(ours).join('#')}"></script>`
-      }
       const still = backend ? it.still : live(it)
       Object.assign(animation, stillFor({ ...it, still }, attributes))
       if (page.part && 'priority' in attributes) {
         restful &&= isRestful(!!still, attributes)
-        worker = files ? ours(files.worker) : page.part('worker.js')
-        urgent.add(files ? ours(files.wasm) : page.part('engine.wasm')).add(animation.src)
-        if (backend && !files && compiledFilm) {
+        worker = page.part('worker.js')
+        urgent.add(page.part('engine.wasm')).add(animation.src)
+        if (backend && compiledFilm) {
           for (const name of filmModuleNames(rendererMask(partsOf(compiledFilm.facts)) | (compiledFilm.facts.acted ? 256 : 0))) urgent.add(page.part(name))
         }
         if (!backend) urgent.add(page.part('original.wasm'))
@@ -433,8 +394,8 @@ export async function fill(html: string, page: Page, choices: Choices) {
   result += html.slice(at)
   if (players(result).every((it) => it === 'css')) return startCss ? intoHead(result, startCss) : result
   // Before any stylesheet, which scripts wait for.
-  const script = (urgent.size ? `<script>${hurry(urgent, modules, worker, restful)}</script>` : '') + (rivUrgent ? `<script>${hurry(rivUrgent.urls, new Set(), rivUrgent.worker, rivUrgent.restful, 'bloddieEarlyRiv')}</script>` : '')
-  return intoHead(result, script + (page.styled ? '' : `<style>${css}</style>`) + startRiv + start)
+  const script = urgent.size ? `<script>${hurry(urgent, modules, worker, restful)}</script>` : ''
+  return intoHead(result, script + (page.styled ? '' : `<style>${css}</style>`))
 }
 
 /** Early, so that every style of the page wins, but the charset has to be within the first kilobyte. */
@@ -504,24 +465,17 @@ export async function imported(path: string, query: string, choices: Choices, pu
       choices.share(path, backend, colors, true)
       how = () => compiledFor(backend!, it, made, !!film.facts.slots && choices.isOpen())
       fonts = made.fonts
-      all.src = filmUrl(it.name, film, put, serve)
-      // Inline tapes and unified raster players carry their module mask in the fragment.
-      if (!put || backend !== 'canvas' || choices.auto.linked) all.src = linkedUrl(all.src, film)
+      all.src = linkedUrl(filmUrl(it.name, film, put, serve), film)
       if (film.score) all.sound = true
     }
   }
   const riv = rivImport(`${path}?${query}`)
-  let rivCanvas = false
   if (riv) {
     const { program, ...made } = (await choices.compile(path, { ...machineOf(attributes), sound: !!riv.sound })).riv ?? { acts: false, problem: it.riv?.problem }
     if (made.warning) choices.warn(path, made.warning)
     if (!program) throw new Error(`${choices.name(path)} can't be played: ${made.problem}.`)
-    const picked = rivPlayer([{ ...made, program }], [attributes.render])
-    rivCanvas = picked.build.endsWith('-sheet')
-    if (rivCanvas) choices.shareRiv(riv)
     how = () => programFor(it, { ...made, program })
-    all.src = filmUrl(it.name, program, put, serve, true)
-    if (!rivCanvas) all.src = rivLinkedUrl(all.src, { ...made, program })
+    all.src = rivLinkedUrl(filmUrl(it.name, program, put, serve, true), { ...made, program })
     if (program.score) all.sound = true
   }
   if (it.elements) {
@@ -544,5 +498,5 @@ export async function imported(path: string, query: string, choices: Choices, pu
   }
   const no = wanted ? undefined : auto ? () => noCss(choices, path) : backend ? `you asked for ${backend}` : riv && it.riv?.acts ? ACTS_RIV : ASK
   choices.tell(path, it, no, how, fonts, !!backend)
-  return { all, backend, auto: !!auto, riv: rivCanvas, rivLinked: !!riv && !rivCanvas }
+  return { all, backend, auto: !!auto, rivLinked: !!riv }
 }

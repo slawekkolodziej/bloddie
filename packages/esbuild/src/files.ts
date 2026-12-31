@@ -7,7 +7,7 @@ import type { Build } from './host.ts'
 /** What starts an import of them, in the code and the pages that the plugin writes. */
 const FILE = 'bloddie:file/'
 const SPACE = 'bloddie-file'
-const WORKER = /^(riv-)?worker\.js$/
+const WORKER = /^worker\.js$/
 
 export type Files = ReturnType<typeof files>
 

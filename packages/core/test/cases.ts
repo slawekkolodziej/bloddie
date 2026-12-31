@@ -34,7 +34,7 @@ export const cases: Record<string, Case> = {
   slides: { items: [item('slide.riv', 'css', { id: 'slide' }), item('idle.riv', 'css', { id: 'idle' })] },
   slide: { items: [item('slide.riv', 'compiled', { id: 'slide', render: 'raster' })] },
   door: { items: [item('door.riv', 'riv', { id: 'door' }), item('slide.riv', 'riv', { id: 'beside', render: 'raster' }), item('words.riv', 'nothing', { id: 'words' })] },
-  doorway: { items: [item('door.riv', 'riv', { id: 'door', render: 'canvas', priority: '' })] },
+  doorway: { items: [item('door.riv', 'riv', { id: 'door', priority: '' })] },
   // The player for them minds none of the others.
   neighbors: { items: [item('door.riv', 'riv', { id: 'door' }), item('line', 'compiled', { id: 'line' })] },
   // Theirs comes when the other is there.
@@ -77,7 +77,6 @@ document.querySelector('#there').innerHTML = markup(line, { id: 'line', autoplay
     ],
   },
   compiled: { items: [item('orbit', 'css', { id: 'a' }), item('line', 'compiled', { id: 'line' }), item('blur', 'compiled', { id: 'blur', render: 'raster' })] },
-  canvas: { items: [item('line', 'compiled', { id: 'line', render: 'canvas' })] },
   handler: { body: `<button onclick="document.getElementById('held').pause()">x</button>`, items: [item('orbit', 'css', { id: 'held' })] },
   // Another player and a photo of the app get a new `src`, but the animation does not.
   library: {
@@ -99,7 +98,6 @@ document.querySelector('button').onclick = () => import('lottie-web').then(({ de
   photo: { items: [item('photo', 'css', { id: 'css' }), item('photo', 'compiled', { id: 'compiled', render: 'raster' })] },
   // Its images come one after the other.
   album: { items: [item('album', 'compiled', { id: 'album', render: 'raster', priority: '' })] },
-  gallery: { items: [item('album', 'compiled', { id: 'gallery', render: 'canvas' })] },
   // The first frame backwards, as the picture has it, and as the player has it by itself.
   backwards: { items: [item('album', 'compiled', { id: 'picture', render: 'raster', direction: '-1' }), item('album', 'compiled', { id: 'player', render: 'raster', direction: '-1', still: 'none', speed: '0.001' })] },
   // Their pictures have smaller ones than they do.
@@ -170,12 +168,6 @@ document.querySelector('#here').innerHTML = markup(line, { id: 'line', autoplay:
 const asks = (file: string, render: string) => `import { markup } from 'MARKUP'
 import it from './${file}.json?bloddie&render=${render}'
 document.querySelector('#here').innerHTML += markup(it, { id: '${file}', autoplay: true, loop: true })`
-/** What draws the imports of an app, by what they ask for. */
-export const canvas: [Case, string[]][] = [
-  [{ script: asks('line', 'canvas'), body: '<div id="here" style="width:200px"></div>', items: [] }, ['canvas.js', 'clock.wasm']],
-  // One is enough: there is one player for all.
-  [{ script: `${asks('line', 'canvas')}\nimport './other.js'`, modules: { other: asks('orbit', 'raster') }, body: '<div id="here" style="width:200px"></div>', items: [] }, ['drawings.wasm', 'raster.js']],
-]
 
 const paint = (slot: string, value: string) => `const paint = (player) => player.setSlot('${slot}', { a: 0, k: ${value} })
 export const go = () => { const it = document.querySelector('#inked'); it.player?.info ? paint(it.player) : it.addEventListener('ready', () => paint(it.player)) }`

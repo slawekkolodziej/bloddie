@@ -1,7 +1,7 @@
 /** A typed face for the WebAssembly ABI (docs/abi.md). Nothing here knows about canvases or the page. */
 import { Cmd, filmMask, rivMask } from '../protocol.ts'
 import type { AnimationInfo } from '../types.ts'
-import { bit, expand, FILM_PARTS, loadActs, loadFilm, loadMachine, loadReel, once, parts, RICH_FILM, type Part } from './load.ts'
+import { bit, compileWasm, expand, FILM_PARTS, loadActs, loadFilm, loadMachine, loadReel, loadTranslate, once, parts, RICH_FILM, rivUrls, type Part } from './load.ts'
 import { ZIP } from './modules.ts'
 
 export interface Heap {
@@ -44,6 +44,7 @@ const NEEDS_ZIP = -6
 /** An instance of the core, and the way to add a module to it. */
 export interface Core {
   exports: Exports
+  wasmUrl?: string
   extend(part: Part): Promise<unknown>
 }
 
@@ -67,7 +68,9 @@ export const enum Tick {
 }
 
 /** An answer of the engine, as opposed to a trap: the engine is fine, the input is not. */
-export class EngineError extends Error {}
+export class EngineError extends Error {
+  override name = 'EngineError'
+}
 
 /** The engine no longer knows an animation it should know, which happens when it trapped before. */
 export class LostError extends Error {}
@@ -224,6 +227,7 @@ export class Engine extends Memory<Exports> {
   /** Bits of the modules that are there. */
   modules = 0
   #extend: Core['extend']
+  #wasmUrl: string | undefined
   #coming = new Map<Part, Promise<void>>()
   #h = 0n
   #shared = 0n
@@ -231,14 +235,21 @@ export class Engine extends Memory<Exports> {
   #reels = new Map<number, Promise<Engine>>()
   acts = () => Promise.all([loadActs(), loadMachine()])
 
-  constructor({ exports, extend }: Core) {
+  constructor({ exports, extend, wasmUrl }: Core) {
     super(exports)
     this.#extend = extend
+    this.#wasmUrl = wasmUrl
   }
 
   /** One shared raster.Renderer + dlist.List handle per worker instance across all compiled Lottie and Rive animations. */
   #pool() {
     return (this.#shared ||= this.x.tn_shared?.() ?? 0n)
+  }
+
+  /** Translates an uncompiled `.riv` file on demand and opens it in the unified reel reader. */
+  async riv(data: Uint8Array, machine?: boolean | string | null, sound?: boolean): Promise<Engine> {
+    const mod = await loadTranslate()
+    return mod.open(this, this.x, this.#pool(), rivUrls, this.#wasmUrl, data, machine, sound, loadReel, compileWasm)
   }
 
   /** Each reader owns its handles. All borrow this unified wasm instance and its installed modules. */

@@ -469,23 +469,18 @@ test('an element can change from a compiled file to one for the engine, and back
   expect(await page.locator('#a').evaluate((it) => it.shadowRoot!.querySelectorAll('canvas').length)).toBe(1)
 })
 
-const RIV = '<script type="module" src="/dist/riv.js"></script>'
-for (const [name, other] of [['bloddie/element', '<script type="module" src="/dist/element.js"></script>'], ['bloddie/riv', RIV], ['the element of a plugin', '<script type="module" src="/dist/plugins/element.js"></script>']])
+for (const [name, other] of [['bloddie/element', '<script type="module" src="/dist/element.js"></script>'], ['the element of a plugin', '<script type="module" src="/dist/plugins/element.js"></script>']])
   for (const first of [true, false])
     test(`it joins ${name} that comes ${first ? 'first' : 'later'}`, async ({ page }) => {
-      const rivs = other === RIV
-      const { wrong, dist } = await open(page, `${await tag('a', 'red.json')}${await tag('b', 'blue.json')}<bloddie-player id="c" src="/blue.json" autoplay loop></bloddie-player>${rivs ? '<bloddie-player id="door" src="/door.riv" width="100" height="100"></bloddie-player>' : ''}`, first ? other + PLAYER : PLAYER + other)
+      const { wrong, dist } = await open(page, `${await tag('a', 'red.json')}${await tag('b', 'blue.json')}<bloddie-player id="c" src="/blue.json" autoplay loop></bloddie-player><bloddie-player id="door" src="/door.riv" width="100" height="100"></bloddie-player>`, first ? other + PLAYER : PLAYER + other)
       for (const [id, what] of [['a', 'red'], ['b', 'blue'], ['c', 'blue']] as const) await moves(page, id).then(() => shows(page, id, what))
-      if (rivs) await expect.poll(() => page.locator('#door').evaluate((it: any) => !!it.player.info)).toBe(true)
+      await expect.poll(() => page.locator('#door').evaluate((it: any) => !!it.player.info)).toBe(true)
       expect(wrong).toEqual([])
       expect(dist()).toEqual(expect.arrayContaining(ENGINE))
-      expect(page.workers()).toHaveLength(rivs ? 2 : 1)
-      if (!rivs) return
+      expect(page.workers()).toHaveLength(1)
       // Each has a canvas to itself, whatever came before.
       const { src } = await get('red.json')
       for (const [next, what] of [[src, 'red'], ['/blue.json', 'blue'], ['/door.riv', ''], [src, 'red']] as const) {
-        // A reused canvas can still show the previous animation's last frame.
-        // Wait for this player, then check its pixels before swapping again.
         await page.locator('#c').evaluate((it, src) => new Promise<void>((done, fail) => {
           it.setAttribute('src', src)
           const player = (it as HTMLElementTagNameMap['bloddie-player']).player!

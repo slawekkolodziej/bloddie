@@ -66,8 +66,7 @@ Set the size with CSS, as for an image.
 
 | | |
 |---|---|
-| [`bloddie/element`](packages/player) | The `<bloddie-player>` tag |
-| [`bloddie/riv`](packages/rive#without-a-build) | The same tag for `.riv` files |
+| [`bloddie/element`](packages/player) | The `<bloddie-player>` tag for Lottie and `.riv` files |
 | [`bloddie`](packages/player#control-an-animation-from-a-script) | The player for scripts, on your own canvas |
 
 **4. For animations from a CMS or from your users:**

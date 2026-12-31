@@ -18,7 +18,7 @@ const COMPILED = shows('&render=raster')
 const ENGINE = shows('&render=engine')
 const RIV = shows('').replace('line.json', 'door.riv')
 /** Files that the plugin leaves alone. */
-const WHOLE = `import 'bloddie/riv'\nimport door from './door.riv'\nconst it = document.createElement('bloddie-player')\nit.src = new URL(door, document.baseURI).href\nit.style.width = '200px'\ndocument.body.append(it)`
+const WHOLE = `import 'bloddie/element'\nimport door from './door.riv'\nconst it = document.createElement('bloddie-player')\nit.src = new URL(door, document.baseURI).href\nit.style.width = '200px'\ndocument.body.append(it)`
 
 function make(name: string, files: Record<string, string>) {
   const { root, write } = site('esbuild', `${test.info().project.name}-${name}`, '', {})
@@ -75,7 +75,7 @@ for (const [kind, script] of [['compiled', COMPILED], ['engine', ENGINE], ['riv'
   })
 }
 
-test('.riv files that no build has seen play with bloddie/riv, in both', async ({ page }) => {
+test('.riv files that no build has seen play with bloddie/element, in both', async ({ page }) => {
   const { root, write } = make('whole', { 'main.js': WHOLE })
   write('door.riv', bell(chirp(1)))
   await page.addInitScript(tape)
@@ -103,9 +103,9 @@ test.describe('without a browser', () => {
     for (const [browser, server] of [['dist', 'server'], ['bun', 'bun-server']] as const) {
       expect(files(server)).toEqual(['main.js', expect.stringMatching(/^line-\w+\.bin$/)].sort())
       expect(files(browser)).toEqual(expect.arrayContaining(files(server)))
-      expect(files(browser).filter((file) => file.endsWith('.wasm'))).toHaveLength(1)
+      expect(files(browser).some((file) => /engine-\w+\.wasm$/.test(file))).toBe(true)
       const { line } = await import(`${root}${server}/main.js`)
-      expect(line.src).toBe(`/files/${files(server).find((file) => file.endsWith('.bin'))}`)
+      expect(line.src.split('#')[0]).toBe(`/files/${files(server).find((file) => file.endsWith('.bin'))}`)
     }
   })
 
@@ -115,16 +115,16 @@ test.describe('without a browser', () => {
     const wasm = (result: esbuild.BuildResult) => Object.keys(result.metafile!.outputs).filter((file) => file.endsWith('.wasm')).map((file) => file.replace(/^.*\/|-.*/g, ''))
     const again = () => listen(() => context.rebuild()).then(([result]) => result)
     try {
-      expect(wasm(await again())).toEqual(['lines'])
+      const unified = ['acts', 'drawings', 'engine', 'expr', 'fx', 'images', 'lines', 'machine', 'original', 'rare', 'reel', 'riv', 'riv', 'riv', 'riv', 'riv', 'riv', 'riv', 'shapes', 'sound', 'text', 'warp', 'zip']
+      expect(wasm(await again()).sort()).toEqual(unified)
       write('main.js', `${COMPILED}\nimport './door.riv?bloddie'`)
-      // The mixed page gets the base and two patches, plus both full builds as fallbacks.
-      expect(wasm(await again()).sort()).toEqual(['acts', 'acts', 'base', 'lines', 'lines.patch'])
+      expect(wasm(await again()).sort()).toEqual(unified)
       write('main.js', `${COMPILED}\nimport './blur.json?bloddie&render=raster'`)
-      expect(wasm(await again())).toEqual(['all'])
+      expect(wasm(await again()).sort()).toEqual(unified)
       write('main.js', `${COMPILED}\nimport './blur.json?bloddie&render=engine'`)
-      expect(wasm(await again()).sort()).toEqual(['engine', 'expr', 'film', 'fx', 'images', 'machine', 'original', 'outlines', 'rare', 'shapes', 'sound', 'text', 'warp', 'zip'])
+      expect(wasm(await again()).sort()).toEqual(unified)
       write('main.js', COMPILED)
-      expect(wasm(await again())).toEqual(['lines'])
+      expect(wasm(await again()).sort()).toEqual(unified)
       expect(files().length).toBeGreaterThan(3)
     } finally {
       await context.dispose()
@@ -167,8 +167,8 @@ test.describe('without a browser', () => {
       expect(said.match(/^HTML <!doctype html>/gim), name).toHaveLength(2)
       expect(said, name).not.toMatch(/bloddie\.invalid|bloddie:|data-bloddie-files|data-compiled/)
     }
-    expect(readFileSync(`${root}dist/deep/page.html`, 'utf8')).toMatch(/src="\.\.\/line-\w+\.bin"/)
-    expect(readFileSync(`${root}named/deep/page.html`, 'utf8')).toMatch(/src="\/x\/files\/line\.\w+\.bin"/)
+    expect(readFileSync(`${root}dist/deep/page.html`, 'utf8')).toMatch(/src="\.\.\/line-\w+\.bin(?:#[^"]*)?"/)
+    expect(readFileSync(`${root}named/deep/page.html`, 'utf8')).toMatch(/src="\/x\/files\/line\.\w+\.bin(?:#[^"]*)?"/)
     expect(files().filter((file) => file.endsWith('.bin'))).toHaveLength(1)
   })
 })

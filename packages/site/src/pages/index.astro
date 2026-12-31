@@ -28,8 +28,6 @@ import { HIGH, type Layers, tubes } from '../../animations/count-layers.ts'
 import { blood, repository } from '../data/links.ts'
 import { collected, cost, measures, over, parts, player, results } from '../data/numbers.ts'
 import { bundlers, direct, frameworks } from '../data/snippets.ts'
-import { workerFor } from '../../../core/src/program.ts'
-import { workerOf } from '../../../tiny/parts.ts'
 import { playerSizes } from '../../scripts/player-sizes.ts'
 import { samples } from '../data/samples.ts'
 
@@ -54,7 +52,7 @@ const heights = (it: Layers) => `--css:${(it.css / HIGH).toFixed(4)};--rest:${(i
 /** Two pages that load, with what has been measured of them. */
 const visits = [{ name: 'bloddie', ours: true, ...cost.raster }, { name: 'lottie-web', ours: false, ...cost.lottie }]
 const seconds = (ms: number) => `${(ms / 1000).toFixed(2)} s`
-const { players } = playerSizes(workerOf, workerFor), kb = (build: string) => Math.round(players[build]!.reduce((sum, [, bytes]) => sum + bytes, 0) / 1024)
+const { players } = playerSizes(), kb = (build: string) => Math.round(players[build]!.reduce((sum, [, bytes]) => sum + bytes, 0) / 1024)
 /** What a state machine and sound add to the player. */
 const machine = kb('lines-acts') - kb('lines'), sound = kb('lines-sound') - kb('lines')
 const needs = parts(kb), riv = Object.keys(players).filter((it) => /^(reel|acts)-/.test(it) && !it.endsWith('-sound')).map(kb)
