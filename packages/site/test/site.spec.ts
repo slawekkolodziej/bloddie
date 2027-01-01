@@ -101,7 +101,7 @@ test('without JavaScript there are pictures, all texts and no dead buttons', asy
     await expect(it).toBeVisible()
   }
   for (const panel of await page.locator('[role=tabpanel]').all()) await expect(panel).toBeVisible()
-  for (const button of ['#clog', '#squash', '.trial', '[role=tab] >> nth=0']) await expect(page.locator(button)).toBeHidden()
+  for (const button of ['#clog', '.trial', '[role=tab] >> nth=0']) await expect(page.locator(button)).toBeHidden()
   const pictures = await page.locator('bloddie-player img').count()
   expect(pictures).toBeGreaterThan(40)
   await page.context().close()
@@ -177,7 +177,7 @@ test('with a clogged main thread one group goes on, and the other stands still',
     await page.locator('#clog').click()
     const row = page.locator(`[data-group=${group}] td`)
     await expect(row.last()).toHaveText(/s$/, { timeout: 15_000 })
-    return (await row.allTextContents()).map((text) => (text.endsWith(' s') ? 1000 : 1) * parseFloat(text)) as [number, number, number]
+    return (await row.allTextContents()).map((text) => (text.endsWith(' s') ? 1000 : 1) * parseFloat(text)) as [number, number]
   }
   const ours = await measure('medicine')
   expect(loaded.filter((it) => /lottie\.|placebo/.test(it))).toEqual([])
@@ -186,12 +186,11 @@ test('with a clogged main thread one group goes on, and the other stands still',
   // Only one of them plays.
   await expect(page.locator('.germ >> nth=0')).toBeHidden()
   const theirs = await measure('placebo')
-  expect(theirs[0]).toBeGreaterThan(5)
   // On a busy machine the first frame after it may have a time within it.
-  expect(theirs[1]).toBeLessThanOrEqual(1)
-  expect(theirs[2]).toBeGreaterThanOrEqual(1900)
+  expect(theirs[0]).toBeLessThanOrEqual(1)
+  expect(theirs[1]).toBeGreaterThanOrEqual(1900)
   // Firefox sometimes holds the worker up, too. The others get to 60 if the machine has nothing else to do.
-  if (browserName !== 'firefox') { expect(ours[1]).toBeGreaterThan(10); expect(ours[2]).toBeLessThan(1000) }
+  if (browserName !== 'firefox') { expect(ours[0]).toBeGreaterThan(10); expect(ours[1]).toBeLessThan(1000) }
   await page.getByRole('button', { name: 'medicine' }).click()
   await expect(page.locator('.placebo')).toHaveCount(0)
   await draws(page.locator('.germ >> nth=0'))
@@ -205,7 +204,7 @@ test('neither tabs nor the result of the trial move what is below', async ({ pag
     await page.setViewportSize({ width, height: 900 })
     const places = () => page.evaluate(() => [...document.querySelectorAll('#benchmarks, #use, #plays')].map((it) => Math.round(it.getBoundingClientRect().top + scrollY)))
     const before = await places()
-    await page.locator('#clogged').evaluate((it) => { it.dataset.was = it.textContent!; it.textContent = 'The main thread was clogged for 2.0 s. In that time, Bloddie drew 147 frames. Now try the placebo.' })
+    await page.locator('#clogged').evaluate((it) => { it.dataset.was = it.textContent!; it.textContent = 'Bloddie kept moving (120 frames). Now switch to lottie-web.' })
     expect(await places(), `${width} px`).toEqual(before)
     await page.locator('#clogged').evaluate((it) => { it.textContent = it.dataset.was! })
     const sections = () => page.evaluate(() => ['#pulse', '#build', '#use', '#plays'].map((it) => Math.round(document.querySelector(it)!.getBoundingClientRect().top + scrollY)))

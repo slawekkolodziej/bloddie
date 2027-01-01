@@ -1,6 +1,7 @@
 /** What the page does itself: tabs, and the things that visitors can poke. All of it waits for them. */
 import type { Player } from 'bloddie'
 import { HELD } from '../../animations/mark-times.ts'
+import { PULSE_LOOP, PULSE_STOPS } from '../../animations/pulse-times.ts'
 import { name } from './mark.ts'
 import type { Placebo } from './placebo.ts'
 import { voice } from './voice.ts'
@@ -74,25 +75,79 @@ seen(singer, (is) => {
   if (is && !still.matches) nods = setInterval(tell, 1000, 'beat') as unknown as number
 })
 
-// The heart: 60 beats a minute, and more for who scrolls. It calms down slowly.
-const pulse = by('pulse'), rate = by('rate')
-let visible = false, last = scrollY, speed = 1, calming = 0
-seen(pulse, (is) => { visible = is; last = scrollY })
-const beat = () => {
-  pulse.player?.setSpeed(speed)
-  rate.textContent = `${Math.round(speed * 60)} bpm`
-}
+// The heart: jogs along a 12-beat loop, speeds up on scroll, cools back down, and after a sprint stops at the nearest
+// checkpoint (`384`, `768`, or `1152`) to play the matching panting rest with the exact same ECG line offset — zero cut.
+const pulse = by('pulse')
+const MAX_SPEED = 2.8, FATIGUE_LIMIT = 360, SCROLL_PAUSE_MS = 280, MAX_SCROLL_STEP = 350
+type Stop = (typeof PULSE_STOPS)[number]
+let visible = false, last = scrollY, speed = 1, fatigue = 0, calming = 0, pauseTimer = 0
+let currentFrame = 0, pendingStop: Stop | undefined, restingStop: Stop | undefined
+seen(pulse, (is) => {
+  visible = is
+  last = scrollY
+  if (!is) {
+    clearTimeout(pauseTimer)
+    fatigue = 0
+  }
+})
 const calm = () => {
-  speed = speed < 1.03 ? 1 : 1 + (speed - 1) * 0.8
-  beat()
-  if (speed === 1) { clearInterval(calming); calming = 0 }
+  speed = speed < 1.03 ? 1 : 1 + (speed - 1) * 0.82
+  if (!restingStop) pulse.player?.setSpeed(speed)
+  if (speed === 1) {
+    clearInterval(calming); calming = 0
+    if (!pendingStop) fatigue = 0
+  }
 }
+const scheduleStop = () => {
+  if (pendingStop || restingStop || !visible || !pulse.player) return
+  fatigue = 0
+  // Pick the nearest checkpoint ahead; falling back to `1152` ensures `stop.at >= currentFrame` so `set` never rewinds.
+  const stop = PULSE_STOPS.find(({ at }) => at > currentFrame + 12) ?? PULSE_STOPS.at(-1)!
+  pendingStop = stop
+  // Narrow the end of the segment to `stop.at` without seeking — `set_segment` preserves `currentFrame` seamlessly.
+  pulse.player.set({ segment: [0, stop.at], loop: false })
+}
+pulse.addEventListener('frame', (event) => {
+  currentFrame = (event as CustomEvent<number>).detail
+})
+pulse.addEventListener('complete', () => {
+  if (pendingStop && pulse.player) {
+    const stop = pendingStop
+    pendingStop = undefined
+    restingStop = stop
+    clearInterval(calming); calming = 0
+    speed = 1
+    // Pixel-for-pixel identical ECG line offset and stride phase to `stop.at`.
+    pulse.player.set({ segment: [...stop.rest], loop: false, speed: 1 })
+    pulse.player.seek(stop.rest[0])
+    pulse.play()
+  } else if (restingStop && pulse.player) {
+    const resume = restingStop.resume
+    restingStop = undefined
+    // Pixel-for-pixel identical ECG line offset and stride phase to `stop.rest[1]`.
+    pulse.player.set({ segment: [0, PULSE_LOOP], loop: true, speed: 1 })
+    pulse.player.seek(resume)
+    if (!still.matches) pulse.play()
+  }
+})
 addEventListener('scroll', () => {
   const by = Math.abs(scrollY - last)
   last = scrollY
-  if (!visible || still.matches) return
-  speed = Math.min(3, speed + by / 900)
-  calming ||= setInterval(calm, 250) as unknown as number
+  // Ignore instant anchor or test jumps; only real scrolling tires the runner.
+  if (!visible || still.matches || restingStop || by > MAX_SCROLL_STEP) return
+  // If scrolling resumes before reaching the checkpoint, reopen the full 12-beat loop without cutting.
+  if (pendingStop) {
+    pendingStop = undefined
+    pulse.player?.set({ segment: [0, PULSE_LOOP], loop: true })
+  }
+  speed = Math.min(MAX_SPEED, speed + by / 500)
+  pulse.player?.setSpeed(speed)
+  calming ||= setInterval(calm, 200) as unknown as number
+  fatigue += by * Math.max(0, speed - 1.25)
+  clearTimeout(pauseTimer)
+  pauseTimer = setTimeout(() => {
+    if (fatigue >= FATIGUE_LIMIT) scheduleStop()
+  }, SCROLL_PAUSE_MS) as unknown as number
 }, { passive: true })
 
 // Two pages that load again, four times slower than they did.
@@ -155,14 +210,10 @@ dish.addEventListener('pointerdown', ({ clientX, clientY }) => {
   }
   squash(best)
 })
-by('squash').onclick = () => {
-  const alive = germs.filter((germ) => !gone.has(germ))
-  squash(alive[Math.floor(Math.random() * alive.length)])
-}
 
 // The trial. Both groups are counted alike: one of the germs says which frame it draws, so what lies between two of those
 // is how long nothing new was drawn.
-const trial = by('trial'), clog = by<HTMLButtonElement>('clog'), clogged = by('clogged'), alive = by('alive')
+const trial = by('trial'), clog = by<HTMLButtonElement>('clog'), clogged = by('clogged')
 const groups = [...trial.querySelectorAll<HTMLButtonElement>('.groups button')]
 let placebo: Placebo | undefined, shown = false
 /** A frame has the time of the refresh it is for, so those next to the clog may seem to be in it, in seconds. */
@@ -180,7 +231,7 @@ async function assign(group: string) {
     button.ariaBusy = 'true'
     try {
       placebo = await (await import('./placebo.ts')).give(germs)
-      clogged.textContent = 'Now lottie-web draws the germs. Clog the main thread again.'
+      clogged.textContent = 'Now run the heavy script with lottie-web.'
     } catch {
       clogged.textContent = 'lottie-web could not be loaded.'
       return assign('medicine')
@@ -191,7 +242,7 @@ async function assign(group: string) {
   } else {
     placebo?.end()
     placebo = undefined
-    clogged.textContent = 'Bloddie draws the germs again.'
+    clogged.textContent = 'Bloddie is active again.'
   }
   dish.classList.toggle('control', !!placebo)
   germs.forEach((germ) => only(germ.player, !placebo))
@@ -203,6 +254,7 @@ trial.querySelector('.groups')!.addEventListener('click', ({ target }) => {
 
 clog.onclick = async () => {
   clog.disabled = true
+  clog.textContent = 'running…'
   const index = germs.findIndex((germ) => !gone.has(germ)), germ = germs[index]!, speed = Number(germ.getAttribute('speed'))
   /** When frames were drawn, in seconds of the animation. */
   const drawn: number[] = []
@@ -214,12 +266,10 @@ clog.onclick = async () => {
   }
   const item = placebo?.items[index], hear = (event: Event) => note((event as CustomEvent<number>).detail)
   const stop = item ? item.addEventListener('enterFrame', ({ currentTime }) => note(currentTime)) : (germ.addEventListener('frame', hear), () => germ.removeEventListener('frame', hear))
-  clogged.textContent = 'Taking the pulse first …'
-  await wait(1000)
-  const rate = (drawn.length - 1) / time, begin = time, from = performance.now()
-  clogged.textContent = 'Clogged.'
-  // Until that text is there. Firefox often stops the canvases of workers for good if a page gets stuck right after a click.
-  await wait(60)
+  clogged.textContent = 'Running heavy script…'
+  // Capture a baseline frame and let the browser paint the updated button before blocking.
+  await wait(120)
+  const begin = time, from = performance.now()
   const start = performance.now(), before = time
   while (performance.now() - start < CLOG);
   const end = performance.now(), long = (end - start) / 1000
@@ -234,18 +284,15 @@ clog.onclick = async () => {
   const gaps = drawn.map((it, i) => (i && it > before ? it - drawn[i - 1]! : 0))
   const longest = Math.max(...gaps, behind > 0.1 ? behind : 0), frames = drawn.filter((it) => it > before + EDGE && it < before + long - EDGE).length
   const group = placebo ? 'placebo' : 'medicine', cells = trial.querySelectorAll(`[data-group=${group}] td`)
-  ;[`${Math.round(rate)} fps`, `${Math.round(frames / (long - 2 * EDGE))} fps`, longest < 1 ? `${Math.round(longest * 1000)} ms` : `${longest.toFixed(1)} s`].forEach((text, i) => { cells[i]!.textContent = text })
-  clogged.textContent = `The main thread was clogged for ${long.toFixed(1)} s. In that time, ${placebo ? 'lottie-web' : 'Bloddie'} drew ${frames} frames.${placebo ? '' : ' Now try the placebo.'}`
+  ;[`${Math.round(frames / (long - 2 * EDGE))} fps`, longest < 1 ? `${Math.round(longest * 1000)} ms` : `${longest.toFixed(1)} s`].forEach((text, i) => { cells[i]!.textContent = text })
+  clogged.textContent = placebo
+    ? `lottie-web froze for ${longest.toFixed(1)} s (${frames} frames).`
+    : `Bloddie kept moving (${frames} frames). Now switch to lottie-web.`
+  clog.textContent = 'run heavy script'
   clog.disabled = false
 }
-// Its clock stops with it. That is all it is there for.
-let ticking = 0
-const born = performance.now()
 seen(dish, (is) => {
-  clearInterval(ticking)
   if (still.matches) return
-  if (is) ticking = setInterval(() => { alive.textContent = ((performance.now() - born) / 1000).toFixed(1) }, 100) as unknown as number
-  // The others do that by themselves.
   if (shown !== is) placebo?.items.forEach((it) => (is ? it.play() : it.pause()))
   shown = is
 })

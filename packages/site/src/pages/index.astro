@@ -25,6 +25,7 @@ import Nav from '../components/Nav.astro'
 import Page from '../components/Page.astro'
 import Tabs from '../components/Tabs.astro'
 import { HIGH, type Layers, tubes } from '../../animations/count-layers.ts'
+import { PULSE_LOOP } from '../../animations/pulse-times.ts'
 import { blood, repository } from '../data/links.ts'
 import { collected, cost, measures, over, parts, player, results } from '../data/numbers.ts'
 import { bundlers, direct, frameworks } from '../data/snippets.ts'
@@ -147,7 +148,7 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
           <li class="is-compiled">
             <Bloddie src={cells} data-name="cells" autoplay loop role="img" aria-label="Under a microscope: red blood cells drift by while a stern white one follows a germ." width={260} height={260} />
             <h3>compiled</h3>
-            <p>The build does the math in advance, so the player only has to draw.</p>
+            <p>The build does the math in&nbsp;advance, so the player only has to&nbsp;draw.</p>
             <dl><div><dt>animation file</dt><dd><data value="cells.json"></data> → <data value="cells.size"></data><small>after optimization</small></dd></div><div><dt>shared player</dt><dd>{player} KB</dd></div><div><dt>modules</dt><dd>none</dd></div></dl>
           </li>
           <li class="is-compiled">
@@ -180,16 +181,30 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
 
     <section aria-labelledby="sample" class="lying">
       <div class="slide" id="slide" data-to={`${base}/try${html}`}>
+      <svg class="shade" aria-hidden="true">
+        <defs>
+          <pattern id="slide-hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2="10" stroke="#3b322d" stroke-width="2.8" />
+          </pattern>
+          <mask id="slide-mask">
+            <rect width="100%" height="100%" rx="14" fill="white" />
+            <rect class="lit" width="100%" height="100%" rx="88" fill="black" />
+            <rect class="lit-top" width="100%" height="60%" fill="black" />
+            <rect class="lit-left" width="70%" height="100%" fill="black" />
+          </mask>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#slide-hatch)" mask="url(#slide-mask)" />
+      </svg>
       <div class="about">
         <h2 id="sample">bring a sample</h2>
-        <p>Drop an animation here to see it before and after, with all sizes, and next to other players.</p>
+        <p>Drop an&nbsp;animation here to&nbsp;see it before and after, with all sizes, and next to&nbsp;other players.</p>
         <p>Everything runs in your browser. Nothing is uploaded.</p>
       </div>
       <div class="bring">
         <p class="big">What would Bloddie make of yours?</p>
         <p class="actions"><label class="push pick hint"><input type="file" id="mine" accept=".json,.lottie,.tgs,.riv,application/json" />pick a file</label><a class="push nojs" href={`${base}/try${html}`}>open the lab</a></p>
-        <p class="fine hint">A <code>.json</code>, <code>.lottie</code>, <code>.tgs</code> or <code>.riv</code> file. <span id="lost" role="status"></span></p>
-        <p class="ready hint">No file at hand? Try one of ours: {Object.entries(samples).map(([id, { name }], i) => <>{i > 0 && ', '}<a href={`${base}/try${html}#${id}`}>{name}</a></>)}.</p>
+        <p class="fine hint">A&nbsp;<code>.json</code>, <code>.lottie</code>, <code>.tgs</code> or <code>.riv</code>&nbsp;file. <span id="lost" role="status"></span></p>
+        <p class="ready hint">No file at hand? Try one of&nbsp;ours: {Object.entries(samples).map(([id, { name }], i) => <>{i > 0 && ', '}<a href={`${base}/try${html}#${id}`}>{name}</a></>)}.</p>
       </div>
       </div>
     </section>
@@ -220,21 +235,18 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
           </figure>
         ))}
         <p class="actions"><button type="button" class="push" id="visit">load both again</button><span class="clock" aria-hidden="true">page clock: <b id="page-clock">{seconds(Math.max(cost.raster.ms, cost.lottie.ms))}</b></span></p>
-        <p class="fine">The same page on a slow phone, played back at a quarter of the speed. Both start to move at the same time, while Bloddie shows the first frame half a second earlier, with the text. Measured in Chromium (CPU slowed down 4×, 1.6 Mbit/s, empty cache).</p>
+        <p class="fine">The same page on a&nbsp;slow phone, played back at a&nbsp;quarter of the speed. Both start to&nbsp;move at the same time, while Bloddie shows the first frame half a&nbsp;second earlier, with the text. Measured in Chromium (CPU slowed down 4×, 1.6 Mbit/s, empty cache).</p>
       </div>
     </section>
 
     <figure class="run">
-      <Bloddie src={pulse} data-name="pulse" id="pulse" autoplay loop fit="cover" align="0.31 1" role="img" aria-label="A heart with a sweatband jogs along its own cardiogram and jumps over the beats, of which no two are alike." width={3840} height={384} />
-      <figcaption><span id="rate">60 bpm</span><span class="hint"> · scroll to raise the pulse</span></figcaption>
+      <Bloddie src={pulse} data-name="pulse" id="pulse" autoplay loop segment={`0,${PULSE_LOOP}`} fit="cover" align="0.31 1" role="img" aria-label="A heart with a sweatband jogs along its own cardiogram and jumps over the beats, of which no two are alike." width={3840} height={384} />
     </figure>
 
     <section aria-labelledby="idle" class="test">
       <div class="about">
-        <h2 id="idle">a steady pulse</h2>
-        <p>Your page stays responsive while animations play, and they keep playing while your page is busy.</p>
-        <p>Every germ in this dish is an animation, <strong>37</strong> in all. A worker draws them, so the main thread stays free.</p>
-        <p><span class="hint">Click a germ to <button type="button" class="link" id="squash">squash it</button>. It grows back.</span></p>
+        <h2 id="idle">a closer look</h2>
+        <p>Every germ in this dish is its own animation. Run a&nbsp;heavy script for two seconds and see which player keeps them moving.</p>
       </div>
       <div class="lab">
         <div class="dish" id="dish">
@@ -243,22 +255,20 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
           ))}
         </div>
         <div class="trial" id="trial">
-          <h3>a small clinical trial</h3>
-          <p class="what">The button clogs the main thread of this page for <strong>two seconds</strong>, as a heavy script would. Do the germs keep moving?</p>
           <div class="groups" role="group" aria-label="Which player draws the germs">
             <button type="button" aria-pressed="true" value="medicine"><b>medicine</b> bloddie</button>
             <button type="button" aria-pressed="false" value="placebo"><b>placebo</b> {control}</button>
           </div>
-          <p class="actions"><button type="button" class="push" id="clog">clog the main thread</button><span class="clock" aria-hidden="true">main thread clock: <b id="alive">0.0</b> s</span></p>
-          <p class="room" data-room="The main thread was clogged for 2.0 s. In that time, Bloddie drew 120 frames. Now try the placebo."><span id="clogged" role="status">Press the button to start.</span></p>
+          <p class="actions"><button type="button" class="push" id="clog">run heavy script</button></p>
+          <p class="room" data-room="Bloddie kept moving (120 frames). Now switch to lottie-web."><span id="clogged" role="status">Try Bloddie first.</span></p>
           <table class="list">
-            <thead><tr><th scope="col">player</th><th scope="col">before</th><th scope="col">clogged</th><th scope="col">longest freeze</th></tr></thead>
+            <thead><tr><th scope="col">player</th><th scope="col">while busy</th><th scope="col">longest freeze</th></tr></thead>
             <tbody>
-              <tr class="ours" data-group="medicine"><th scope="row">bloddie</th><td>–</td><td>–</td><td>–</td></tr>
-              <tr data-group="placebo"><th scope="row">lottie-web</th><td>–</td><td>–</td><td>–</td></tr>
+              <tr class="ours" data-group="medicine"><th scope="row">bloddie</th><td>–</td><td>–</td></tr>
+              <tr data-group="placebo"><th scope="row">lottie-web</th><td>–</td><td>–</td></tr>
             </tbody>
           </table>
-          <p class="fine">Frames per second, counted live in your browser. Your display sets the limit, often 60 or 120. Both players draw the same germs at the same size, but <span class="whole">lottie-web</span> does it on the main thread, so it freezes together with it. <span class="fox">In Firefox, the germs may freeze with Bloddie, too: its worker keeps drawing, but Firefox does not show it.</span></p>
+          <p class="fine">Bloddie draws in the background, so heavy JavaScript doesn't freeze your animations. <span class="fox">In Firefox, the germs may freeze with Bloddie, too: its worker keeps drawing, but Firefox does not show it.</span></p>
         </div>
         <p class="calm">You asked for less motion, so these stand still.</p>
       </div>
@@ -268,11 +278,11 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
       <div class="about">
         <h2 id="benchmarks">benchmarks</h2>
         <p>Bloddie shows the first frame and starts to move sooner than the others, and uses less CPU, GPU and memory. With Rive files, it wins every column.</p>
-        <p>Bloddie ships one player and loads extra modules only for features an animation uses. Whenever an animation can become pure CSS, the build does that automatically, with no player at all.</p>
+        <p>Bloddie ships one player and loads extra modules only for features an&nbsp;animation uses. Whenever an&nbsp;animation can become pure CSS, the build does that automatically, with no player at all.</p>
         <p>Don't take our word for it. <a href={`${base}/benchmark${html}#yourself`}>Run them on your own device</a>.</p>
       </div>
       <div>
-      <Tabs id="numbers" label="Benchmarks" tabs={{ 'lottie-css': 'css', lottie: 'lottie', 'lottie-full': 'effects', rive: 'rive' }}>
+      <Tabs id="numbers" label="Benchmarks" tabs={{ 'lottie-css': 'lottie, css', lottie: 'lottie, simple', 'lottie-full': 'lottie, effects', rive: 'rive' }}>
         {(['lottie-css', 'lottie', 'lottie-full', 'rive'] as const).map((format) => {
           const keep = format === 'lottie-css' || format === 'lottie' ? ['built', 'lottie-light', 'dotlottie'] : format === 'lottie-full' ? ['built', 'lottie-svg', 'dotlottie'] : null
           const rows = results[format].filter(({ name }) => !keep || keep.includes(name))
@@ -310,8 +320,8 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
       <div class="about">
         <h2 id="plays">compatibility</h2>
         <p>Bloddie plays most of what After Effects can export to Lottie.</p>
-        <p>Rive is not that far yet: about {Math.round(collected.rive.light / 10)} in 10 files work today. If yours doesn't, the build tells you why.</p>
-        <p><a class="out" href={`${repository}/blob/main/docs/support.md`}>Every feature, next to other players</a></p>
+        <p>Rive is not that far yet: about {Math.round(collected.rive.light / 10)}&nbsp;in&nbsp;10 files work today. If yours doesn't, the build tells you why.</p>
+        <p><a class="out" href={`${repository}/blob/main/docs/support.md`}>Every feature, next to other&nbsp;players</a></p>
         <h3>browsers</h3>
         <p>Chrome and Edge 103, Firefox 114, Safari 16.4, or later. That is every version since the summer of 2023.</p>
       </div>
@@ -355,14 +365,14 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
     <section aria-labelledby="hood">
       <div class="about"><h2 id="hood">under the hood</h2></div>
       <div class="hood">
-        <p>The compiler and the players are written in <a class="out" href={blood}>Blood</a> and compiled to WebAssembly. The same compiler runs in your build, on your server, and in your browser when you <a href={`${base}/try${html}`}>try a file</a>. <a class="out" href={`${repository}/blob/main/docs/architecture.md`}>How it fits together</a></p>
+        <p>The compiler and the player are written in&nbsp;<a class="out" href={blood}>Blood</a> and compiled to&nbsp;WebAssembly. The same compiler runs in&nbsp;your build, on&nbsp;your server, and&nbsp;in&nbsp;your browser when you <a href={`${base}/try${html}`}>try a&nbsp;file</a>. <a class="out" href={`${repository}/blob/main/docs/architecture.md`}>How it fits together</a></p>
       </div>
     </section>
 
     <section aria-labelledby="more" class="more">
       <div class="about">
-        <h2 id="more">the sea below is a rive file</h2>
-        <p>The build compiled it, together with its state machine. <span class="hint">Go on, play with it.</span></p>
+        <h2 id="more">possible side effects</h2>
+        <p>We're still looking for them. Below you'll find a&nbsp;compiled Rive file, state machine and all. <span class="hint">It should be all good. Go on, play with it.</span></p>
       </div>
     </section>
   </main>

@@ -14,7 +14,7 @@ html { background: var(--ink); scroll-behavior: smooth; -webkit-text-size-adjust
 body { color: var(--bone); font: 400 15px/25px Spline, Before, monospace; font-variant-ligatures: none; overflow-x: hidden; min-width: 320px }
 h1, h2, h3 { font: inherit }
 p, li, figcaption, caption { text-wrap: pretty }
-h2 { font-size: 19px; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 14px }
+h2 { font-size: 26px; line-height: 32px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 14px }
 a { color: var(--red); text-underline-offset: 4px; text-decoration-thickness: 1px; text-decoration-color: var(--dark) }
 a:hover { color: var(--bone); text-decoration-color: var(--red) }
 a.out { white-space: nowrap }
@@ -88,11 +88,9 @@ pre u, .box a { text-decoration: none; color: #f0475c }
 pre b { font-weight: 400; color: #d8b9a4 }
 
 /* The runner */
-.run { margin: 90px 0 -60px; position: relative }
+.run { margin: 72px 0 -48px; position: relative }
 /* The picture is 3840 wide. In a wider window it has to grow, and then its box does, too: what jumps must never be cut. */
 .run bloddie-player { height: max(384px, 10vw); width: 100% }
-.run figcaption { max-width: 1360px; margin: auto; padding: 6px 48px 0 }
-#rate { color: var(--red) }
 
 /* Sections */
 section { max-width: 1360px; margin: 150px auto 0; padding: 0 48px; display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 56px }
@@ -171,11 +169,14 @@ section { max-width: 1360px; margin: 150px auto 0; padding: 0 48px; display: gri
 .js .outcomes .hint { display: block; padding-top: 10px }
 
 /* Where one brings a file. All of the page takes it. */
-.slide { --shade-x: 34px; --shade-y: 26px; --shade-cut: 66px; background: var(--box); padding: 48px 88px 66px 40px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 26px 56px }
+.slide { background: var(--box); border-radius: 18px; padding: 48px 88px 64px 40px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 26px 56px }
 .slide .about { display: block }
 .bring { display: grid; gap: 20px; justify-items: start; align-content: start }
-/* Shaded on the right and below, as the machine at the top. Anchored bottom-right so the diagonal cut always sits cleanly between strokes. */
-.slide::after { content: ""; position: absolute; inset: 6px; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M-3 15L15 -3M-3 3L3 -3M9 15L15 9' stroke='%23332b27' stroke-width='2.4'/%3E%3C/svg%3E") 100% 100% / 12px 12px; clip-path: polygon(calc(100% - var(--shade-x)) 0, 100% 0, 100% 100%, 0 100%, 0 calc(100% - var(--shade-y)), calc(100% - var(--shade-x) - var(--shade-cut)) calc(100% - var(--shade-y)), calc(100% - var(--shade-x)) calc(100% - var(--shade-y) - var(--shade-cut))) }
+/* Cast shadow from the top-left, like the machine and test tubes: slim along the right and bottom, curving smoothly into the bottom-right corner and stopping before the far corners at 45°. */
+.slide .shade { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); pointer-events: none; clip-path: polygon(100% 18%, 100% 100%, 18% 100%, calc(18% + 30px) calc(100% - 30px), 50% 50%, calc(100% - 36px) calc(18% + 36px)) }
+.slide .lit { transform: translate(-26px, -16px) }
+.slide .lit-top { transform: translate(-26px, -16px) }
+.slide .lit-left { transform: translate(-26px, -16px) }
 .slide .fine, .slide .actions { margin: 0 }
 .slide #lost { color: var(--red) }
 .js .slide .hint { display: block }
@@ -194,14 +195,13 @@ dd { margin: 0 0 10px; font-size: 26px; line-height: 32px; font-weight: 600; col
 .push[disabled] { cursor: wait }
 .actions { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 14px }
 .lab { align-items: start }
-.trial h3 { text-transform: uppercase; letter-spacing: .06em; margin-bottom: 10px }
 .trial p { margin-bottom: 14px }
 .trial .list { font-size: 14px; table-layout: fixed }
 .trial .list th { vertical-align: bottom }
-.trial .list th:first-child { width: 31% }
+.trial .list th:first-child { width: 38% }
 .trial .list :is(th, td) { padding-right: 0 }
 .trial .list :is(td, th + th) { text-align: right }
-.groups { display: flex; margin: 20px 0 18px }
+.groups { display: flex; margin: 0 0 18px }
 .groups button { position: relative; flex: 1; padding: 8px 14px 10px; font-size: 13px; line-height: 20px; color: var(--grey); background: var(--box) }
 /* Only if it takes long enough to wonder. */
 .groups [aria-busy=true]::after { content: ""; position: absolute; top: 12px; right: 12px; width: 9px; height: 9px; border: 2px solid; border-right-color: transparent; border-radius: 50%; animation: turn .8s linear infinite, late .3s step-end }
@@ -212,8 +212,6 @@ dd { margin: 0 0 10px; font-size: 26px; line-height: 32px; font-weight: 600; col
 .groups button:hover:not([aria-pressed=true]) { color: var(--bone) }
 .clock { font-size: 13px; color: var(--grey); font-variant-numeric: tabular-nums; align-self: center }
 .clock b { color: var(--red); font-weight: 600 }
-.link { color: var(--red); text-decoration: underline; text-decoration-color: var(--dark); text-underline-offset: 4px }
-.link:hover { color: var(--bone) }
 .placebo { position: absolute; aspect-ratio: 1; pointer-events: none }
 .placebo svg { display: block }
 .control bloddie-player { visibility: hidden }
@@ -281,7 +279,7 @@ thead th { color: var(--grey); font-size: 13px; padding-bottom: 12px }
 .steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px }
 .steps h3, .plays h3, .about h3 { margin-bottom: 14px; font-size: 19px; font-weight: 600 }
 .steps h3 { display: flex; gap: 12px; align-items: center }
-.steps h3 b { flex: none; width: 30px; background: var(--red); color: var(--ink); line-height: 30px; text-align: center; font-weight: 600; clip-path: path("M15 0C17 6 27 12 27 20A12 10 0 0 1 3 20C3 12 13 6 15 0Z") }
+.steps h3 b { flex: none; width: 30px; height: 30px; padding-top: 6px; font-size: 16px; line-height: 24px; background: var(--red); color: var(--ink); text-align: center; font-weight: 700; clip-path: path("M15 0C17 6 27 12 27 20A12 10 0 0 1 3 20C3 12 13 6 15 0Z") }
 .steps > :last-child { grid-column: 1 / -1 }
 .about h3 { margin-top: 30px }
 .grid + .fine, .tabs + .fine { margin-top: 18px }
@@ -326,14 +324,15 @@ footer a { cursor: pointer }
   dl { display: flex; flex-wrap: wrap; gap: 0 40px }
 }
 @media (max-width: 860px) {
-  .hero, section, .run figcaption { padding-left: 20px; padding-right: 20px }
+  .hero, section { padding-left: 20px; padding-right: 20px }
   nav { height: 53px; padding: 0 20px }
   nav .home img { height: 36px }
   .logo { --wide: min(380px, 100%); margin: calc(-10px - 80 / 700 * var(--wide)) 0 0 -14px }
   .lead { margin-top: 20px; font-size: 15px }
   .eyepiece { margin-top: 44px }
-  .slide { --shade-x: 20px; --shade-y: 20px; --shade-cut: 50px; padding: 28px 44px 46px 22px; grid-template-columns: minmax(0, 1fr) }
-  .run bloddie-player { height: 250px }
+  .slide { padding: 28px 42px 44px 22px; grid-template-columns: minmax(0, 1fr) }
+  .slide .lit, .slide .lit-top, .slide .lit-left { transform: translate(-16px, -12px) }
+  .run bloddie-player { height: 210px }
   section { grid-template-columns: minmax(0, 1fr); gap: 26px; margin-top: 110px }
   .bars td { min-height: 0; padding: 0 0 10px; display: flex }
   .bars tr, .bars tbody, .bars thead, .bars { display: block }
@@ -357,12 +356,10 @@ footer a { cursor: pointer }
   .test .lab { display: contents }
   .test .dish { grid-area: 1 / 2 / span 2 }
 }
-/* Where the dish and the trial do not fit next to each other: what it is about, the dish, and right below what one presses. */
+/* Where the dish and the trial do not fit next to each other: the dish, and right below what one presses. */
 @media (max-width: 779px), (min-width: 861px) and (max-width: 1179px) {
-  .lab { grid-template-columns: minmax(0, 1fr); gap: 0 }
-  .trial { display: contents }
-  .trial :is(h3, .what) { order: -1 }
-  .dish { margin: 10px 0 0; width: 100%; max-width: 600px; justify-self: center }
+  .lab { grid-template-columns: minmax(0, 1fr); gap: 20px }
+  .dish { margin: 0; width: 100%; max-width: 420px; justify-self: center }
 }
 @media (max-width: 700px) {
   /* The next one looks in from the side. */
@@ -397,7 +394,7 @@ footer a { cursor: pointer }
   .count { --line: 28px }
   .count li b { font-size: 24px }
 }
-@media (max-width: 600px) { .dish { margin: 10px -8px 0; width: auto; justify-self: stretch } }
+@media (max-width: 600px) { .dish { width: 260px; max-width: 100%; margin: 0 auto } }
 /* What happens to who holds the drop */
 .mark { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y }
 html::after { content: ""; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at var(--x, 50%) var(--y, 50%), transparent 40px, #0b0a0ad0 45vmax); opacity: 0; transition: opacity .5s }
