@@ -322,6 +322,21 @@ You don't need any of these for most projects.
 - **CSS out of view:** CSS animations pause in Chrome and Safari 26. In Firefox and older versions of Safari, time goes on. In a hidden tab, time goes on in all browsers.
 - **A new `src`** has no effect on a compiled animation. Neither has a slot that the file doesn't have. You get an `error` event, or an error in the console.
 
+## Testing with Vitest
+
+Add `bloddie()` to `vitest.config.ts` so components that import `?bloddie` files run in unit tests. Under Vitest, the plugin returns a lightweight stub instead of compiling the animation or loading the player.
+
+```js
+import bloddie from 'bloddie/vite'
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+  plugins: [bloddie()],
+})
+```
+
+If you use Astro, Vitest doesn't load `astro.config.mjs`. Add `bloddie()` from `bloddie/vite` to `vitest.config.ts` as shown above.
+
 ## Working on the plugin
 
 Run `pnpm build && pnpm build:plugins` in the root. Then run `pnpm test` or `pnpm example` in this folder. The decisions behind the plugin are in [docs/decisions](../../docs/decisions).

@@ -53,6 +53,7 @@ test('a bad option is reported without stopping the animation', async ({ stand, 
   expect(await stand.waitFor('error')).toContain('no marker named "nowhere"')
   await page.evaluate(() => window.players[0]!.setSlot('color', { k: [1, 0, 0] }))
   await expect.poll(async () => (await stand.events('error')).length).toBe(2)
+  expect((await stand.events('error'))[1]).toContain('Unknown or unused slot "color"')
   await expect.poll(async () => (await stand.during(200)).renders).toBeGreaterThan(3)
 })
 

@@ -156,12 +156,27 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       if (!QUERY.test(id)) return
       const [path, query] = id.split('?')
       const found = await this.resolve(path!, importer, { skipSelf: true })
+      if (!found) return
+      // Under Vitest, resolve to a virtual `.js` ID so `vite:json` does not parse it and unit tests skip compiling animations.
+      if (process.env.VITEST) return `\0bloddie:test:${encodeURIComponent(found.id)}.js?${query}`
       // Before version 8, `moduleType` says nothing to Vite, and it would read the code as JSON unless somebody wants it raw.
-      return found && `${found.id}?${query}${'rolldownVersion' in this.meta || /&raw$/.test(query!) ? '' : '&raw'}`
+      return `${found.id}?${query}${'rolldownVersion' in this.meta || /&raw$/.test(query!) ? '' : '&raw'}`
     },
 
     async load(id) {
       if (id === NOTHING) return ''
+      if (id.startsWith('\0bloddie:test:')) {
+        const [encoded, query = ''] = id.slice('\0bloddie:test:'.length).split('?')
+        const file = decodeURIComponent(encoded!.slice(0, -3))
+        const css = /(^|&)render=css(&|$)/.test(query)
+        const stub: BuiltAnimation = {
+          src: css ? '' : basename(file),
+          width: 100,
+          height: 100,
+          ...(css && { elements: { html: '', css: '', width: 100, height: 100, seconds: 1, rests: [0, 0], settings: { loops: 0, speed: 1, bounce: false } } }),
+        }
+        return { code: `export default ${JSON.stringify(stub)}`, moduleType: 'js' as const }
+      }
       const build = config.command === 'build'
       const server = this.environment?.config.consumer === 'server'
       // Vite does not look for imports in modules that are called .json, so in development browsers get these as they are.
@@ -182,13 +197,13 @@ export function imports({ choices, element, player, plain, heard }: Imports): Pl
       this.addWatchFile(path)
       const put = (name: string, source: Uint8Array | string) => `__VITE_ASSET__${this.emitFile({ type: 'asset', name, source })}__`
       const { all, backend, auto, rivLinked } = await imported(path, query, choices, build ? put : undefined, plain && !build, build ? undefined : (data) => serveScore(config, data))
-      // The development server serves the file itself.
-      const src = build || all.src || all.elements || backend || rivLinked ? '' : `import src from ${at(`${path}?url`)}\n`
+      // The development server serves the file itself; `&import` keeps Vite returning JS even without `Sec-Fetch-Dest: script` on plain HTTP LAN origins.
+      const src = build || all.src || all.elements || backend || rivLinked ? '' : `import src from ${at(`${path}?url&import`)}\n`
       const style = all.still ? `import ${at(join(dirname(element), 'still.css'))}\n` : ''
       const start = server ? '' : rivLinked ? `import ${at(element)}\n` : backend ? `import ${at(`\0${APP}${build ? '' : `?${backend}`}`)}\n` : auto && build ? (plain ? '' : `import ${at(`\0${AUTO}`)}\n`) : compiledImport(id) || bringsEngine(id) ? `import ${at(element)}\n` : ''
       if (either && !server) {
         const own = `const own = document.querySelector('meta[name=bloddie-player]')\nawait (own ? import(${at(element)}) : import(${at(`\0${APP}?${backend}`)}))\n`
-        return { code: `import src from ${at(`${path}?url`)}\n${style}${register[0]}${own}const it = { ...${JSON.stringify(all)}, ...(own && { src }) }${register[1]}\nexport default it`, moduleType: 'js' as const }
+        return { code: `import src from ${at(`${path}?url&import`)}\n${style}${register[0]}${own}const it = { ...${JSON.stringify(all)}, ...(own && { src }) }${register[1]}\nexport default it`, moduleType: 'js' as const }
       }
       return { code: `${src}${style}${register[0]}${start}const it = { ...${JSON.stringify(all)}${src && ', src'} }\n${heard?.(path, query, server) ?? ''}${register[1]}\nexport default it`, moduleType: 'js' as const }
     },

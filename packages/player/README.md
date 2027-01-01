@@ -163,7 +163,7 @@ Svelte 5:
 ```
 
 - **Refs:** in React and Svelte you get the `<bloddie-player>` tag. In Vue you get `player`, and the tag is in `$el`.
-- **Events** are `onReady`, `onLoop`, `onComplete`, `onFrame` and `onError`, and those of state machines, such as `onStateMachineTransition`. Handlers get the value itself, not an event object.
+- **Events** get the value itself, not an event object. In React, use `onReady`, `onLoop`, `onComplete`, `onFrame`, `onError`, and state machine events such as `onStateMachineTransition`. In Vue, use `@ready`, `@complete`, or `@state-machine-transition`. In Svelte, use lowercase names such as `onready`, `oncomplete`, and `onstateMachineTransition`.
 - **Changing props** changes the running animation. `autoplay`, `preload` and `priority` only count at the start. Use `play()` and `pause()` later. A new `src` creates a new tag.
 - **Server rendering** works. If the animation starts before the framework is ready, you still get `ready`, `complete` and `error`. You may miss `loop` events.
 

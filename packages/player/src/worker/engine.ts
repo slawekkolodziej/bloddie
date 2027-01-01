@@ -408,7 +408,9 @@ export class Engine extends Memory<Exports> {
   }
 
   slot(id: number, name: string, json: string) {
-    check(this.#say(name, (n, nl) => this.#say(json, (j, jl) => this.x.bl_slot(this.#h, id, n, nl, j, jl))))
+    const code = this.#say(name, (n, nl) => this.#say(json, (j, jl) => this.x.bl_slot(this.#h, id, n, nl, j, jl)))
+    if (code === -5) throw new EngineError(`Unknown or unused slot "${name}"`)
+    check(code)
   }
 
   theme(id: number, name: string) {
