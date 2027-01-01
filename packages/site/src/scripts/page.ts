@@ -107,34 +107,42 @@ const scheduleStop = () => {
   // Narrow the end of the segment to `stop.at` without seeking — `set_segment` preserves `currentFrame` seamlessly.
   pulse.player.set({ segment: [0, stop.at], loop: false })
 }
-pulse.addEventListener('frame', (event) => {
-  currentFrame = (event as CustomEvent<number>).detail
-})
-pulse.addEventListener('complete', () => {
-  if (pendingStop && pulse.player) {
-    const stop = pendingStop
-    pendingStop = undefined
-    restingStop = stop
-    clearInterval(calming); calming = 0
-    speed = 1
-    // Pixel-for-pixel identical ECG line offset and stride phase to `stop.at`.
-    pulse.player.set({ segment: [...stop.rest], loop: false, speed: 1 })
-    pulse.player.seek(stop.rest[0])
-    pulse.play()
-  } else if (restingStop && pulse.player) {
-    const resume = restingStop.resume
-    restingStop = undefined
-    // Pixel-for-pixel identical ECG line offset and stride phase to `stop.rest[1]`.
-    pulse.player.set({ segment: [0, PULSE_LOOP], loop: true, speed: 1 })
-    pulse.player.seek(resume)
-    if (!still.matches) pulse.play()
-  }
-})
+let pulseWired = false
+const wirePulse = () => {
+  if (pulseWired) return
+  pulseWired = true
+  pulse.addEventListener('frame', (event) => {
+    currentFrame = (event as CustomEvent<number>).detail
+  })
+  pulse.addEventListener('complete', () => {
+    if (pendingStop && pulse.player) {
+      const stop = pendingStop
+      pendingStop = undefined
+      restingStop = stop
+      clearInterval(calming); calming = 0
+      speed = 1
+      // Pixel-for-pixel identical ECG line offset and stride phase to `stop.at`.
+      pulse.player.set({ segment: [...stop.rest], loop: false, speed: 1 })
+      pulse.player.seek(stop.rest[0])
+      pulse.play()
+    } else if (restingStop && pulse.player) {
+      const resume = restingStop.resume
+      restingStop = undefined
+      // Pixel-for-pixel identical ECG line offset and stride phase to `stop.rest[1]`.
+      pulse.player.set({ segment: [0, PULSE_LOOP], loop: true, speed: 1 })
+      pulse.player.seek(resume)
+      if (!still.matches) pulse.play()
+    }
+  })
+}
+// Don't touch `pulse`'s player listeners under `prefers-reduced-motion: reduce`, or it would wake the resting still.
+if (!still.matches) wirePulse()
 addEventListener('scroll', () => {
   const by = Math.abs(scrollY - last)
   last = scrollY
   // Ignore instant anchor or test jumps; only real scrolling tires the runner.
   if (!visible || still.matches || restingStop || by > MAX_SCROLL_STEP) return
+  wirePulse()
   // If scrolling resumes before reaching the checkpoint, reopen the full 12-beat loop without cutting.
   if (pendingStop) {
     pendingStop = undefined

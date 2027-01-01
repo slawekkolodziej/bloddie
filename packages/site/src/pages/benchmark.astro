@@ -9,9 +9,9 @@ import { faithful, large, measures, phone, results } from '../data/numbers.ts'
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
 const groups = [
-  ['lottie-css', 'Lottie, pure CSS', 'Public Lottie animations that Bloddie simplifies to pure CSS — no JavaScript and no player at all (~29% of our 8,845-file corpus). All 5 render identically in lottie-web light.'],
-  ['lottie', 'Lottie, simple (compiled)', 'Animations that lottie-web light draws accurately (shapes, strokes, gradients and masks — no After Effects effects), compiled for Bloddie’s shared player without mixing CSS.'],
-  ['lottie-full', 'Lottie, with effects', 'Animations with After Effects effects (Drop Shadow and Fill). lottie-web light omits effects, so it is left out here.'],
+  ['lottie-css', 'Lottie (simple, as CSS)', 'Public Lottie animations that Bloddie simplifies to pure CSS — no JavaScript and no player at all (~29% of our 8,845-file corpus). All 5 render identically in lottie-web light.'],
+  ['lottie', 'Lottie (simple, with player)', 'Animations that lottie-web light draws accurately (shapes, strokes, gradients and masks — no After Effects effects), compiled for Bloddie’s shared player without mixing CSS.'],
+  ['lottie-full', 'Lottie (complex, with effects)', 'Animations with After Effects effects (Drop Shadow and Fill). lottie-web light omits effects, so it is left out here.'],
   ['rive', 'Rive', 'Interactive Rive files with state machines.'],
 ] as const
 const outside = groups.map(([format, title, note]) => ({ format, title, note, rows: results[format], best: measures.map((_, i) => Math.min(...results[format].map(({ values }) => values[i]!))) }))
@@ -30,10 +30,11 @@ const { kbit, rtt } = lab.lines['4g']
     <p class="fine">We measured this on our computer. You can <a href="#yourself">check it yourself</a>.</p>
     {outside.map(({ title, note, rows, best }) => (
       <>
+        <h3>{title}</h3>
         <p class="fine">{note}</p>
         <div class="wide-table" tabindex="0" role="region" aria-label={`${title} players, measured from the outside`}>
           <table class="list">
-            <thead><tr><th scope="col">{title}</th>{measures.map(([it]) => <th scope="col">{it}</th>)}</tr></thead>
+            <thead><tr><th scope="col">player</th>{measures.map(([it]) => <th scope="col">{it}</th>)}</tr></thead>
             <tbody>{rows.map(({ title: name, note: sub, ours, values }) => <tr class={ours && 'ours'}><th scope="row">{name}<small>{sub}</small></th>{values.map((it, i) => <td class={it === best[i] && 'best'}>{it} {measures[i]![1]}</td>)}</tr>)}</tbody>
           </table>
         </div>
@@ -45,9 +46,9 @@ const { kbit, rtt } = lab.lines['4g']
     <h2 id="yourself">check it yourself</h2>
     <p>Don't take our word for it. Play the files of the benchmark with Bloddie, with a competitor, or with both, split by a line that you can drag. Then block the page for two seconds and see which one keeps moving.</p>
     <div class="groups" role="group" aria-label="What to compare">
-      <button type="button" data-format="lottie-css" aria-pressed="false"><b>Lottie, CSS</b>9 ways to play</button>
-      <button type="button" data-format="lottie" aria-pressed="true"><b>Lottie, simple</b>9 ways to play</button>
-      <button type="button" data-format="lottie-full" aria-pressed="false"><b>Lottie, effects</b>8 ways to play</button>
+      <button type="button" data-format="lottie-css" aria-pressed="false"><b>Lottie (simple, as CSS)</b>9 ways to play</button>
+      <button type="button" data-format="lottie" aria-pressed="true"><b>Lottie (simple, with player)</b>9 ways to play</button>
+      <button type="button" data-format="lottie-full" aria-pressed="false"><b>Lottie (complex, with effects)</b>8 ways to play</button>
       <button type="button" data-format="rive" aria-pressed="false"><b>Rive</b>3 ways to play</button>
     </div>
     <Stage>
@@ -102,8 +103,9 @@ const { kbit, rtt } = lab.lines['4g']
   .race h1 { font-size: 34px; line-height: 44px; font-weight: 600; color: var(--red); margin: 12px 0 }
   .race h2 { margin: 72px 0 12px }
   .race > table { margin-bottom: 16px }
-  .race h3 { font-size: 15px; font-weight: 600; margin: 40px 0 0 }
-  .race h3 + p { margin-bottom: 10px }
+  .race h3 { font-size: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin: 40px 0 0 }
+  .race h3 + p { margin-top: 6px; margin-bottom: 10px }
+  @media (max-width: 640px) { .race .groups { display: grid; grid-template-columns: 1fr 1fr; gap: 2px } }
   .race .stage { background: var(--box); aspect-ratio: 1; position: relative; overflow: hidden }
   .race .stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0 }
   .race .preview { margin-top: 18px }
