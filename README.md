@@ -33,7 +33,7 @@ You don't need a script. The build also adds a picture of the first frame, so vi
 **No build tool?** Load the player from a CDN. Everything works, but the page has to read the original files, so it loads more:
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/bloddie@0.2.0/dist/element.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/bloddie@0.3.0/dist/element.js"></script>
 
 <bloddie-player src="hello.json" width="400" height="300" autoplay loop></bloddie-player>
 ```

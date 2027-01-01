@@ -1,6 +1,6 @@
 {
   "name": "bloddie",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "license": "MIT",
   "description": "Optimizes Lottie and Rive animations in your build: into plain CSS, or small compiled files with a player that stays off the main thread. For Vite, Rspack, webpack, Rsbuild, esbuild, Bun and Astro",
