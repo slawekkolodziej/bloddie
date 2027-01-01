@@ -279,16 +279,20 @@ const advance: Record<string, number> = { b: 112, l: 46, o: 110, d: 112, i: 46, 
         <h2 id="benchmarks">benchmarks</h2>
         <p>Bloddie shows the first frame and starts to move sooner than the others, and uses less CPU, GPU and memory. With Rive files, it wins every column.</p>
         <p>Bloddie ships one player and loads extra modules only for features an&nbsp;animation uses. Whenever an&nbsp;animation can become pure CSS, the build does that automatically, with no player at all.</p>
-        <p>Don't take our word for it. <a href={`${base}/benchmark${html}#yourself`}>Run them on your own device</a>.</p>
+        <p>Don't take our word for it. <a href={`${base}/benchmark${html}#check-yourself`}>Run them on your own device</a>.</p>
       </div>
       <div>
-      <Tabs id="numbers" label="Benchmarks" tabs={{ 'lottie-css': 'lottie (simple, as css)', lottie: 'lottie (simple, with player)', 'lottie-full': 'lottie (complex, with effects)', rive: 'rive' }}>
+      <Tabs id="numbers" label="Benchmarks" tabs={{ 'lottie-css': 'lottie (simple)', lottie: 'lottie (typical)', 'lottie-full': 'lottie (complex)', rive: 'rive' }}>
         {(['lottie-css', 'lottie', 'lottie-full', 'rive'] as const).map((format) => {
-          const keep = format === 'lottie-css' || format === 'lottie' ? ['built', 'lottie-light', 'dotlottie'] : format === 'lottie-full' ? ['built', 'lottie-svg', 'dotlottie'] : null
+          const keep = format === 'lottie-css' ? ['built', 'built-player', 'lottie-light', 'dotlottie'] : format === 'lottie' ? ['built', 'lottie-light', 'dotlottie'] : format === 'lottie-full' ? ['built', 'lottie-svg', 'dotlottie'] : null
           const rows = results[format].filter(({ name }) => !keep || keep.includes(name))
+          const label = ({ title, note, ours }: (typeof rows)[number]) =>
+            ours
+              ? format === 'lottie-css' ? `${title.toLowerCase()}, ${note === 'CSS' ? 'css' : 'player'}` : title.toLowerCase()
+              : `${title.toLowerCase()}${note !== 'as it comes' ? `, ${note.replace('light, SVG', 'light')}` : ''}`
           return <div slot={format}>
             <table class="grid three">
-              <thead><tr><th scope="col">less is better</th>{rows.map(({ title, note, ours }) => <th scope="col" class={ours && 'ours'}>{title.toLowerCase()}{!ours && note !== 'as it comes' && `, ${note.replace('light, SVG', 'light')}`}</th>)}</tr></thead>
+              <thead><tr><th scope="col">less is better</th>{rows.map((row) => <th scope="col" class={row.ours && 'ours'}>{label(row)}</th>)}</tr></thead>
               <tbody>{measures.map(([what, unit], i) => <tr><th scope="row">{what}</th>{rows.map(({ ours, values }) => <td class:list={[ours && 'ours']}><b>{values[i]} {unit}</b><span class="bar" style={`--w:${Math.round((values[i]! / Math.max(...rows.map((it) => it.values[i]!))) * 100)}%`}></span></td>)}</tr>)}</tbody>
             </table>
           </div>

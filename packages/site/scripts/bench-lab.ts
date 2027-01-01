@@ -132,10 +132,10 @@ const play = (name: string | undefined, films: Film[]) => open(async (page) => {
   return { cpu: ((after.cpu - before.cpu) / SECONDS) * 1000, gpu: ((after.gpu - before.gpu) / SECONDS) * 1000, mb, fps: frames }
 })
 
-const shown: Shown = await (await fetch(`${site.url}bench/files.json`)).json(), only = process.argv[2] as Format | undefined, load = loadavg()[0]!
+const shown: Shown = await (await fetch(`${site.url}bench/files.json`)).json(), only = process.argv[2] as Format | undefined, pick = process.env.PLAYERS?.split(','), load = loadavg()[0]!
 const results: Record<string, unknown> = {}
 for (const format of (only ? [only] : ['lottie-css', 'lottie', 'lottie-full', 'rive']) as Format[]) {
-  const names = players[format].map((it) => it.name as string), films = shown[format]
+  const names = players[format].map((it) => it.name as string).filter((n) => !pick || pick.includes(n)), films = shown[format]
   const visits: Record<string, Awaited<ReturnType<typeof visit>>[]> = {}, plays: Record<string, Awaited<ReturnType<typeof play>>[]> = {}
   // The server compresses each file once, which nobody should wait for.
   for (const name of names) for (const film of films) await visit(name, film, undefined)
@@ -145,9 +145,10 @@ for (const format of (only ? [only] : ['lottie-css', 'lottie', 'lottie-full', 'r
   results[format] = names.map((name) => {
     const lines = Object.fromEntries(Object.keys(LINES).map((it) => { const all = visits[`${name} ${it}`]!; return [it, { seen: Math.round(of(all, 'seen')), moves: Math.round(of(all, 'moves')), said: Math.round(of(all, 'said')) }] }))
     const less = (key: 'cpu' | 'gpu' | 'mb') => Math.max(0, Math.round((of(plays[name]!, key) - of(idle, key)) * 10) / 10)
-    return { name, kb: Math.round(of(visits[`${name} 4g`]!, 'kb')), lines, cpu: less('cpu'), gpu: less('gpu'), mb: Math.round(less('mb')), fps: Math.round(of(plays[name]!, 'fps')), cpus: plays[name]!.map((it) => Math.round(it.cpu - of(idle, 'cpu'))) }
+    const fps = plays[name]!.some((it) => it.fps === null) ? null : Math.round(of(plays[name]!, 'fps'))
+    return { name, kb: Math.round(of(visits[`${name} 4g`]!, 'kb')), lines, cpu: less('cpu'), gpu: less('gpu'), mb: Math.round(less('mb')), fps, cpus: plays[name]!.map((it) => Math.round(it.cpu - of(idle, 'cpu'))) }
   })
-  console.table(Object.fromEntries((results[format] as { name: string; kb: number; lines: Record<string, { seen: number; moves: number; said: number }>; cpu: number; gpu: number; mb: number; fps: number; cpus: number[] }[]).map((it) => [it.name, { KB: it.kb, ...Object.fromEntries(Object.entries(it.lines).map(([on, { seen, moves, said }]) => [`${on}: seen / moves (said)`, `${seen} / ${moves} (${said})`])), 'cpu ms/s': it.cpu, 'gpu ms/s': it.gpu, MB: it.mb, fps: it.fps, 'cpu, each': it.cpus.join(' ') }])))
+  console.table(Object.fromEntries((results[format] as { name: string; kb: number; lines: Record<string, { seen: number; moves: number; said: number }>; cpu: number; gpu: number; mb: number; fps: number | null; cpus: number[] }[]).map((it) => [it.name, { KB: it.kb, ...Object.fromEntries(Object.entries(it.lines).map(([on, { seen, moves, said }]) => [`${on}: seen / moves (said)`, `${seen} / ${moves} (${said})`])), 'cpu ms/s': it.cpu, 'gpu ms/s': it.gpu, MB: it.mb, fps: it.fps, 'cpu, each': it.cpus.join(' ') }])))
 }
 writeFileSync(process.env.TO ?? '/dev/null', JSON.stringify({ date: new Date().toISOString().slice(0, 10), machine: cpus()[0]!.model, gpu: lab.gpu.renderer, browser: lab.browser.version(), load, lines: LINES, results }, null, 2))
 await lab.browser.close()

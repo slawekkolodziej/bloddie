@@ -4,7 +4,7 @@
  */
 export type Format = 'lottie-css' | 'lottie' | 'lottie-full' | 'rive'
 /** A file as it is, and the tag that Bloddie's build makes of it. `machine` is its state machine that plays it, or empty if none does. */
-export interface Film { name: string; file: string; tag: string; machine?: string; head?: string; firstTag?: string }
+export interface Film { name: string; file: string; tag: string; machine?: string; head?: string; firstTag?: string; playerTag?: string; playerHead?: string; playerFirstTag?: string }
 export type Shown = Record<Format, Film[]>
 
 /** What the stage needs to steer a player, where the player has it. `part` is 0 at the first frame and 1 at the last. */
@@ -15,8 +15,8 @@ export interface Steer {
   /** An input of a state machine. A trigger or an event has no value. */
   set?(name: string, value?: boolean | number | string): void
 }
-/** `drawn` counts the frames that all of them have drawn so far. `among` is there if not all of them draw: Bloddie leaves out what is not in view. */
-type Running = Steer & { drawn(): number | Promise<number>; among?(): Promise<number> }
+/** CSS can keep moving between page callbacks. The browser has no frame counter for it. */
+type Running = Steer & { drawn?(): number | Promise<number>; among?(): Promise<number> }
 /** Starts one animation in each cell. Ends when all have loaded. */
 type Start = (cells: HTMLElement[], films: Film[]) => Promise<Running>
 
@@ -59,7 +59,7 @@ const built: Start = async (cells, films) => {
   const all = each(cells, films, (cell, { tag }) => {
     if (tag) cell.innerHTML = tag
     const el = cell.firstElementChild! as HTMLElement & { player?: Ours; past?: Map<string, unknown> }
-    if (el.querySelector('svg')) {
+    if (el.hasAttribute('data-css')) {
       cssCells.push(el)
       return Promise.resolve()
     }
@@ -81,12 +81,12 @@ const built: Start = async (cells, films) => {
   const wasmPlayers = wasmCells.map((el) => (el as unknown as { player: Ours }).player)
   const wasmSteer = wasmPlayers.length ? ours(wasmPlayers) : undefined
   const cssAnims = () => cssCells.flatMap((el) => el.getAnimations({ subtree: true }))
-  let cssRunning = true
+  // A partial count would also give the wrong average for a mix of CSS and worker animations.
+  const count = cssCells.length ? undefined : stats
   return {
-    drawn: async () => (stats ? (await stats()).renders : 0) + (cssRunning ? cssCells.length * ticks : 0),
-    among: async () => (stats ? (await stats()).playing : 0) + (cssRunning ? cssCells.length : 0),
+    drawn: count && (async () => (await count()).renders),
+    among: count && (async () => (await count()).playing),
     run(on) {
-      cssRunning = on
       wasmSteer?.run?.(on)
       cssAnims().forEach((a) => (on ? a.play() : a.pause()))
     },
@@ -99,7 +99,7 @@ const built: Start = async (cells, films) => {
     },
     at() {
       if (wasmSteer?.at) return wasmSteer.at()
-      const a = cssAnims()[0], dur = Number(a?.effect?.getComputedTiming().duration || 0)
+      const a = cssCells[0]?.getAnimations({ subtree: true })[0], dur = Number(a?.effect?.getComputedTiming().duration || 0)
       return dur > 0 ? ((Number(a!.currentTime) || 0) % dur) / dur : 0
     },
   }
@@ -243,16 +243,18 @@ const rive = (build: 'canvas' | 'webgl2'): Start => async (cells, films) => {
 /** Rive only starts a state machine if one names it. Bloddie takes the first by itself. */
 const machines: Record<string, string> = { truck: 'drive', birb: 'birb', apple: 'Apple', jigsaw: 'State Machine 1' }
 
+const builtPlayer: Start = (cells, films) => built(cells, films.map((f) => ({ ...f, tag: f.tag ? (f.playerTag ?? f.tag) : '' })))
+
 const contestants = {
-  bloddie, built, 'lottie-svg': lottieWeb('svg'), 'lottie-canvas': lottieWeb('canvas'), 'lottie-light': lottieWeb('svg', 'lottie_light.min.js'), dotlottie: dotLottie('DotLottie'), 'dotlottie-worker': dotLottie('DotLottieWorker'), thorvg, skottie, 'rive-canvas': rive('canvas'), 'rive-webgl2': rive('webgl2'),
+  bloddie, built, 'built-player': builtPlayer, 'lottie-svg': lottieWeb('svg'), 'lottie-canvas': lottieWeb('canvas'), 'lottie-light': lottieWeb('svg', 'lottie_light.min.js'), dotlottie: dotLottie('DotLottie'), 'dotlottie-worker': dotLottie('DotLottieWorker'), thorvg, skottie, 'rive-canvas': rive('canvas'), 'rive-webgl2': rive('webgl2'),
 } satisfies Record<string, Start>
 export type Name = keyof typeof contestants
 
 export interface Measured {
   /** Times a second that the page could draw. */
   page: number
-  /** Frames a second of each animation. */
-  frames: number
+  /** Average frames per second per animation, or null when the browser doesn't report frames. */
+  frames: number | null
   /** Milliseconds of each second in which the page has no time for anything else: scripts, styles, layout and painting. */
   busy: number
   /** The longest time without a new picture, in milliseconds. */
@@ -278,12 +280,18 @@ requestAnimationFrame(meter)
 
 let running: Running = { drawn: () => 0 }, many = 1
 
+/** For CSS we can wait for a rendering opportunity, but we can't count what the compositor presents. */
+async function started({ drawn }: Running, n: number) {
+  if (!drawn) await new Promise(requestAnimationFrame)
+  else while (await drawn() < n) await new Promise(requestAnimationFrame)
+}
+
 /** In ms, from when the page was asked for. */
 export interface First { seen: number; moves: number }
 /** For a page that has its one animation already. */
 async function first(name: Name, film: Film): Promise<First> {
-  const started = await contestants[name]([document.querySelector<HTMLElement>('body > div')!], [{ ...film, file: film.file.replace('/bench/', home) }])
-  while (!await started.drawn()) await new Promise(requestAnimationFrame)
+  const one = await contestants[name]([document.querySelector<HTMLElement>('body > div')!], [{ ...film, file: film.file.replace('/bench/', home) }])
+  await started(one, 1)
   await new Promise(requestAnimationFrame)
   const moves = performance.now()
   // There is nothing else on the page, so this is the picture in the HTML. What draws on a canvas is not always in it.
@@ -301,23 +309,24 @@ const contest = {
     const cells = Array.from({ length: n }, () => document.body.appendChild(document.createElement('div')))
     many = n
     running = await contestants[name](cells, films)
-    while (await running.drawn() < n) await new Promise(requestAnimationFrame)
+    await started(running, n)
     return performance.now() - from
   },
   async measure(ms: number): Promise<Measured> {
-    const drawn = await running.drawn(), from = performance.now()
+    const { drawn } = running, before = await drawn?.(), from = performance.now()
     spent = calls = gap = 0
     last = from
     await pause(ms)
     const seconds = (performance.now() - from) / 1000, page = calls / seconds, busy = spent / seconds
-    return { page, busy, gap, frames: (await running.drawn() - drawn) / many / seconds }
+    return { page, busy, gap, frames: drawn && before !== undefined ? (await drawn() - before) / many / seconds : null }
   },
   /** For the stage, which shows what the visitor chooses and never measures like the benchmark. */
   steer: () => running,
   /** Times that the display has called this page so far. */
   ticks: () => ticks,
   /** How many frames each animation draws while the page works for so long. */
-  async block(ms: number): Promise<number> {
+  async block(ms: number): Promise<number | null> {
+    if (!running.drawn) return null
     const drawn = await running.drawn(), until = performance.now() + ms
     while (performance.now() < until);
     // What a worker has said in the meantime is still on its way.

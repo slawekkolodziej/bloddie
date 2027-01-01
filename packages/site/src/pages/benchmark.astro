@@ -9,9 +9,9 @@ import { faithful, large, measures, phone, results } from '../data/numbers.ts'
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
 const groups = [
-  ['lottie-css', 'Lottie (simple, as CSS)', 'Public Lottie animations that Bloddie simplifies to pure CSS — no JavaScript and no player at all (~29% of our 8,845-file corpus). All 5 render identically in lottie-web light.'],
-  ['lottie', 'Lottie (simple, with player)', 'Animations that lottie-web light draws accurately (shapes, strokes, gradients and masks — no After Effects effects), compiled for Bloddie’s shared player without mixing CSS.'],
-  ['lottie-full', 'Lottie (complex, with effects)', 'Animations with After Effects effects (Drop Shadow and Fill). lottie-web light omits effects, so it is left out here.'],
+  ['lottie-css', 'Lottie (simple)', 'Simple animations that can be replicated with pure CSS — no JavaScript and no player at all (~29% of our 8,845-file corpus). If your page already loads the player for other animations, Bloddie can play these in the same shared player instead. All 5 render identically in lottie-web light.'],
+  ['lottie', 'Lottie (typical)', 'Typical animations that lottie-web light draws accurately (shapes, strokes, gradients and masks — no After Effects effects), played by Bloddie’s shared player.'],
+  ['lottie-full', 'Lottie (complex)', 'Complex animations with After Effects effects (Drop Shadow and Fill). lottie-web light omits effects, so it is left out here.'],
   ['rive', 'Rive', 'Interactive Rive files with state machines.'],
 ] as const
 const outside = groups.map(([format, title, note]) => ({ format, title, note, rows: results[format], best: measures.map((_, i) => Math.min(...results[format].map(({ values }) => values[i]!))) }))
@@ -21,13 +21,14 @@ const { kbit, rtt } = lab.lines['4g']
   <Nav here="benchmark" />
   <main id="main" class="race">
     <h1>benchmarks</h1>
-    <p>Bloddie shows the first frame and starts to move sooner than the others, and needs the least CPU, GPU and memory in every group. For animations that simplify to pure CSS and for Rive files, it also has the smallest download. For compiled simple Lottie files, <span class="whole">lottie-web</span> light is smaller.</p>
-    <p>Bloddie appears twice in the Lottie tables so you can compare both ways to use it:</p>
+    <p>Bloddie shows the first frame and starts to move sooner than the others, and needs the least CPU, GPU and memory in every group. For simple animations that become pure CSS and for Rive files, it also has the smallest download. For typical Lottie files played in the shared player, <span class="whole">lottie-web</span> light is smaller.</p>
+    <p>Bloddie appears in up to three ways in the Lottie tables so you can compare them directly:</p>
     <ul>
-      <li><strong>Bloddie (with build plugin)</strong> optimizes files during your build. Whenever an animation can become pure CSS, it does that automatically with no player at all. The rest are compiled into small binary files with the first frame inlined in HTML, using one shared player that loads extra modules only for features a file uses (strokes, gradients, effects, images, state machines or Rive).</li>
-      <li><strong>Bloddie (runtime only, raw <code>.json</code>)</strong> uses no build step. It plays the exact same untouched <code>.json</code> file as every other player by adding the JSON reader module on top of the same base player.</li>
+      <li><strong>Bloddie (CSS)</strong> turns simple animations into pure CSS during your build, with no JavaScript and no player at all.</li>
+      <li><strong>Bloddie (player, optimized)</strong> compiles animations into small binary files with the first frame inlined in HTML, using one shared player that loads extra modules only for features a file uses (strokes, gradients, effects, images, state machines or Rive).</li>
+      <li><strong>Bloddie (without optimizations)</strong> uses no build step. It plays the exact same untouched <code>.json</code> file as every other player by adding the JSON reader module on top of the same base player.</li>
     </ul>
-    <p class="fine">We measured this on our computer. You can <a href="#yourself">check it yourself</a>.</p>
+    <p class="fine">We measured this on our computer. You can <a href="#check-yourself">check it yourself</a>.</p>
     {outside.map(({ title, note, rows, best }) => (
       <>
         <h3>{title}</h3>
@@ -41,21 +42,21 @@ const { kbit, rtt } = lab.lines['4g']
       </>
     ))}
     <p>A script opens the same page with each player and measures the whole browser from the outside: what is on the screen, what it downloads, and how much all of its processes work. No player reports its own numbers, and workers count, too.</p>
-    <p class="fine">Less is better everywhere, and the best of each column is underlined. Player size, first frame and animation starts: a first visit to a page with one animation, over {kbit / 1000} Mbit/s with {rtt} ms for each round trip, the median of all files in the group. The player size is all that such a page downloads, so the animation is in it, too. Pure CSS and compiled animations are measured in separate groups so pages do not pay for both pipelines at once. CPU and GPU: milliseconds of work in each second while 9 animations play at 60 fps. They and the memory are without what an empty page needs. On canvases of 2 megapixels it is mixed: <span class="whole">lottie-web</span>'s SVG needs less CPU for {large.cpu} of {large.all} files, and Bloddie less GPU for {large.gpu}. {lab.date}, Chromium {lab.browser.split('.')[0]}, {lab.machine.replace(/ \d+-Core Processor/, '')}, Linux. <a class="out" href={`${repository}/blob/main/packages/site/scripts/bench-lab.ts`}>The script</a></p>
+    <p class="fine">Less is better everywhere, and the best of each column is underlined. Player size, first frame and animation starts: a first visit to a page with one animation, over {kbit / 1000} Mbit/s with {rtt} ms for each round trip, the median of all files in the group. The player size is all that such a page downloads, so the animation is in it, too. Pure CSS and compiled animations are measured in separate groups so pages do not pay for both pipelines at once. CPU and GPU: milliseconds of work in each second while 9 animations play in a 60 Hz browser. They and the memory are without what an empty page needs. On canvases of 2 megapixels it is mixed: <span class="whole">lottie-web</span>'s SVG needs less CPU for {large.cpu} of {large.all} files, and Bloddie less GPU for {large.gpu}. {lab.date}, Chromium {lab.browser.split('.')[0]}, {lab.machine.replace(/ \d+-Core Processor/, '')}, Linux. <a class="out" href={`${repository}/blob/main/packages/site/scripts/bench-lab.ts`}>The script</a></p>
 
-    <h2 id="yourself">check it yourself</h2>
+    <h2 id="check-yourself">check it yourself</h2>
     <p>Don't take our word for it. Play the files of the benchmark with Bloddie, with a competitor, or with both, split by a line that you can drag. Then block the page for two seconds and see which one keeps moving.</p>
     <div class="groups" role="group" aria-label="What to compare">
-      <button type="button" data-format="lottie-css" aria-pressed="false"><b>Lottie (simple, as CSS)</b>9 ways to play</button>
-      <button type="button" data-format="lottie" aria-pressed="true"><b>Lottie (simple, with player)</b>9 ways to play</button>
-      <button type="button" data-format="lottie-full" aria-pressed="false"><b>Lottie (complex, with effects)</b>8 ways to play</button>
+      <button type="button" data-format="lottie-css" aria-pressed="false"><b>Lottie (simple)</b>10 ways to play</button>
+      <button type="button" data-format="lottie" aria-pressed="true"><b>Lottie (typical)</b>9 ways to play</button>
+      <button type="button" data-format="lottie-full" aria-pressed="false"><b>Lottie (complex)</b>8 ways to play</button>
       <button type="button" data-format="rive" aria-pressed="false"><b>Rive</b>3 ways to play</button>
     </div>
     <Stage>
       <Fragment slot="more">
         <label class="many">animations: <b id="count">9</b><input type="range" id="many" min="1" max="20" step="1" value="3" aria-describedby="count" /></label>
         <div class="actions"><button type="button" class="push" id="block" disabled>keep the page busy for 2 seconds</button></div>
-        <p class="fine">The number says how many new pictures a second you see, and how many your display can show. A player that draws on the page shows nothing new while the page is busy.</p>
+        <p class="fine">FPS is the average number of frames each player reports per animation per second. When available, the second number estimates your display’s refresh rate. For CSS, “page updates/s” counts how often the browser calls the page. CSS can keep moving between calls, so its actual frame rate can be higher.</p>
       </Fragment>
     </Stage>
 
@@ -89,7 +90,8 @@ const { kbit, rtt } = lab.lines['4g']
       <li>The files are examples from the public repositories of LottieFiles and Rive. None is ours. <a href={`${base}/bench/LICENSES.txt`}>Licences</a></li>
       <li>Players are the latest from npm, with the settings of their documentation. All draw at most 2 pixels for one CSS pixel. Bloddie may not reduce its resolution here.</li>
       <li>They take turns, and somebody else begins each time, so a warm device slows down all of them. Each turn is a new page.</li>
-      <li>Smooth means at least 54 fps in every animation. If there are fewer, the player gets a second try.</li>
+      <li>To count as smooth, the player must average at least 54 fps per animation. The page must also keep up with 54 updates per second. The player gets a second try if it falls short.</li>
+      <li>A dash in the frame tests means the browser doesn’t report a frame count for CSS.</li>
       <li>For the first frame, every file gets a new address, so your browser has to download all of it. It is the median of three visits, each with another file. Bloddie's build puts the first frame into the HTML, so it doesn't wait for a player.</li>
       <li>Before the other tests, each player loads and plays all files once. Page time and start are the median of five turns.</li>
       <li>Page time is what one page can't use for something else: scripts, styles, layout and painting.</li>

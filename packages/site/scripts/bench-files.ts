@@ -38,15 +38,12 @@ const packages: Record<string, string[]> = {
 for (const [name, some] of Object.entries(packages)) for (const file of some) cpSync(join(here, 'node_modules', name, file), join(to, 'npm', name, basename(file)))
 
 const shown: Shown = { 'lottie-css': [], lottie: [], 'lottie-full': [], rive: [] }
-for (const [format, names] of Object.entries(files) as [keyof typeof files, string[]][]) for (const name of names) {
-  const file = `${name}.${format === 'rive' ? 'riv' : 'json'}`, bytes = readFileSync(join(here, 'benchmark/files', file))
-  writeFileSync(join(to, 'files', file), bytes)
-  const attributes = { autoplay: true, loop: format !== 'rive', 'adaptive-resolution': 'false', 'reduced-motion': 'ignore' }
+async function buildVariant(bytes: Uint8Array, attributes: Record<string, string | boolean>) {
   const it = await optimize(bytes, {
     attributes, seconds: 80,
     put: (name, data) => (writeFileSync(join(to, 'files', basename(name)), data), `/bench/files/${basename(name)}`),
   })
-  if (it.problem) console.warn(file, it.problem)
+  if (it.problem) console.warn(it.problem)
   const tag = markup(it, attributes)
   // Single-animation pages (`first/`) use pure CSS with zero scripts where CSS fits, or the ONE unified player (`engine.wasm` + only needed modules) with `priority` early fetches.
   const build = /\.([a-z-]+)\.bin(?:[?#]|$)/.exec(it.src ?? '')?.[1]
@@ -61,8 +58,20 @@ for (const [format, names] of Object.entries(files) as [keyof typeof files, stri
     const preloadReel = it.player === 'program' ? '<link rel="modulepreload" href="../bloddie/reel.js">' : ''
     head = `<script>${early}</script><link rel="modulepreload" href="../bloddie/index.js">${preloadReel}<script type="module" src="../bloddie/optimized.js"></script>`
   }
-  shown[format].push({ name, file: `/bench/files/${file}`, tag, head, firstTag })
-  console.log(file, it.player, build ?? '', gzipSync(bytes).length, 'bytes, built', it.player === 'css' ? tag.length : it.src.length)
+  return { it, build, tag, head, firstTag }
+}
+
+for (const [format, names] of Object.entries(files) as [keyof typeof files, string[]][]) for (const name of names) {
+  const file = `${name}.${format === 'rive' ? 'riv' : 'json'}`, bytes = readFileSync(join(here, 'benchmark/files', file))
+  writeFileSync(join(to, 'files', file), bytes)
+  const attributes = { autoplay: true, loop: format !== 'rive', 'adaptive-resolution': 'false', 'reduced-motion': 'ignore' }
+  const main = await buildVariant(bytes, attributes)
+  const player = format === 'lottie-css' ? await buildVariant(bytes, { ...attributes, render: 'raster' }) : undefined
+  shown[format].push({
+    name, file: `/bench/files/${file}`, tag: main.tag, head: main.head, firstTag: main.firstTag,
+    ...(player && { playerTag: player.tag, playerHead: player.head, playerFirstTag: player.firstTag }),
+  })
+  console.log(file, main.it.player, main.build ?? '', gzipSync(bytes).length, 'bytes, built', main.it.player === 'css' ? main.tag.length : main.it.src.length)
 }
 cpSync(join(here, 'benchmark/LICENSES.txt'), join(to, 'LICENSES.txt'))
 writeFileSync(join(to, 'files.json'), JSON.stringify(shown))

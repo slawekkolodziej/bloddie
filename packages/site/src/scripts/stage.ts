@@ -4,13 +4,13 @@ import type { Player } from './players.ts'
 
 const by = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const bed = by('bed'), frame = by<HTMLInputElement>('frame'), toggle = by('toggle'), paper = by('paper'), split = by('split')
-const built = by<HTMLInputElement>('built'), rival = by<HTMLSelectElement>('rival')
+const built = by<HTMLInputElement>('built'), mode = by<HTMLSelectElement>('mode'), rival = by<HTMLSelectElement>('rival')
 const tabs = { ours: by('ours'), other: by('other'), compare: by('compare') }
 const labels = [by('left'), by('right')]
 type View = keyof typeof tabs
 
 /** All of it since the start. The stage shows what a second adds. */
-export interface Reading {
+export type Reading = { updates: number } | {
   /** Frames that all animations together have drawn. */
   frames: number
   /** How many animations draw now. */
@@ -26,10 +26,17 @@ export interface Side extends Steer {
   ready: Promise<unknown>
   read(): Promise<Reading | undefined>
 }
+export interface Variant {
+  name: string
+  label: string
+  side: () => Side
+}
 export interface Show {
-  /** A worker owns its canvas for life, so each call makes a new one. One of the two is always there. */
+  /** A worker owns its canvas for life, so each call makes a new one. One of the two is always there unless `variants` is set. */
   original?: () => Side
   optimized?: () => Side
+  /** When Bloddie has more than two modes (e.g. CSS, player optimized, without optimizations), shown as a dropdown. */
+  variants?: Variant[]
   /** For a visitor who asks for an optimized version that nobody makes yet. */
   prepare?: () => void
   /** What each of the other players gets, and how many they play at once. */
@@ -42,10 +49,10 @@ export interface Show {
 }
 
 export const nameOf = ({ title, note }: Player) => `${title} (${note})`
-type Name = 'original' | 'optimized' | 'other'
+type Name = string
 let show: Show | undefined
 let view: View = 'ours'
-let sides: Partial<Record<Name, Side>> = {}
+const sides: Record<Name, Side> = {}
 /** What the same file showed before. It stays on the bed until its successor has something to show. */
 let leaving: Side[] = []
 let late = 0
@@ -79,7 +86,11 @@ export function framed(player: Player, films: Film[], many: number): Side {
       steer = contest.steer()
       if (node.style.visibility) steer.run?.(false)
     }),
-    read: async () => steer && { frames: await steer.drawn(), many: await steer.among?.() ?? many, ...(waits && { calls: contest!.ticks() }) },
+    async read() {
+      if (!steer) return undefined
+      if (!steer.drawn) return { updates: contest!.ticks() }
+      return { frames: await steer.drawn(), many: await steer.among?.() ?? many, ...(waits && { calls: contest!.ticks() }) }
+    },
     get run() { return steer?.run },
     get seek() { return steer?.seek },
     get at() { return steer?.at },
@@ -87,7 +98,7 @@ export function framed(player: Player, films: Film[], many: number): Side {
   }
 }
 
-const mine = (): Name => built.checked && show?.optimized ? 'optimized' : 'original'
+const mine = (): Name => show?.variants?.length ? (mode.value || show.variants[0]!.name) : (built.checked && show?.optimized ? 'optimized' : 'original')
 const seen = (): Name[] => view === 'compare' ? [mine(), 'other'] : [view === 'ours' ? mine() : 'other']
 /** What the visitor has set in the state machine. Who plays later hears of it, too. */
 const told = new Map<string, boolean | number | string>()
@@ -96,7 +107,8 @@ export function tell(name: string, value?: boolean | number | string) {
   for (const it of seen()) sides[it]?.set?.(name, value)
 }
 function make(name: Name) {
-  const side = name === 'other' ? framed(chosen()!, show!.films(chosen()!), show!.many) : show![name]!()
+  const variant = show!.variants?.find((it) => it.name === name)
+  const side = name === 'other' ? framed(chosen()!, show!.films(chosen()!), show!.many) : variant ? variant.side() : show![name as 'original' | 'optimized']!()
   void side.ready.then(() => told.forEach((value, input) => side.set?.(input, value)), () => {})
   return side
 }
@@ -131,7 +143,9 @@ async function arrange(softly = leaving.length > 0) {
   for (const [name, tab] of Object.entries(tabs)) tab.ariaPressed = `${name === view}`
   bed.classList.toggle('compare', view === 'compare')
   split.hidden = labels[1]!.hidden = view !== 'compare'
-  built.parentElement!.hidden = view === 'other'
+  const hasVariants = !!show?.variants?.length
+  built.parentElement!.hidden = view === 'other' || hasVariants
+  mode.hidden = view === 'other' || !hasVariants
   rival.hidden = view === 'ours'
   if (!show) return
   const names = seen()
@@ -149,7 +163,8 @@ async function arrange(softly = leaving.length > 0) {
   }
   before = []
   names.forEach((name, i) => {
-    const is = name === 'other' ? nameOf(chosen()!) : `Bloddie, ${name}`
+    const variant = show!.variants?.find((it) => it.name === name)
+    const is = name === 'other' ? nameOf(chosen()!) : `Bloddie, ${variant ? variant.label : name}`
     // The next second has the numbers. Until then, those of the same player still hold.
     if (!softly || labels[i]!.children[0]!.textContent !== is) say(i, is, '–')
   })
@@ -164,7 +179,9 @@ async function arrange(softly = leaving.length > 0) {
   for (const side of rest) side.run?.(false)
   leave()
   // Not every browser has what every player needs, and not every player reads every file.
-  went.forEach((it, i) => { if (it.status === 'rejected') say(i, undefined, `It doesn't play here${(it.reason as Error | undefined)?.message ? `: ${(it.reason as Error).message}` : '.'}`) })
+  went.forEach((it, i) => {
+    if (it.status === 'rejected') say(i, undefined, `It doesn't play here${(it.reason as Error | undefined)?.message ? `: ${(it.reason as Error).message}` : '.'}`)
+  })
   frame.disabled = !!show.free || all.some((it) => !it.seek)
   for (const side of all) side.run?.(false)
   if (!frame.disabled) for (const side of all) side.seek!(at)
@@ -197,6 +214,12 @@ function leave() {
 export function load(next: Show, busy = false) {
   clear()
   show = next
+  if (next.variants?.length) {
+    const keep = next.variants.some((it) => it.name === mode.value) ? mode.value : next.variants[0]!.name
+    mode.replaceChildren(...next.variants.map((it) => new Option(`Bloddie (${it.label})`, it.name, false, it.name === keep)))
+  } else {
+    mode.replaceChildren()
+  }
   built.checked = !!next.optimized && !(off && next.original)
   wait(busy)
   const last = rival.value
@@ -276,6 +299,7 @@ built.onchange = () => {
   off = !built.checked
   go(view)
 }
+mode.onchange = () => go(view)
 rival.onchange = () => {
   unseat('other')
   chose()
@@ -329,14 +353,23 @@ function measure() {
 let before: (readonly [Reading, number] | undefined)[] = []
 setInterval(async () => {
   if (document.hidden || !show) return
-  const turn = turns, now = await Promise.all(seen().map((name) => sides[name]?.read().catch(() => undefined))), time = performance.now()
+  // Both counts are requested now. A slow reply from a worker can arrive much later.
+  const turn = turns, time = performance.now(), now = await Promise.all(seen().map((name) => sides[name]?.read().catch(() => undefined)))
   if (turn !== turns) return
   now.forEach((it, i) => {
     const last = before[i]
-    if (!it || !last || it.frames <= last[0].frames) return
+    if (!it || !last) return
+    const seconds = (time - last[1]) / 1000
+    if ('updates' in it) {
+      if (playing && 'updates' in last[0]) say(i, undefined, `${Math.round((it.updates - last[0].updates) / seconds)} page updates/s`)
+      return
+    }
+    if ('updates' in last[0] || it.frames <= last[0].frames) return
     const frames = (it.frames - last[0].frames) / (it.many || 1), shown = Math.min(frames, it.calls === undefined ? Infinity : it.calls - last[0].calls!)
-    const rate = Math.round((shown * 1000) / (time - last[1]))
-    say(i, undefined, rate < hertz ? `${rate} of ${hertz} fps` : `${hertz || rate} of ${hertz || rate} fps`, it.busy === undefined ? '' : `${((it.busy - last[0].busy!) / frames).toFixed(2)} ms/frame`)
+    const rate = Math.round(shown / seconds)
+    // A busy page can underestimate the display rate even while a worker keeps drawing.
+    const text = hertz && rate <= hertz ? `${rate} of ${hertz} fps` : `${rate} fps`
+    say(i, undefined, text, it.busy === undefined ? '' : `${((it.busy - last[0].busy!) / frames).toFixed(2)} ms/frame`)
   })
   before = now.map((it) => it && [it, time] as const)
 }, 1000)

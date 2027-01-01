@@ -18,12 +18,12 @@ const VISITS = 3
 
 interface Result extends Player {
   /** The most animations that were smooth, or all that there are. */
-  most: number
+  most?: number
   /** More than there are here. */
   all?: true
   start?: number
   busy?: number
-  blocked?: number
+  blocked?: number | null
   visits: First[]
   steps: Turn[]
   error?: string
@@ -46,7 +46,7 @@ const within = <T>(work: Promise<T>, ms: number) => Promise.race([work, pause(ms
 let running: AbortController | undefined
 const say = (text: string) => (by('now').textContent = text)
 
-type Turn = Measured & { n: number; start: number; blocked?: number }
+type Turn = Measured & { n: number; start: number; blocked?: number | null }
 /** What has been measured so far. A player can take the whole page with it, and then the next visit goes on from here. */
 interface Notes { format: Format; turns: Record<string, Turn | First | string>; during?: string }
 let notes: Notes | undefined
@@ -103,7 +103,7 @@ const median = (all: number[]) => [...all].sort((a, b) => a - b)[all.length >> 1
 async function race(format: Format) {
   if (notes?.format !== format) notes = { format, turns: {} }
   running = new AbortController()
-  const { signal } = running, all: Result[] = players[format].map((it) => ({ ...it, most: 0, visits: [], steps: [] }))
+  const { signal } = running, all: Result[] = players[format].map((it) => ({ ...it, visits: [], steps: [] }))
   const gone = () => document.hidden && running?.abort(new Error('The page was not in view. Please start again.'))
   document.addEventListener('visibilitychange', gone)
   // A phone goes dark after half a minute.
@@ -116,7 +116,7 @@ async function race(format: Format) {
       if (it) player.steps.push(it)
       return it
     }
-    const enough = (it: Turn | void) => !!it && Math.min(it.frames, it.page) >= SMOOTH
+    const enough = (it: Turn | void) => !!it && it.frames !== null && Math.min(it.frames, it.page) >= SMOOTH
     for (const [i, film] of shown.slice(0, VISITS).entries()) for (const player of rotate(all, i * 3)) {
       const it = await visit(player, film).catch(() => signal.throwIfAborted())
       if (it) player.visits.push(it)
@@ -133,11 +133,12 @@ async function race(format: Format) {
         if (!turns.length) continue
         const of = (key: 'start' | 'busy') => median(turns.map((it) => it[key]))
         Object.assign(player, { start: of('start'), busy: Math.max(0, of('busy') - median(blank.map((it) => it.busy))), blocked: turns[0]!.blocked })
-        if (turns.filter(enough).length > turns.length / 2) player.most = TYPICAL
+        if (turns[0]!.frames !== null) player.most = turns.filter(enough).length > turns.length / 2 ? TYPICAL : 0
         show(all)
       }
     }
     for (const player of all) {
+      if (player.most === undefined) continue
       if (player.most) left.push(player)
       // Who cannot do so many may still do a few.
       else for (const few of [4, 1]) if (enough(await attempt(player, few))) { player.most = few; break }
@@ -194,9 +195,9 @@ function show(all: Result[]) {
   const visits = (key: keyof First) => ({ visits }: Result) => visits.length ? median(visits.map((it) => it[key])) : undefined
   by('results').replaceChildren(
     ...bars('First frame', 'A first visit to a page with one animation, over your connection and with nothing in the cache: until you see it, then until it moves. Less is better.', 'least', all, visits('seen'), (n, it) => { const then = visits('moves')(it)!; return `${Math.round(n)}${then > n * 1.02 ? ` / ${Math.round(then)}` : ''} ms` }, visits('moves')),
-    ...bars('Smooth animations at once', 'More is better.', 'most', all, (it) => it.most || (it.error ? undefined : 0), (n, it) => `${n}${it.all ? '+' : ''}`),
+    ...bars('Smooth animations at once', 'More is better.', 'most', all, (it) => it.most, (n, it) => `${n}${it.all ? '+' : ''}`),
     ...bars('Page time', `Milliseconds of each second that ${TYPICAL} animations take from your page, without what an empty page takes. Less is better.`, 'least', all, (it) => it.busy, (n) => `${n < 10 ? n.toFixed(1) : Math.round(n)} ms`),
-    ...bars('While the page is busy', 'Frames that an animation still draws in a second in which the page works on something else. More is better.', 'most', all, (it) => it.blocked, (n) => `${Math.round(n)}`),
+    ...bars('While the page is busy', 'Frames that an animation still draws in a second in which the page works on something else. More is better.', 'most', all, (it) => it.blocked ?? undefined, (n) => `${Math.round(n)}`),
     ...bars('Start', `Until all of ${TYPICAL} animations have drawn, with everything in the cache. Less is better.`, 'least', all, (it) => it.start, (n) => `${Math.round(n)} ms`),
     ...bars('Download', 'The player, with gzip and without the animation. Less is better.', 'least', all, (it) => it.load, (n) => `${Math.round(n / 1024)} KB`),
   )
@@ -246,9 +247,17 @@ async function watch() {
   if (running || !near) return
   // Two may ask before the files are there.
   block.disabled = false
-  const films = (await getFilms())[format], n = Number(many.value) ** 2, [ours, same] = players[format].filter((it) => it.ours)
+  const films = (await getFilms())[format], n = Number(many.value) ** 2, mine = players[format].filter((it) => it.ours)
+  const ours = mine.find((it) => it.name === 'built'), same = mine.find((it) => it.name === 'bloddie')
+  const variants = mine.length > 2 ? mine.map((it) => ({ name: it.name, label: it.note, side: () => framed(it, films, n) })) : undefined
   // For Rive there is only what the build makes. The smallest of the others comes first.
-  load({ ...(same && { original: () => framed(same, films, n) }), optimized: () => framed(ours!, films, n), films: () => films, many: n, rivals: players[format].filter((it) => !it.ours).sort((a, b) => a.load - b.load), free: format === 'rive' })
+  load({
+    ...(variants ? { variants } : { ...(same && { original: () => framed(same, films, n) }), optimized: () => framed(ours!, films, n) }),
+    films: () => films,
+    many: n,
+    rivals: players[format].filter((it) => !it.ours).sort((a, b) => a.load - b.load),
+    free: format === 'rive',
+  })
 }
 function part() {
   clear()

@@ -21,24 +21,49 @@
         "kb": 3,
         "lines": {
           "slow 4g": {
-            "seen": 186,
-            "moves": 203,
-            "said": 176
+            "seen": 192,
+            "moves": 209,
+            "said": 193
           },
           "4g": {
-            "seen": 203,
-            "moves": 220,
+            "seen": 201,
+            "moves": 218,
             "said": 185
           }
         },
-        "cpu": 78.2,
-        "gpu": 95.7,
-        "mb": 13,
+        "cpu": 73.6,
+        "gpu": 97.6,
+        "mb": 12,
+        "fps": null,
+        "cpus": [
+          78,
+          74,
+          73
+        ]
+      },
+      {
+        "name": "built-player",
+        "kb": 50,
+        "lines": {
+          "slow 4g": {
+            "seen": 197,
+            "moves": 601,
+            "said": 184
+          },
+          "4g": {
+            "seen": 202,
+            "moves": 459,
+            "said": 192
+          }
+        },
+        "cpu": 178.1,
+        "gpu": 122.3,
+        "mb": 27,
         "fps": 60,
         "cpus": [
-          65,
-          78,
-          78
+          178,
+          156,
+          218
         ]
       },
       {

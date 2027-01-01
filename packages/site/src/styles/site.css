@@ -442,11 +442,17 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
 .views button { padding: 9px 4px; border-top: 2px solid transparent; font-size: 14px; line-height: 24px; letter-spacing: .06em; text-transform: uppercase; text-align: center; color: var(--grey) }
 .views button:hover { color: var(--bone) }
 .views [aria-pressed=true] { background: var(--box); color: var(--bone); border-color: var(--red) }
-.choices { display: flex; align-items: center; gap: 24px; height: 52px; padding: 6px 14px 0; background: var(--box) }
+.choices { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; min-height: 52px; padding: 9px 14px; background: var(--box) }
 .choices [hidden] { display: none }
-:is(.choices, #acts) select { appearance: none; font: inherit; font-size: 13px; color: var(--bone); border: 1px solid var(--line); border-radius: 0; height: 34px; padding: 0 28px 0 10px; min-width: 0; width: calc(28ch + 40px); overflow: hidden; text-overflow: ellipsis; cursor: pointer; background: var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath fill='none' stroke='%23a39b96' stroke-width='1.5' d='m1 1 4 4 4-4'/%3E%3C/svg%3E") right 11px center / 10px 6px no-repeat }
+:is(.choices, #acts) select { appearance: none; font: inherit; font-size: 13px; color: var(--bone); border: 1px solid var(--line); border-radius: 0; height: 34px; padding: 0 28px 0 10px; min-width: 0; width: calc(28ch + 40px); max-width: 100%; overflow: hidden; text-overflow: ellipsis; cursor: pointer; background: var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath fill='none' stroke='%23a39b96' stroke-width='1.5' d='m1 1 4 4 4-4'/%3E%3C/svg%3E") right 11px center / 10px 6px no-repeat }
+.choices select { flex: 0 1 calc(28ch + 40px); width: auto }
 :is(.choices, #acts) option { background: var(--ink); color: var(--bone) }
-.switch:not([hidden]) + select { margin-left: auto }
+.choices :not([hidden]) ~ #rival { margin-left: auto }
+@media (max-width: 520px) {
+  .choices { gap: 8px 12px; padding: 10px 12px }
+  .choices select { flex: 1 1 100% }
+  .choices :not([hidden]) ~ #rival { margin-left: 0 }
+}
 .switch { display: flex; align-items: center; gap: 10px; height: 34px; font-size: 13px; cursor: pointer }
 .switch span { min-width: 9ch }
 .switch input { appearance: none; flex: none; width: 36px; height: 20px; margin: 0; border-radius: 10px; background: var(--line); position: relative; cursor: inherit; transition: background .15s }
@@ -547,6 +553,7 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; back
   /* Before its player is there. */
   .js .plain #links::before { content: ""; position: absolute; z-index: -1; width: 660px; height: 660px; border-radius: 50%; background: var(--red); right: -374px; top: -337px }
 }
-@media (max-width: 380px) { .grid { font-size: 13px } .grid td, .grid tbody th { padding-right: 8px } .hero .actions { gap: 12px 18px } .count { padding: 16px 12px 18px; --line: 22px; grid-template-columns: calc(188 * var(--k) + 22px) minmax(0, 1fr) } .count li { line-height: 18px } .count li b { font-size: 19px; margin-right: 0 } .count li span { font-size: 13px } .count li small { font-size: 12px; line-height: 16px } }
+@media (max-width: 480px) { .grid { font-size: 12px } .grid thead th { font-size: 11px; line-height: 15px; overflow-wrap: anywhere; padding-right: 6px } .grid td, .grid tbody th { padding-right: 6px } .grid th:first-child { width: 24% } }
+@media (max-width: 380px) { .hero .actions { gap: 12px 18px } .count { padding: 16px 12px 18px; --line: 22px; grid-template-columns: calc(188 * var(--k) + 22px) minmax(0, 1fr) } .count li { line-height: 18px } .count li b { font-size: 19px; margin-right: 0 } .count li span { font-size: 13px } .count li small { font-size: 12px; line-height: 16px } }
 @media (max-width: 350px) { nav a.out::after { content: none } }
 @media (max-width: 600px) { .sea > div, .sea > div > div { display: grid; gap: 14px } }

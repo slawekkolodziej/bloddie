@@ -4,11 +4,13 @@ import { existsSync, readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { sizes, type Measured } from '../scripts/measure.ts'
 import { serve } from '../scripts/serve.ts'
+import type { Contest } from '../src/scripts/contestants.ts'
 import { bell, slide } from '../../rive/test/make.ts'
 import { chirp, listen } from '../../player/test/chirp.ts'
 
 /** Firefox says so if a test looks for something in a frame that still loads. */
 const FORCED = 'Layout was forced before the page was fully loaded'
+const fps = /^\d+(?: of \d+)? fps$/
 
 const test = base.extend<{ said: string[] }, { url: string }>({
   url: [async ({}, use) => { const server = await serve(process.env.DIST); await use(server.url); server.close() }, { scope: 'worker' }],
@@ -485,7 +487,7 @@ test.describe('the page for own files', () => {
     await rival.selectOption({ label: 'lottie-web (canvas)' })
     await expect(page.locator('#other')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('#left b')).toHaveText('lottie-web (canvas)')
-    await expect(page.locator('#left span')).toHaveText(/^\d+ of \d+ fps$/, { timeout: 15000 })
+    await expect(page.locator('#left span')).toHaveText(fps, { timeout: 15000 })
     expect(theirs.some((it) => it.includes('lottie.min.js'))).toBe(true)
     // The file and the player, as the list of the benchmark has it.
     const file = parseFloat((await page.locator('#parts td').first().textContent())!)
@@ -571,7 +573,7 @@ test.describe('the page for own files', () => {
     await hold.check()
     await expect(page.locator('#left')).toHaveText(/optimized.*fps/, { timeout: 15000 })
     await page.locator('#other').click()
-    await expect(page.locator('#left span')).toHaveText(/^\d+ of \d+ fps$/, { timeout: 15000 })
+    await expect(page.locator('#left span')).toHaveText(fps, { timeout: 15000 })
     await page.goto('about:blank')
     said.length = 0
   })
@@ -589,7 +591,7 @@ test.describe('the page for own files', () => {
     await expect(offered).toHaveCount(7)
     await page.locator('#other').click()
     await page.locator('#rival').selectOption('lottie-svg')
-    await expect(page.locator('#left span')).toHaveText(/^\d+ of \d+ fps$/, { timeout: 15000 })
+    await expect(page.locator('#left span')).toHaveText(fps, { timeout: 15000 })
   })
 
   test('Try overlays progress without moving the picture and compiles Rive sound', async ({ page }) => {
@@ -666,7 +668,7 @@ test.describe('the page for own files', () => {
         await expect(page.locator('#note')).toContainText('The browser plays it without a player.')
         await expect(is).toHaveText([/KB/, '–', '–', '–', '–', /KB/])
         await expect(shown).toHaveText('–')
-      } else if (!rive) await expect(shown).toHaveText(/^\d+ of \d+ fps$/)
+      } else if (!rive) await expect(shown).toHaveText(fps)
       await expect(page.locator('#build')).not.toContainText('NaN')
       if (css) await expect(page.locator('#first')).toBeHidden()
       else await expect.poll(() => page.locator('#first img').evaluate((it: HTMLImageElement) => it.complete && it.naturalWidth > 0)).toBe(true)
@@ -699,7 +701,7 @@ test.describe('the page for own files', () => {
       const line = page.locator('#split'), other = page.locator('#bed .theirs')
       await expect(line).toBeVisible()
       await expect(page.locator('#right b')).toHaveText(rive ? 'Rive (canvas)' : 'lottie-web (light, SVG)')
-      await expect(page.locator('#right span')).toHaveText(/^\d+ of \d+ fps$/, { timeout: 20000 })
+      await expect(page.locator('#right span')).toHaveText(fps, { timeout: 20000 })
       expect(theirs().some((url) => url.endsWith('/bench/frame'))).toBe(true)
       await line.scrollIntoViewIfNeeded()
       const box = (await line.boundingBox())!, room = (await bed.boundingBox())!
@@ -863,11 +865,25 @@ test('neither the runner in the air nor the swimmer is cut off at the top, howev
   }
 })
 
+test('a slow page clock does not cap the worker frame count', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== top) return
+    // The page sees 200 ms between callbacks. The player in the iframe keeps its own clock.
+    const request = window.requestAnimationFrame.bind(window)
+    let time = 0
+    window.requestAnimationFrame = (call) => request(() => call(time += 200))
+  })
+  await page.goto('/benchmark.html')
+  await page.locator('#bed').scrollIntoViewIfNeeded()
+  await expect(page.locator('#left span')).toHaveText(/^\d+ fps$/, { timeout: 20000 })
+  expect(parseInt((await page.locator('#left span').textContent())!)).toBeGreaterThan(5)
+})
+
 test('the benchmark shows its files with Bloddie, with another player and with both, and loads nothing before', async ({ page }) => {
   const players: string[] = []
   page.on('request', (request) => { if (/\/bench\//.test(request.url())) players.push(request.url()) })
   await page.goto('/benchmark.html')
-  const left = page.locator('#left'), right = page.locator('#right'), fps = /^\d+ of \d+ fps$/
+  const left = page.locator('#left'), right = page.locator('#right')
   await page.waitForTimeout(300)
   expect(players).toEqual([])
   await expect(page.locator('#block')).toBeDisabled()
@@ -890,9 +906,32 @@ test('the benchmark shows its files with Bloddie, with another player and with b
   await page.locator('#many').fill('2')
   await expect(page.locator('#count')).toHaveText('4')
   await expect.poll(() => page.frameLocator('#bed .theirs').locator('body > div').count()).toBe(4)
+  // Simple Lottie shows a dropdown with CSS, optimized player, and unoptimized modes.
+  await page.locator('[data-format=lottie-css]').click()
+  await page.locator('#bed').scrollIntoViewIfNeeded()
+  await expect(page.locator('#mode')).toBeVisible()
+  await expect(page.locator('#built')).toBeHidden()
+  await expect(page.locator('#mode option')).toHaveText(['Bloddie (CSS)', 'Bloddie (player, optimized)', 'Bloddie (without optimizations)'])
+  await expect(left.locator('b')).toHaveText('Bloddie, CSS')
+  await expect(right.locator('span')).toHaveText(fps, { timeout: 20000 })
+  await expect(left.locator('span')).toHaveText(/^\d+ page updates\/s$/, { timeout: 20000 })
+  const css = await page.frameLocator('#bed iframe:not(.theirs)').locator('body').evaluate(async () => {
+    const { contest } = window as unknown as { contest: Contest }
+    return { ...await contest.measure(500), blocked: await contest.block(100) }
+  })
+  expect(css.page).toBeGreaterThan(0)
+  expect(css.frames).toBeNull()
+  expect(css.blocked).toBeNull()
+  await page.locator('#mode').selectOption('built-player')
+  await expect(left.locator('b')).toHaveText('Bloddie, player, optimized')
+  await expect(left.locator('span')).toHaveText(fps, { timeout: 20000 })
+  await page.locator('#mode').selectOption('bloddie')
+  await expect(left.locator('b')).toHaveText('Bloddie, without optimizations')
+  await expect(left.locator('span')).toHaveText(fps, { timeout: 20000 })
   // Rive files have Rive's players, and Bloddie has only what its build makes of them.
   await page.locator('[data-format=rive]').click()
   await page.locator('#bed').scrollIntoViewIfNeeded()
+  await expect(page.locator('#mode')).toBeHidden()
   await expect(page.locator('#rival option')).toHaveText(['Rive (canvas)', 'Rive (WebGL2)'])
   await expect(page.locator('#built')).toBeChecked()
   await expect(page.locator('#built')).toBeDisabled()
